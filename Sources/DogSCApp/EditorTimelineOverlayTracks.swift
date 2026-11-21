@@ -126,7 +126,8 @@ extension EditorTimelineView {
             TimelineOverlayClip(
                 id: $0.id,
                 timing: $0.timing,
-                title: URL(fileURLWithPath: $0.sourcePath).deletingPathExtension().lastPathComponent,
+                title: SOPCComparisonEngine.isCard($0) ? appLocalized("对照卡")
+                    : URL(fileURLWithPath: $0.sourcePath).deletingPathExtension().lastPathComponent,
                 kind: .video,
                 layerIndex: -2,
                 layer: $0.layerIndex

@@ -23,10 +23,18 @@ struct SOPCComparisonRecipe: Identifiable, Codable, Equatable, Sendable {
                                leftTitle: "操作前", rightTitle: "操作后")
 }
 
-struct SOPCStudioSession: Codable, Sendable {
+struct SOPCStudioSession: Codable, Equatable, Sendable {
     let clipID: UUID
     let sourcePath: String
     let url: URL
+}
+
+struct SOPCComparisonDetails: Sendable {
+    let recipe: SOPCComparisonRecipe
+    let leftImage: URL
+    let rightImage: URL
+    let leftSourceTime: Double
+    let rightSourceTime: Double
 }
 
 private struct ComparisonAnchor: Codable {
@@ -44,8 +52,8 @@ private struct ComparisonAnchor: Codable {
 private struct ComparisonCardRecord: Codable {
     var recipe: SOPCComparisonRecipe
     let anchor: ComparisonAnchor
-    let left: ComparisonAnchor
-    let right: ComparisonAnchor
+    var left: ComparisonAnchor
+    var right: ComparisonAnchor
 }
 
 enum SOPCComparisonEngine {
@@ -78,18 +86,34 @@ enum SOPCComparisonEngine {
         try encoder.encode(value).write(to: url, options: .atomic)
     }
 
-    private static func root(for clip: VideoClip, package: URL) -> URL? {
-        let parts = clip.sourcePath.components(separatedBy: "/")
-        guard parts.count == 4, parts[0] + "/" + parts[1] == cardFolder,
-              UUID(uuidString: parts[2]) != nil, parts[3] == "render.mp4" else { return nil }
-        let directory = package.appendingPathComponent(clip.sourcePath).deletingLastPathComponent()
+    // The v0.3.0 package-relative layout is the durable card identifier; no
+    // filesystem reads are needed while drawing or scrubbing the timeline.
+    static func isCard(_ clip: VideoClip) -> Bool { isCardPath(clip.sourcePath) }
+
+    private static func isCardPath(_ path: String) -> Bool {
+        let parts = path.components(separatedBy: "/")
+        return parts.count == 4 && parts[0] == "media" && parts[1] == "sopc-comparisons"
+            && UUID(uuidString: parts[2]) != nil && parts[3] == "render.mp4"
+    }
+
+    private static func root(for sourcePath: String, package: URL) -> URL? {
+        guard isCardPath(sourcePath) else { return nil }
+        let directory = package.appendingPathComponent(sourcePath).deletingLastPathComponent()
         guard directory.resolvingSymlinksInPath().path.hasPrefix(package.resolvingSymlinksInPath().path + "/") else { return nil }
         return directory
     }
 
     static func metadata(clip: VideoClip, package: URL) -> SOPCComparisonRecipe? {
-        guard let directory = root(for: clip, package: package) else { return nil }
-        return try? read(ComparisonCardRecord.self, at: directory.appendingPathComponent("card.json")).recipe
+        details(clip: clip, package: package)?.recipe
+    }
+
+    static func details(clip: VideoClip, package: URL) -> SOPCComparisonDetails? {
+        guard let directory = root(for: clip.sourcePath, package: package),
+              let record = try? read(ComparisonCardRecord.self, at: directory.appendingPathComponent("card.json")) else { return nil }
+        let assets = directory.appendingPathComponent("source/assets")
+        return .init(recipe: record.recipe, leftImage: assets.appendingPathComponent("left.jpg"),
+                     rightImage: assets.appendingPathComponent("right.jpg"),
+                     leftSourceTime: record.left.sourceTime, rightSourceTime: record.right.sourceTime)
     }
 
     private static func newRevision(in package: URL) throws -> URL {
@@ -183,6 +207,86 @@ enum SOPCComparisonEngine {
         return clip.id
     }
 
+    /// Build a new immutable revision and replace only this occurrence's source.
+    /// Revision directories remain addressable by other split clips and by undo.
+    @MainActor
+    static func update(clip: VideoClip, leftTitle: String, rightTitle: String,
+                       leftTime: Double? = nil, rightTime: Double? = nil,
+                       store: EditorStore, package: URL, durations: [UUID: Double],
+                       runtime: SOPCComparisonRuntime = .bundled,
+                       validateSession: @MainActor () throws -> Void = {}) async throws {
+        try validateSession()
+        guard let card = root(for: clip.sourcePath, package: package),
+              store.project.timeline.videoClips.contains(where: { $0.id == clip.id && $0.sourcePath == clip.sourcePath }) else {
+            throw SOPCComparisonError("这张对照卡已更新，请重新选择。")
+        }
+        var record = try read(ComparisonCardRecord.self, at: card.appendingPathComponent("card.json"))
+        let previous = record.recipe
+        record.recipe.leftTitle = leftTitle
+        record.recipe.rightTitle = rightTitle
+        guard ![leftTitle, rightTitle].contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+            throw SOPCComparisonError("请填写两侧标题。")
+        }
+        guard previous != record.recipe || leftTime != nil || rightTime != nil else { return }
+        let project = store.project
+        let map = try (leftTime != nil || rightTime != nil)
+            ? TimelineMap(sourceSequence: project.timeline.sourceSequence, sourceDurations: durations) : nil
+        var replacements: [(String, RecordingSourcePosition)] = []
+        if let leftTime, let map {
+            let left = try sourcePosition(leftTime, map: map)
+            record.left = ComparisonAnchor(left)
+            replacements.append(("assets/left.jpg", left))
+        }
+        if let rightTime, let map {
+            let right = try sourcePosition(rightTime, map: map)
+            record.right = ComparisonAnchor(right)
+            replacements.append(("assets/right.jpg", right))
+        }
+
+        let revision = try newRevision(in: package)
+        var attached = false
+        defer { if !attached { try? fm.removeItem(at: revision) } }
+        let source = revision.appendingPathComponent("source")
+        let original = card.appendingPathComponent("source")
+        let omitted = Set(replacements.map { $0.0 })
+        try await Task.detached(priority: .userInitiated) {
+            try copyDesign(from: original, to: source, excluding: omitted)
+        }.value
+        try Task.checkCancellation()
+        for (path, position) in replacements {
+            try await capture(position, project: project, package: package, to: source.appendingPathComponent(path))
+        }
+        try writeTitles(in: source.appendingPathComponent("index.html"), previous: previous, updated: record.recipe)
+        let size = try await render(source: source, to: revision.appendingPathComponent("render.mp4"), runtime: runtime)
+        try Task.checkCancellation()
+        try validateSession()
+        if !replacements.isEmpty, store.project.timeline.sourceSequence != project.timeline.sourceSequence
+            || store.project.sources != project.sources || store.project.media != project.media {
+            throw SOPCComparisonError("录制时间线已改变，请重新取帧。")
+        }
+        try write(record, to: revision.appendingPathComponent("card.json"))
+        try replaceSource(of: clip, with: revision, size: size, in: store, action: "修改对照卡")
+        attached = true
+    }
+
+    @MainActor
+    private static func replaceSource(of clip: VideoClip, with revision: URL, size: (seconds: Double, aspect: Double),
+                                      in store: EditorStore, action: String) throws {
+        var timeline = store.project.timeline
+        guard let index = timeline.videoClips.firstIndex(where: { $0.id == clip.id && $0.sourcePath == clip.sourcePath }) else {
+            throw SOPCComparisonError("对照卡在渲染期间已被移除或替换。")
+        }
+        // Read the current occurrence at commit time, preserving a concurrent
+        // trim, move, visibility change, layer edit or changes to other clips.
+        var revised = timeline.videoClips[index]
+        guard size.seconds > revised.sourceStart else { throw SOPCComparisonError("新包装的时长不足以覆盖当前剪辑。") }
+        revised.sourcePath = cardFolder + "/" + revision.lastPathComponent + "/render.mp4"
+        revised.aspect = size.aspect
+        revised.timing.duration = min(revised.timing.duration, (size.seconds - revised.sourceStart) / max(revised.playbackRate, 0.01))
+        timeline.videoClips[index] = revised
+        try store.replaceTimeline(with: timeline, actionName: action)
+    }
+
     private static func render(source: URL, to output: URL, runtime: SOPCComparisonRuntime) async throws -> (seconds: Double, aspect: Double) {
         _ = try await runtime.run(["render", source.path, output.path, "30"])
         let asset = AVURLAsset(url: output)
@@ -211,6 +315,12 @@ enum SOPCComparisonEngine {
             try fm.copyItem(at: runtime.directory.appendingPathComponent("gsap.min.js"),
                             to: source.appendingPathComponent("assets/gsap.min.js"))
         }
+        try writeTitles(in: index, previous: previous, updated: recipe)
+        try recipe.prompt.write(to: source.appendingPathComponent("Motion.md"), atomically: true, encoding: .utf8)
+    }
+
+    private static func writeTitles(in index: URL, previous: SOPCComparisonRecipe, updated recipe: SOPCComparisonRecipe) throws {
+        guard previous.leftTitle != recipe.leftTitle || previous.rightTitle != recipe.rightTitle else { return }
         var html = try String(contentsOf: index, encoding: .utf8)
         for (id, old, new) in [("left-title", previous.leftTitle, recipe.leftTitle), ("right-title", previous.rightTitle, recipe.rightTitle)]
             where old != new {
@@ -222,7 +332,6 @@ enum SOPCComparisonEngine {
             html.replaceSubrange(range, with: text)
         }
         try html.write(to: index, atomically: true, encoding: .utf8)
-        try recipe.prompt.write(to: source.appendingPathComponent("Motion.md"), atomically: true, encoding: .utf8)
     }
 
     private static func captionRange(_ id: String, in html: String) -> Range<String.Index>? {
@@ -242,7 +351,7 @@ enum SOPCComparisonEngine {
     static func saveRecipe(clip: VideoClip, package: URL, name: String, prompt: String,
                            library: URL = libraryURL) throws -> SOPCComparisonRecipe {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, let card = root(for: clip, package: package),
+        guard !name.isEmpty, let card = root(for: clip.sourcePath, package: package),
               var recipe = metadata(clip: clip, package: package) else { throw SOPCComparisonError("请先选择对照卡并填写配方名称。") }
         recipe.id = UUID()
         recipe.name = name
@@ -253,7 +362,7 @@ enum SOPCComparisonEngine {
         defer { try? fm.removeItem(at: staging) }
         let source = card.appendingPathComponent("source")
         let target = staging.appendingPathComponent("source")
-        try copyRecipeAssets(from: source, to: target)
+        try copyDesign(from: source, to: target, excluding: ["assets/left.jpg", "assets/right.jpg"])
         try recipe.prompt.write(to: target.appendingPathComponent("Motion.md"), atomically: true, encoding: .utf8)
         try write(recipe, to: staging.appendingPathComponent("recipe.json"))
         try fm.moveItem(at: staging, to: library.appendingPathComponent(recipe.id.uuidString))
@@ -262,11 +371,11 @@ enum SOPCComparisonEngine {
 
     /// Preserve the edited design (including native OpenMotion edit metadata),
     /// but never carry the two bound tutorial screenshots into another project.
-    private static func copyRecipeAssets(from source: URL, to destination: URL, prefix: String = "") throws {
+    private static func copyDesign(from source: URL, to destination: URL, excluding: Set<String>, prefix: String = "") throws {
         try fm.createDirectory(at: destination, withIntermediateDirectories: false)
         for file in try fm.contentsOfDirectory(at: source, includingPropertiesForKeys: [.isSymbolicLinkKey, .isDirectoryKey]) {
             let path = prefix + file.lastPathComponent
-            if path == "assets/left.jpg" || path == "assets/right.jpg" { continue }
+            if excluding.contains(path) { continue }
             if prefix == ".hyperframes/" && !["studio-manual-edits.json", "studio-motion.json"].contains(file.lastPathComponent) {
                 continue
             }
@@ -274,31 +383,63 @@ enum SOPCComparisonEngine {
             guard type.isSymbolicLink != true else { throw SOPCComparisonError("配方中包含指向工程外部的链接，请先将资源复制进设计。") }
             let target = destination.appendingPathComponent(file.lastPathComponent)
             if type.isDirectory == true {
-                try copyRecipeAssets(from: file, to: target, prefix: path + "/")
+                try copyDesign(from: file, to: target, excluding: excluding, prefix: path + "/")
             } else if type.isRegularFile == true {
                 try fm.copyItem(at: file, to: target)
             }
         }
     }
 
+    // A split duplicates the clip's sourcePath. Each occurrence must own its
+    // own draft, while the immutable rendered/source revision stays shared.
+    // Honour a v0.3.0 draft only for the exact occurrence in its saved receipt.
+    private static func studioLocation(card: URL, clipID: UUID, sourcePath: String) throws -> (draft: URL, receipt: URL) {
+        let oldReceipt = card.appendingPathComponent("studio-session.json")
+        let old = try? read(SOPCStudioSession.self, at: oldReceipt)
+        let draft: URL
+        let receipt: URL
+        if old?.clipID == clipID, old?.sourcePath == sourcePath {
+            draft = card.appendingPathComponent("studio")
+            receipt = oldReceipt
+        } else {
+            draft = card.appendingPathComponent("studio-" + clipID.uuidString)
+            receipt = draft.appendingPathComponent("studio-session.json")
+        }
+        let prefix = card.resolvingSymlinksInPath().path + "/"
+        guard draft.resolvingSymlinksInPath().path.hasPrefix(prefix),
+              receipt.resolvingSymlinksInPath().path.hasPrefix(prefix) else {
+            throw SOPCComparisonError("动效草稿目录位于卡片之外。")
+        }
+        return (draft, receipt)
+    }
+
     static func studioSession(clip: VideoClip, package: URL) -> SOPCStudioSession? {
-        guard let dir = root(for: clip, package: package),
-              let session = try? read(SOPCStudioSession.self, at: dir.appendingPathComponent("studio-session.json")),
+        guard let card = root(for: clip.sourcePath, package: package),
+              let location = try? studioLocation(card: card, clipID: clip.id, sourcePath: clip.sourcePath),
+              let session = try? read(SOPCStudioSession.self, at: location.receipt),
               session.sourcePath == clip.sourcePath, session.clipID == clip.id else { return nil }
         return session
     }
 
     static func openInStudio(clip: VideoClip, package: URL, runtime: SOPCComparisonRuntime = .bundled) async throws -> SOPCStudioSession {
-        guard let card = root(for: clip, package: package) else { throw SOPCComparisonError("请选择 SOPC 对照卡。") }
-        let result = try await runtime.run(["edit", card.appendingPathComponent("source").path, card.appendingPathComponent("studio").path])
+        guard let card = root(for: clip.sourcePath, package: package) else { throw SOPCComparisonError("请选择 SOPC 对照卡。") }
+        let location = try studioLocation(card: card, clipID: clip.id, sourcePath: clip.sourcePath)
+        let result = try await runtime.run(["edit", card.appendingPathComponent("source").path, location.draft.path])
         struct Response: Decodable { let url: URL }
         let url = try JSONDecoder().decode(Response.self, from: result).url
         guard url.scheme == "http", ["127.0.0.1", "localhost", "::1"].contains(url.host) else {
             throw SOPCComparisonError("OpenMotion 编辑器未在本机启动。")
         }
         let session = SOPCStudioSession(clipID: clip.id, sourcePath: clip.sourcePath, url: url)
-        try write(session, to: card.appendingPathComponent("studio-session.json"))
+        try write(session, to: location.receipt)
         return session
+    }
+
+    static func closeStudio(_ session: SOPCStudioSession, package: URL, runtime: SOPCComparisonRuntime = .bundled) async {
+        guard let card = root(for: session.sourcePath, package: package),
+              let location = try? studioLocation(card: card, clipID: session.clipID, sourcePath: session.sourcePath),
+              (try? read(SOPCStudioSession.self, at: location.receipt)) == session else { return }
+        _ = try? await runtime.run(["close", location.draft.path])
     }
 
     @MainActor
@@ -307,13 +448,14 @@ enum SOPCComparisonEngine {
                              validateSession: @MainActor () throws -> Void = {}) async throws {
         try validateSession()
         guard let current = store.project.timeline.videoClips.first(where: { $0.id == session.clipID && $0.sourcePath == session.sourcePath }),
-              let card = root(for: current, package: package) else { throw SOPCComparisonError("这张对照卡已更新，请从最新版本重新打开。") }
-        let sessionDir = card.appendingPathComponent("studio")
+              let card = root(for: current.sourcePath, package: package),
+              studioSession(clip: current, package: package) == session else { throw SOPCComparisonError("这张对照卡已更新，请从最新版本重新打开。") }
+        let location = try studioLocation(card: card, clipID: current.id, sourcePath: current.sourcePath)
         let revision = try newRevision(in: package)
         var attached = false
         defer { if !attached { try? fm.removeItem(at: revision) } }
         let source = revision.appendingPathComponent("source")
-        _ = try await runtime.run(["pull", sessionDir.path, source.path])
+        _ = try await runtime.run(["pull", location.draft.path, source.path])
         let size = try await render(source: source, to: revision.appendingPathComponent("render.mp4"), runtime: runtime)
         try Task.checkCancellation()
         try validateSession()
@@ -325,18 +467,11 @@ enum SOPCComparisonEngine {
             record.recipe.prompt = prompt
         }
         try write(record, to: revision.appendingPathComponent("card.json"))
-        var timeline = store.project.timeline
-        guard let index = timeline.videoClips.firstIndex(where: { $0.id == current.id && $0.sourcePath == current.sourcePath }) else {
-            throw SOPCComparisonError("对照卡在渲染期间已被移除或替换。")
+        guard studioSession(clip: current, package: package) == session else {
+            throw SOPCComparisonError("动效编辑会话已更新，请重新应用。")
         }
-        var revised = timeline.videoClips[index]
-        guard size.seconds > revised.sourceStart else { throw SOPCComparisonError("新包装的时长不足以覆盖当前剪辑。") }
-        revised.sourcePath = cardFolder + "/" + revision.lastPathComponent + "/render.mp4"
-        revised.aspect = size.aspect
-        revised.timing.duration = min(revised.timing.duration, (size.seconds - revised.sourceStart) / max(revised.playbackRate, 0.01))
-        timeline.videoClips[index] = revised
-        try store.replaceTimeline(with: timeline, actionName: "应用 OpenMotion 对照卡")
+        try replaceSource(of: current, with: revision, size: size, in: store, action: "应用对照卡动效")
         attached = true
-        _ = try? await runtime.run(["close", sessionDir.path])
+        await closeStudio(session, package: package, runtime: runtime)
     }
 }

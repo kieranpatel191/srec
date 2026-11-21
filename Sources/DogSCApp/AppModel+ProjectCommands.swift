@@ -76,7 +76,7 @@ extension AppModel {
 
     /// Choosing Edit is the only completion-card action that creates the
     /// editor. Media and the project already crossed the stop/save boundary.
-    func editCompletedRecording(showPackaging: Bool = false) {
+    func editCompletedRecording() {
         guard phase == .recordingComplete,
               !isResolvingCompletedRecording,
               !AppDialogPresenter.isPresenting,
@@ -90,13 +90,11 @@ extension AppModel {
                 guard await WindowCoordinator.closeRecordingProjectEditorForReplacement(),
                       phase == .recordingComplete,
                       currentSession?.packageURL == sessionURL else { return }
-                pendingPackagingProjectURL = showPackaging ? sessionURL : nil
                 recorderTransitionStage = .openingEditor
                 phase = .editor
             }
             return
         }
-        pendingPackagingProjectURL = showPackaging ? currentSession?.packageURL : nil
         recorderTransitionStage = .openingEditor
         phase = .editor
     }

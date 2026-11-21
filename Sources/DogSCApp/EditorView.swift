@@ -283,7 +283,8 @@ struct EditorView: View {
     @State var recordingImportTime: TimeInterval?
     @State var queuedRecordingImports: [([URL], TimeInterval?)] = []
     @State var recordingImportTask: Task<Void, Never>?
-    @State private var showsPackaging = false
+    @StateObject private var comparisonCanvas = SOPCCardCanvas()
+    @State private var comparisonInsertionTime: TimeInterval?
     @State private var showsExportSheet = false
     @State private var exportScope: EditorExportScope = .fullProject
     @State private var showsShortcutCheatsheet = false
@@ -475,6 +476,12 @@ struct EditorView: View {
         .onDisappear { workspaceReflowTask?.cancel() }
         .onChange(of: editorStore.selection) { _, selection in
             synchronizePrimarySegmentSelection(with: selection)
+            if selection != nil {
+                comparisonInsertionTime = nil
+            }
+            if selectedComparisonID != nil {
+                showsInspector = true
+            }
             explicitInspectorTab = EditorInspectorRouting
                 .explicitTabAfterSelectionChange(
                     selection,
@@ -529,13 +536,6 @@ struct EditorView: View {
             if id == nil { advanceRecordingImportQueue() }
         }
         .onReceive(EditorMenuBridge.shared.importRecordingRequest) { _ in chooseRecordingProject() }
-        .sheet(isPresented: $showsPackaging) {
-            if let package = hostActions.projectPackageURL() {
-                SOPCPackagingPanel(store: editorStore, media: mediaSession, playback: playbackController,
-                                   hostActions: hostActions, package: package)
-                    .id(context.id)
-            }
-        }
         .sheet(isPresented: $showsExportSheet) {
             ExportSheet(
                 wallpaperURLResolver: context.wallpaperURL,
@@ -613,7 +613,7 @@ struct EditorView: View {
             showsShortcutCheatsheet = true
         }
         .onReceive(EditorMenuBridge.shared.quitRequest) { _ in
-            let needsPanelDismissal = showsExportSheet || showsPackaging
+            let needsPanelDismissal = showsExportSheet
                 || showsShortcutCheatsheet
                 || isNamingStylePreset
                 || pendingStylePreset != nil
@@ -622,7 +622,7 @@ struct EditorView: View {
             recordingImportTask?.cancel()
             editorStore.recordingImportGeneration &+= 1
             pendingRecordingImport = nil
-            showsPackaging = false
+            comparisonInsertionTime = nil
             showsExportSheet = false
             showsShortcutCheatsheet = false
             isNamingStylePreset = false
@@ -692,7 +692,6 @@ struct EditorView: View {
     var body: some View {
         editorPlayback
         .onAppear {
-            if hostActions.consumePackagingRequest() { showsPackaging = true }
             EditorMenuBridge.shared.currentRecordingSourceID = { [mediaSession, playbackController] in
                 mediaSession.sourceID(at: playbackController.latestOutputTime)
             }
@@ -866,6 +865,8 @@ struct EditorView: View {
             fallback = .canvas
         case .sticker where !visibility.contains(.sticker):
             fallback = .canvas
+        case .videoClip where selectedComparisonID != nil && !visibility.contains(.overlays):
+            fallback = .canvas
         default:
             fallback = nil
         }
@@ -1014,6 +1015,12 @@ struct EditorView: View {
                         RoundedRectangle(cornerRadius: 2, style: .continuous)
                             .strokeBorder(EditorTheme.islandOutline, lineWidth: 1)
                             .allowsHitTesting(false)
+                    }
+                    .overlay {
+                        if !isCropping && !assetMonitor.isPreviewing {
+                            SOPCCardCanvasOverlay(canvas: comparisonCanvas, media: mediaSession, playback: playbackController)
+                                .allowsHitTesting(false)
+                        }
                     }
                     .overlay { EditorConsoleHUDOverlay() }
                     // Previewing one asset takes over the monitor; the
@@ -1257,21 +1264,6 @@ struct EditorView: View {
                 .accessibilityLabel("删除当前项目")
                 .accessibilityIdentifier("editor.project.delete")
                 EditorToolbarDivider()
-                Button {
-                    playbackController.pause()
-                    showsPackaging = true
-                } label: {
-                    HStack(spacing: 2) {
-                        EditorToolbarIconSurface(systemName: "rectangle.split.2x1")
-                        if layout.size.width >= 1060 {
-                            Text(appLocalized("剪辑与包装")).font(.appUI(size: 12)).lineLimit(1)
-                        }
-                    }
-                }
-                .buttonStyle(EditorToolbarPressButtonStyle())
-                .disabled(isCropping || isEditingTitle)
-                .help(appLocalized("剪辑与包装")).accessibilityLabel(appLocalized("剪辑与包装"))
-                .accessibilityIdentifier("editor.packaging")
                 Button { presentExport(scope: .fullProject) } label: {
                     HStack(spacing: 6) {
                         AppLineIcon(kind: .share, size: 14)
@@ -1333,6 +1325,12 @@ struct EditorView: View {
                 previewControls
                 if !isCropping {
                     EditorActionMenu(title: "添加到画面", items: [
+                        .action("对照卡", systemImage: "rectangle.split.2x1", isEnabled: hostActions.projectPackageURL() != nil) {
+                            playbackController.pause()
+                            editorStore.selection = nil
+                            comparisonInsertionTime = playbackController.outputTime
+                            showsInspector = true
+                        },
                         .action("柔化或突出", systemImage: "camera.metering.spot") { addMosaicAtPlayhead() },
                         .action("导入贴图…", systemImage: "photo.badge.plus") { addStickerAtPlayhead() },
                         .action("粘贴图片", systemImage: "doc.on.clipboard", isEnabled: canPasteOverlayImage) { addPastedSticker() }
@@ -2116,7 +2114,36 @@ struct EditorView: View {
         return EditorTextInputHitTesting.targetsTextInput(at: event.locationInWindow, in: window)
     }
 
+    private var selectedComparisonID: UUID? {
+        guard case let .videoClip(id) = editorStore.selection,
+              let clip = editorStore.project.timeline.videoClips.first(where: { $0.id == id }),
+              SOPCComparisonEngine.isCard(clip) else { return nil }
+        return id
+    }
+
+    private var comparisonInspectorMode: SOPCCardInspectorMode? {
+        if let comparisonInsertionTime { return .create(anchor: comparisonInsertionTime) }
+        guard editorStore.groupSelection.count < 2 else { return nil }
+        return selectedComparisonID.map { .edit($0) }
+    }
+
+    @ViewBuilder
     private func editorInspector(contentWidth: CGFloat, contentHeight: CGFloat) -> some View {
+        if !isCropping, let mode = comparisonInspectorMode, let package = hostActions.projectPackageURL() {
+            SOPCPackagingPanel(store: editorStore, media: mediaSession, playback: playbackController,
+                               hostActions: hostActions, package: package, canvas: comparisonCanvas, mode: mode, onInsert: { id in
+                comparisonInsertionTime = nil
+                timelineTrackVisibilityBinding.wrappedValue = timelineTrackVisibility.union(.overlays)
+                editorStore.selection = .videoClip(id)
+            }, onCancel: { comparisonInsertionTime = nil })
+            .id(mode)
+            .id(package)
+        } else {
+            standardEditorInspector(contentWidth: contentWidth, contentHeight: contentHeight)
+        }
+    }
+
+    private func standardEditorInspector(contentWidth: CGFloat, contentHeight: CGFloat) -> some View {
         EditorInspectorView(
             editorStore: editorStore,
             mediaSession: mediaSession,

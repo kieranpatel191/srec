@@ -7,9 +7,7 @@ struct EditingExtensionsSettings: View {
     @AppStorage("srec.plugins.autoEditor") private var pauseEditing = false
     @AppStorage("srec.plugins.remotion") private var teams = false
     @AppStorage("srec.plugins.whisper") private var whisper = false
-    @State private var hasModel = WhisperCaptionPlugin.installed
-    @State private var install: Task<Void, Never>?
-    @State private var received: Int64 = 0
+    @ObservedObject private var model = WhisperModelInstallation.shared
     @State private var message = ""
 
     var body: some View {
@@ -23,6 +21,7 @@ struct EditingExtensionsSettings: View {
                 SettingsRow("品牌模板包", detail: "选择团队提供的已构建模板文件夹", last: true) {
                     Link(appLocalized("许可说明"), destination: URL(string: "https://www.remotion.dev/docs/license/faq")!)
                     Button(appLocalized("导入模板…")) {
+                        model.message = ""
                         TeamTemplateLibrary.importFromFinder { result in
                             switch result {
                             case .success(let template): message = String(format: appLocalized("已导入「%@」"), template.name)
@@ -36,7 +35,7 @@ struct EditingExtensionsSettings: View {
         SettingsGroup("剪辑与字幕") {
             row("停顿剪辑", "挑选安静片段，试听后决定是否剪去 · Auto-Editor", $pauseEditing)
             SettingsRow("离线字幕", detail: "whisper.cpp · 多语言 Base 模型，约 60 MB", last: true) {
-                if install != nil {
+                if let received = model.received {
                     let total = Double(WhisperCaptionPlugin.size)
                     let transfer = String(format: "%.1f / %.1f MB", Double(received) / 1_000_000, total / 1_000_000)
                     VStack(alignment: .trailing, spacing: 3) {
@@ -48,18 +47,22 @@ struct EditingExtensionsSettings: View {
                     .accessibilityLabel(appLocalized("离线字幕模型下载进度"))
                     .accessibilityValue(transfer)
                     .accessibilityIdentifier("extensions.whisper.progress")
-                    Button(appLocalized("取消下载")) { install?.cancel() }
-                } else if hasModel {
+                    Button(appLocalized("取消下载")) { model.cancel() }
+                } else if model.installed {
                     Toggle(appLocalized("离线字幕"), isOn: $whisper).labelsHidden().toggleStyle(.switch)
                         .accessibilityIdentifier("extensions.whisper.toggle")
                 } else {
-                    Button(appLocalized("下载并启用")) { download() }
+                    Button(appLocalized("下载并启用")) {
+                        message = ""
+                        model.start()
+                    }
                         .accessibilityIdentifier("extensions.whisper.download")
                 }
             }
         }
-        if !message.isEmpty {
-            Text(verbatim: message).font(.callout).foregroundStyle(.secondary)
+        let status = model.message.isEmpty ? message : model.message
+        if !status.isEmpty {
+            Text(verbatim: status).font(.callout).foregroundStyle(.secondary)
                 .accessibilityIdentifier("extensions.status")
         }
     }
@@ -69,21 +72,37 @@ struct EditingExtensionsSettings: View {
             Toggle(appLocalized(title), isOn: value).labelsHidden().toggleStyle(.switch)
         }
     }
+}
 
-    private func download() {
+@MainActor
+private final class WhisperModelInstallation: ObservableObject {
+    static let shared = WhisperModelInstallation()
+    @Published private(set) var installed = WhisperCaptionPlugin.installed
+    @Published private(set) var received: Int64?
+    @Published var message = ""
+    private var task: Task<Void, Never>?
+
+    func start() {
+        guard task == nil, !installed else { return }
         message = ""
         received = 0
-        install = Task { @MainActor in
-            defer { install = nil }
+        task = Task {
+            defer {
+                task = nil
+                received = nil
+            }
             do {
-                try await WhisperCaptionPlugin.install { bytes in received = bytes }
-                try Task.checkCancellation()
-                hasModel = true
-                whisper = true
+                try await WhisperCaptionPlugin.install { [weak self] bytes in self?.received = bytes }
+                installed = true
+                UserDefaults.standard.set(true, forKey: "srec.plugins.whisper")
                 message = appLocalized("离线字幕已就绪。可在编辑器的字幕页从原声生成。")
             } catch {
                 if !Task.isCancelled { message = appErrorDescription(error) }
             }
         }
+    }
+
+    func cancel() {
+        task?.cancel()
     }
 }

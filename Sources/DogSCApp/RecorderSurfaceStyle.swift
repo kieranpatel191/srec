@@ -248,6 +248,7 @@ struct RecorderNativeActionButton<Label: View>: View {
     let height: CGFloat
     var cornerRadius: CGFloat = 10
     var highlightOpacity: Double = 0.04
+    var onMousePress: ((TimeInterval) -> Void)? = nil
     let action: () -> Void
     @ViewBuilder let label: () -> Label
     @State private var pressed = false
@@ -261,7 +262,7 @@ struct RecorderNativeActionButton<Label: View>: View {
             RecorderActionTrigger(action: action, accessibilityLabel: accessibilityLabel,
                 isEnabled: isEnabled, accessibilityIdentifier: accessibilityIdentifier,
                 cornerRadius: cornerRadius, highlightOpacity: highlightOpacity,
-                onPressChange: { pressed = $0 })
+                onPressChange: { pressed = $0 }, onMousePress: onMousePress)
         }
         .frame(width: width, height: height)
         .opacity(isEnabled ? 1 : 0.4)

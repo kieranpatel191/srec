@@ -133,6 +133,7 @@ struct RecorderPopoverButton<Label: View, Panel: View>: View {
     let title: String
     let width: CGFloat
     let height: CGFloat
+    var accessibilityValue: String? = nil
     var panelWidth: CGFloat = 290
     @ViewBuilder let label: () -> Label
     @ViewBuilder let panel: () -> Panel
@@ -144,7 +145,7 @@ struct RecorderPopoverButton<Label: View, Panel: View>: View {
                 .frame(width: width, height: height)
                 .modifier(RecorderPressFeedback(isPressed: pressed))
                 .accessibilityHidden(true)
-            RecorderPopoverTrigger(id: id, title: title, content: AnyView(panel()), panelWidth: panelWidth,
+            RecorderPopoverTrigger(id: id, title: title, value: accessibilityValue, content: AnyView(panel()), panelWidth: panelWidth,
                                    cornerRadius: cornerRadius,
                                    onPressChange: { pressed = $0 })
         }
@@ -157,6 +158,7 @@ private struct RecorderPopoverTrigger: NSViewRepresentable {
     @Environment(\.locale) private var locale
     let id: String
     let title: String
+    let value: String?
     let content: AnyView
     let panelWidth: CGFloat
     let cornerRadius: CGFloat
@@ -180,6 +182,7 @@ private struct RecorderPopoverTrigger: NSViewRepresentable {
         context.coordinator.content = content
         context.coordinator.width = panelWidth
         view.setAccessibilityLabel(appLocalized(title))
+        view.setAccessibilityValue(value)
         view.setAccessibilityIdentifier("recorder.config.\(id)")
     }
     @MainActor final class Coordinator: NSObject {

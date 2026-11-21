@@ -148,7 +148,8 @@ struct RecorderMainWindowRoot: View {
                     island {
                         RecorderPhaseProgressView(
                             title: model.recorderTransitionStage.title,
-                            accessibilityIdentifier: RecorderAccessibilityID.phasePreparing
+                            accessibilityIdentifier: RecorderAccessibilityID.phasePreparing,
+                            cancel: model.cancelRecordingPreparation
                         )
                     }
                 case .recording:
@@ -294,6 +295,7 @@ private struct RecorderSystemWindowDragModifier: ViewModifier {
 struct RecorderPhaseProgressView: View {
     let title: String
     let accessibilityIdentifier: String
+    var cancel: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -302,6 +304,11 @@ struct RecorderPhaseProgressView: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .contentTransition(.identity)
                 .transaction { $0.animation = nil }
+            if let cancel {
+                Button(appLocalized("取消"), action: cancel)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("recorder.preparing.cancel")
+            }
         }
         .foregroundStyle(RecorderStyle.ink)
         .padding(.horizontal, 20)
@@ -384,6 +391,7 @@ enum WindowCoordinator {
         permissionWindowController = RequiredPermissionWindowController(model: model)
         let presentationTriggers: [AnyPublisher<Void, Never>] = [
             model.$phase.map { _ in () }.eraseToAnyPublisher(),
+            model.$pendingPermissionSource.map { _ in () }.eraseToAnyPublisher(),
             model.$hasVerifiedScreenRecordingPermission
                 .map { _ in () }.eraseToAnyPublisher(),
             model.$hasAccessibilityPermission
@@ -618,6 +626,20 @@ enum WindowCoordinator {
     static func openProjectFromMenu() {
         NSApplication.shared.activate(ignoringOtherApps: true)
         model?.openProjectPicker()
+    }
+
+    static func refreshCapturePreferences() {
+        guard let model, model.phase == .setup else { return }
+        model.applyCapturePreferences()
+    }
+
+    static func refreshCameraPreviewVisibility() {
+        guard let model, model.configuration.recordsCamera else { return }
+        if AppPreferences.showsRecordingCameraPreview && model.cameraRuntimeFormat != nil {
+            model.cameraPreviewController.showPreview()
+        } else {
+            model.cameraPreviewController.hide()
+        }
     }
 
     static func setDefaultSystemAudioRecordingEnabled(_ enabled: Bool) {

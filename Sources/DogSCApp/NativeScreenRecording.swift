@@ -295,6 +295,7 @@ final class NativeScreenFrameMonitor: NSObject, SCStreamOutput, @unchecked Senda
     private let previousMeasurement: FrameRateMeasurement?
     private let completedDuration: TimeInterval
     private var firstFrame: NativeScreenFirstFrame?
+    private var startupError: (any Error)?
     private var firstHostTime: TimeInterval?
     private var lastObservedHostTime: TimeInterval?
     private var lastCompleteHostTime: TimeInterval?
@@ -397,6 +398,17 @@ final class NativeScreenFrameMonitor: NSObject, SCStreamOutput, @unchecked Senda
         }
     }
 
+    func failStartup(with error: any Error) {
+        let waiters: [CheckedContinuation<NativeScreenFirstFrame, any Error>] = lock.withLock {
+            guard firstFrame == nil, startupError == nil else { return [] }
+            startupError = error
+            let waiting = Array(firstFrameWaiters.values)
+            firstFrameWaiters.removeAll()
+            return waiting
+        }
+        for waiter in waiters { waiter.resume(throwing: error) }
+    }
+
     func setPaused(_ paused: Bool) {
         let now = CMClockGetTime(CMClockGetHostTimeClock()).seconds
         guard now.isFinite else { return }
@@ -433,7 +445,10 @@ final class NativeScreenFrameMonitor: NSObject, SCStreamOutput, @unchecked Senda
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 lock.lock()
-                if let firstFrame {
+                if let startupError {
+                    lock.unlock()
+                    continuation.resume(throwing: startupError)
+                } else if let firstFrame {
                     lock.unlock()
                     continuation.resume(returning: firstFrame)
                 } else if Task<Never, Never>.isCancelled {
@@ -476,6 +491,7 @@ struct NativeSystemAudioCaptureResult: Sendable {
 /// negligible, while raw host-clock PTS and pause compensation preserve A/V
 /// alignment when the AAC track is later muxed into the native video file.
 final class NativeSystemAudioCaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
+    let audioMeter = RecorderAudioMeter()
     fileprivate static let logger = Logger(
         subsystem: "local.srec.app",
         category: "native-system-audio"
@@ -565,6 +581,7 @@ final class NativeSystemAudioCaptureOutput: NSObject, SCStreamOutput, @unchecked
 
     private func append(_ sampleBuffer: CMSampleBuffer) {
         guard !isPaused else { return }
+        audioMeter.received(sampleBuffer)
         receivedSampleBufferCount += 1
         let rawTime = sampleBuffer.presentationTimeStamp
         guard rawTime.isNumeric else {
@@ -688,6 +705,7 @@ final class NativeSystemAudioCaptureOutput: NSObject, SCStreamOutput, @unchecked
         let duration = sampleBuffer.duration
         lastRawDuration = duration.isNumeric && duration > .zero ? duration : .zero
         lastAdjustedPresentationTime = adjustedTime
+        audioMeter.wrote()
         appendedSampleBufferCount += 1
     }
 

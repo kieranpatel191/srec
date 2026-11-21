@@ -183,20 +183,14 @@ struct CaptureSetupProviders {
     var displays: () -> [CaptureDisplay]
     var windows: () async throws -> [CaptureWindowInfo]
     var screenDevices: () -> [CaptureDeviceInfo]
-    var readiness: (OutputFrameRate, CaptureCodec, UInt32?) -> CaptureReadiness
+    var readiness: (CaptureConfiguration) -> CaptureReadiness
     var hasScreenRecordingPermission: () -> Bool
 
     static let live = CaptureSetupProviders(
         displays: { CaptureDisplay.available() },
         windows: { try await CaptureWindowInfo.available() },
         screenDevices: { CaptureDeviceCatalog.screenDevices() },
-        readiness: { frameRate, codec, displayID in
-            CaptureReadiness.current(
-                targetFrameRate: frameRate,
-                captureCodec: codec,
-                displayID: displayID
-            )
-        },
+        readiness: { CaptureReadiness.current(configuration: $0) },
         hasScreenRecordingPermission: { CGPreflightScreenCaptureAccess() }
     )
 }
@@ -213,6 +207,7 @@ final class CaptureSetupController: ObservableObject {
     @Published private(set) var isRefreshingWindows = false
     @Published private(set) var readiness: CaptureReadiness
 
+    var onWindowSoundCheck: (() -> Void)?
     var onStartRequested: (() -> Void)?
     var onError: ((String?) -> Void)?
     var onSelectionPresentationStarted: ((CaptureSource) -> Void)?
@@ -226,6 +221,24 @@ final class CaptureSetupController: ObservableObject {
     var canStartRecording: Bool { selection.state.canStartRecording }
     var isPresentingSelection: Bool { presentationSource != nil }
 
+    var windowForSoundCheck: (id: UInt32, name: String)? {
+        guard !isPresentingSelection, case let .window(id, name, _, _) = target else { return nil }
+        return (id, name)
+    }
+
+    func cancelWindowSoundCheck(windowID: UInt32) {
+        guard windowForSoundCheck?.id == windowID else { return }
+        reset()
+        var updated = configuration
+        clearTarget(for: .window, in: &updated)
+        publishConfiguration(updated)
+    }
+
+    func startConfirmedWindow(windowID: UInt32) {
+        guard windowForSoundCheck?.id == windowID, let token = selectionToken else { return }
+        requestStart(token: token)
+    }
+
     private let presenter: any CaptureSetupSelectorPresenting
     private let providers: CaptureSetupProviders
     private let isDesignReview: Bool
@@ -234,7 +247,7 @@ final class CaptureSetupController: ObservableObject {
     private var windowsRefreshToken: CaptureSelectionToken?
     private var focusRestorationGeneration: UInt64 = 0
     private var startRequestedToken: CaptureSelectionToken?
-    private var presentationSource: CaptureSource?
+    @Published private var presentationSource: CaptureSource?
     private var selectionBaselineToken: CaptureSelectionToken?
     private var selectionBaselineConfiguration: CaptureConfiguration?
     private var selectionBaselineTarget: CaptureSelectionTarget?
@@ -256,11 +269,7 @@ final class CaptureSetupController: ObservableObject {
         self.isDesignReview = isDesignReview
         availableDisplays = providers.displays()
         availableScreenDevices = providers.screenDevices()
-        readiness = providers.readiness(
-            productConfiguration.captureFrameRate,
-            productConfiguration.captureCodec,
-            productConfiguration.displayID
-        )
+        readiness = providers.readiness(productConfiguration)
 
         selection.onStateChange = { [weak self] _ in
             self?.objectWillChange.send()
@@ -404,11 +413,7 @@ final class CaptureSetupController: ObservableObject {
 
     func refreshReadiness() {
         availableDisplays = providers.displays()
-        readiness = providers.readiness(
-            configuration.captureFrameRate,
-            configuration.captureCodec,
-            configuration.displayID
-        )
+        readiness = providers.readiness(configuration)
     }
 
     func refreshScreenDevices() {
@@ -520,7 +525,12 @@ final class CaptureSetupController: ObservableObject {
         }
         presenter.onDisplayCancel = { [weak self] token in self?.cancel(token: token) }
         presenter.onWindowSelect = { [weak self] window, token in
-            _ = self?.confirmWindow(window, token: token)
+            guard let self, confirmWindow(window, token: token), !isDesignReview else { return }
+            // Close the selector without starting capture. Retain the confirmed
+            // identity while the user checks audio and chooses Start.
+            stopPresentation()
+            onWindowSoundCheck?()
+            restoreFocus(allowingSelectedSource: true)
         }
         presenter.onWindowUnlock = { [weak self] token in
             guard let self, selection.unlock(token: token) else { return }
@@ -533,8 +543,6 @@ final class CaptureSetupController: ObservableObject {
             guard let self, confirmWindow(window, token: token) else { return }
             if isDesignReview {
                 presenter.beginRecordingPresentation(configuration: configuration)
-            } else {
-                requestStart(token: token)
             }
         }
         presenter.onWindowCancel = { [weak self] token in self?.cancel(token: token) }
@@ -586,6 +594,7 @@ final class CaptureSetupController: ObservableObject {
         _ window: CaptureWindowInfo,
         token: CaptureSelectionToken
     ) -> Bool {
+        guard selection.isCurrent(token), selectedSource == .window else { return false }
         availableWindows = availableWindows.filter { $0.id != window.id } + [window]
         return confirm(
             .window(
@@ -676,10 +685,10 @@ final class CaptureSetupController: ObservableObject {
             guard let self else { return }
             do {
                 let windows = try await providers.windows()
-                guard selection.isCurrent(token) else { return }
+                guard selection.isCurrent(token), windowsRefreshToken == token else { return }
                 availableWindows = windows
             } catch {
-                guard selection.isCurrent(token), selectedSource == .window else { return }
+                guard selection.isCurrent(token), windowsRefreshToken == token, selectedSource == .window else { return }
                 if !providers.hasScreenRecordingPermission() {
                     onError?("需要屏幕录制权限才能读取窗口列表。授权后请重新启动应用。")
                 } else {
@@ -720,7 +729,9 @@ final class CaptureSetupController: ObservableObject {
         _ configuration: CaptureConfiguration
     ) -> CaptureConfiguration {
         var normalized = configuration
-        normalized.captureFrameRate = OutputFrameRate.captureEncodingQualityTarget
+        if !OutputFrameRate.exportProductChoices.contains(normalized.captureFrameRate) {
+            normalized.captureFrameRate = .fps60
+        }
         return normalized
     }
 

@@ -399,7 +399,7 @@ struct EditorView: View {
                         HStack(spacing: 0) {
                             Group {
                                 if showsLibraryPanel {
-                                    EditorLibraryPanel(editorStore: editorStore) {
+                                    EditorLibraryPanel(editorStore: editorStore, playback: playbackController) {
                                         performWorkspaceReflow { showsLibraryPanel = false }
                                     }
                                     .frame(width: libraryPanelWidth)

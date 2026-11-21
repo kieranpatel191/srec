@@ -27,6 +27,11 @@ enum ProjectFiles {
 
     static func url(_ path: String) -> URL { URL(fileURLWithPath: resolve(path)) }
 
+    /// Resolve against the package captured by an editor or export job.
+    static func url(_ path: String, in packageURL: URL?) -> URL {
+        URL(fileURLWithPath: path, relativeTo: packageURL).standardizedFileURL
+    }
+
     static func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: resolve(path)) }
 
     /// Path to store in the project: relative when inside the package.

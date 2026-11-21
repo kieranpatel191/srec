@@ -74,6 +74,7 @@ final class DirectExportPipeline: @unchecked Sendable {
     private let wallpaperImage: CIImage?
     private let wallpaperVideoReader: ExportLoopingWallpaperVideoReader?
     private let stickerImages: [String: CIImage]
+    private let packageURL: URL?
     private let imageURLs: [String: URL]
     private let cursorSources: [CursorAssetID: CursorRenderSource]
     private let cursorMetricsByAssetID: [CursorAssetID: CursorAssetMetrics]
@@ -123,6 +124,7 @@ final class DirectExportPipeline: @unchecked Sendable {
         sceneWallpaperVideos: [String: LoadedVideoAsset] = [:],
         stickerImages: [String: CIImage] = [:],
         imageURLs: [String: URL] = [:],
+        packageURL: URL? = nil,
         outputURL: URL,
         canvasSize: CGSize,
         project: RecorderProject,
@@ -184,6 +186,7 @@ final class DirectExportPipeline: @unchecked Sendable {
             try ExportLoopingWallpaperVideoReader(source: $0)
         }
         self.stickerImages = stickerImages
+        self.packageURL = packageURL
         self.imageURLs = imageURLs
         self.cursorSources = cursorSources
         cursorMetricsByAssetID = cursorSources.mapValues(\.metrics)
@@ -611,13 +614,16 @@ final class DirectExportPipeline: @unchecked Sendable {
     private func videoImages(for scene: FrameScene, at outputTime: Double) throws -> [UUID: CIImage] {
         guard !scene.videos.isEmpty else { return [:] }
         let pending = ExportPendingResult<[UUID: CIImage]>()
-        let task = Task { [videoDecoder] in
+        let task = Task { [videoDecoder, packageURL] in
             var images: [UUID: CIImage] = [:]
             for video in scene.videos {
                 if Task.isCancelled { break }
-                if let image = await videoDecoder.frame(clip: video.id, path: video.sourcePath, at: video.sourceTime) {
-                    images[video.id] = image
+                let url = ProjectFiles.url(video.sourcePath, in: packageURL)
+                guard let image = await videoDecoder.frame(clip: video.id, path: url.path, at: video.sourceTime) else {
+                    pending.complete(.failure(VideoExporterError.cannotReadMediaTrack(role: .timelineVideo, media: .video)))
+                    return
                 }
+                images[video.id] = image
             }
             pending.complete(.success(images))
         }
@@ -633,14 +639,14 @@ final class DirectExportPipeline: @unchecked Sendable {
         let pending = ExportPendingResult<[UUID: CIImage]>()
         let fps = Double(max(frameRate.rawValue, 1))
         let canvas = canvasSize
-        let task = Task { @MainActor [motionSession] in
+        let task = Task { @MainActor [motionSession, packageURL] in
             var images: [UUID: CIImage] = [:]
             for animation in scene.animations where HTMLMotion.isHTMLMotion(animation.sourcePath) {
                 if Task.isCancelled { break }
                 let width = max(canvas.width * CGFloat(animation.width), 2)
                 let size = CGSize(width: width, height: max(width * canvas.height / max(canvas.width, 1), 2))
                 let time = (animation.localTime * fps + 1e-6).rounded(.down) / fps
-                guard let image = await motionSession.frame(path: ProjectFiles.resolve(animation.sourcePath),
+                guard let image = await motionSession.frame(path: ProjectFiles.url(animation.sourcePath, in: packageURL).path,
                     properties: animation.properties, time: time, pixelSize: size, edits: animation.elementEdits) else {
                     pending.complete(.failure(motionRenderFailure(animation.sourcePath)))
                     return
@@ -658,9 +664,9 @@ final class DirectExportPipeline: @unchecked Sendable {
         guard let motion = scene.insertedMotion else { return nil }
         let pending = ExportPendingResult<CIImage?>()
         let fps = Double(max(frameRate.rawValue, 1))
-        let task = Task { @MainActor [motionSession] in
+        let task = Task { @MainActor [motionSession, packageURL] in
             let time = (motion.localTime * fps + 1e-6).rounded(.down) / fps
-            guard let image = await motionSession.frame(path: ProjectFiles.resolve(motion.sourcePath),
+            guard let image = await motionSession.frame(path: ProjectFiles.url(motion.sourcePath, in: packageURL).path,
                 properties: motion.properties, time: time, pixelSize: HTMLMotion.insertedPixelSize(scene),
                 edits: motion.elementEdits) else {
                 pending.complete(.failure(motionRenderFailure(motion.sourcePath)))

@@ -152,12 +152,22 @@ final class AppModel: ObservableObject {
     /// barrier finishes. Keep the completion card present and disable repeat
     /// actions instead of briefly opening an editor or another recording.
     @Published var isResolvingCompletedRecording = false
+    @Published var completionExportError: String?
     /// Where the last completed take was saved (the completion card's
     /// "Saved" strip opens it from there).
     var lastSavedRecordingURL: URL?
     /// Non-fatal mid-recording interruptions (e.g. microphone unplugged).
     /// Merged into the stop-reporting message once recording finalizes.
-    var recordingInterruptionWarnings: [String] = []
+    @Published private(set) var microphoneInterruptionWarning: String?
+
+    func noteMicrophoneInterruption(runID: RecordingRunID, detail: String) {
+        guard recordingRuns.isCurrent(runID), microphoneInterruptionWarning == nil else { return }
+        let elapsed = max(0, Int(elapsedRecordingTime(at: Date())))
+        microphoneInterruptionWarning = String(format: appLocalized("%02ld:%02ld · 麦克风中断：%@"), elapsed / 60, elapsed % 60, detail)
+    }
+
+    func clearMicrophoneInterruption() { microphoneInterruptionWarning = nil }
+
     /// A stream terminal error that arrived while preparation was still in
     /// flight. Checked right before `.recording` so a dead stream surfaces as
     /// a preparation rollback instead of a silent "recording" phase.
@@ -187,7 +197,9 @@ final class AppModel: ObservableObject {
     @Published var editorSessionID = UUID()
     @Published var editorContextRevision: UInt64 = 0
     @Published var isMediaExchangeRunning = false
+    @Published var pendingPermissionSource: CaptureSource?
     @Published var hasVerifiedScreenRecordingPermission = false
+    @Published var cameraPreparationNeedsRetry = false
     @Published var hasAccessibilityPermission = AXIsProcessTrusted()
     @Published var isCheckingRequiredPermissions = false
     @Published var hasCompletedRequiredPermissionOnboarding = UserDefaults.standard.bool(
@@ -215,13 +227,11 @@ final class AppModel: ObservableObject {
     }
 
     var hasRequiredRecordingPermissions: Bool {
-        hasScreenRecordingPermissionForOnboarding && hasAccessibilityPermission
+        hasScreenRecordingPermissionForOnboarding
     }
 
     var showsRequiredPermissionGate: Bool {
-        phase == .setup
-            && (!hasRequiredRecordingPermissions
-                || !hasCompletedRequiredPermissionOnboarding)
+        phase == .setup && pendingPermissionSource != nil
     }
 
     lazy var recorder = ScreenRecorder()
@@ -269,7 +279,7 @@ final class AppModel: ObservableObject {
     convenience init() {
         self.init(
             workspace: ProjectWorkspace(),
-            captureSetup: CaptureSetupController()
+            captureSetup: CaptureSetupController(configuration: AppPreferences.newRecordingConfiguration)
         )
         project = EditorStylePresetStore.applyingLastUsedStyle(to: project)
         if EditorStylePresetStore.defaultPresetID == nil,
@@ -334,9 +344,9 @@ final class AppModel: ObservableObject {
             guard let self,
                   self.recordingRuns.active?.startedTracks.contains(.microphone) == true
             else { return }
-            self.recordingInterruptionWarnings.append(
-                String(format: appLocalized("麦克风连接已中断：%@"), appErrorDescription(error))
-            )
+            if let id = self.recordingRuns.active?.id {
+                self.noteMicrophoneInterruption(runID: id, detail: appErrorDescription(error))
+            }
         }
         // REC-PRE-001: present the newest capture sample immediately. The sink
         // is thread-safe and intentionally receives samples on the capture
@@ -347,6 +357,7 @@ final class AppModel: ObservableObject {
         }
         self.captureSetup.onError = { [weak self] message in self?.errorMessage = message }
         self.captureSetup.onStartRequested = { [weak self] in self?.startRecording() }
+        self.captureSetup.onWindowSoundCheck = { [weak self] in self?.applySavedSystemAudioPreference() }
         self.captureSetup.onSelectionPresentationStarted = { source in
             WindowCoordinator.beginCaptureSourceSelection(source: source)
         }
@@ -379,6 +390,26 @@ final class AppModel: ObservableObject {
             hasCaptureTarget: captureSetup.canStartRecording,
             cameraReadiness: cameraReadiness
         )
+    }
+
+    let soundCheckSession = WindowSoundCheckSession()
+    @Published private(set) var isStartingAfterSoundCheck = false
+
+    func startAfterWindowSoundCheck(windowID: UInt32) {
+        guard phase == .setup, !isStartingAfterSoundCheck,
+              captureSetup.windowForSoundCheck?.id == windowID, let token = captureSetup.selectionToken else { return }
+        isStartingAfterSoundCheck = true
+        Task { @MainActor in
+            await soundCheckSession.stopAndWait(waitForTeardown: configuration.recordsSystemAudio)
+            defer { isStartingAfterSoundCheck = false }
+            guard phase == .setup, captureSetup.selectionToken == token else { return }
+            captureSetup.startConfirmedWindow(windowID: windowID)
+        }
+    }
+
+    func cancelRecordingPreparation() {
+        guard phase == .preparing else { return }
+        preparationTask?.cancel()
     }
 
     func startRecording() {
@@ -421,11 +452,12 @@ final class AppModel: ObservableObject {
             errorMessage = appErrorDescription(error)
             return
         }
-        if let message = captureReadiness.insufficientDiskMessage {
+        if plan.configuration.source == .device, let message = captureReadiness.insufficientDiskMessage {
             errorMessage = message
             return
         }
-        guard hasRequiredRecordingPermissions else {
+        guard !plan.configuration.source.requiresScreenCapturePermission || hasRequiredRecordingPermissions else {
+            pendingPermissionSource = plan.configuration.source
             // The permission gate owns authorization. Recording preparation
             // must never prompt after an area/window overlay is already live.
             captureSetup.stopPresentation()
@@ -452,6 +484,7 @@ final class AppModel: ObservableObject {
         isRecordingPaused = false
         pauseStartedAt = nil
         accumulatedPausedDuration = 0
+        clearMicrophoneInterruption()
         let run = recordingRuns.begin(plan)
         // Capture the run before starting any track. Recorder callbacks copy
         // these handlers before dispatching to MainActor, so a queued failure
@@ -468,9 +501,7 @@ final class AppModel: ObservableObject {
                   self.recordingRuns.isCurrent(runID),
                   self.recordingRuns.active?.startedTracks.contains(.microphone) == true
             else { return }
-            self.recordingInterruptionWarnings.append(
-                String(format: appLocalized("麦克风连接已中断：%@"), appErrorDescription(error))
-            )
+            self.noteMicrophoneInterruption(runID: runID, detail: appErrorDescription(error))
         }
         if let operation = recordingMicrophoneOperation,
            let microphoneID = plan.configuration.microphoneDeviceID {
@@ -485,6 +516,7 @@ final class AppModel: ObservableObject {
         preparationTask = Task { @MainActor [weak self] in
             guard let self else { return }
             do {
+                try Task.checkCancellation()
                 preparationLogger.notice("prepare: begin")
                 if plan.configuration.source == .device {
                     let permitted = await deviceRecorder.requestPermission()
@@ -515,11 +547,14 @@ final class AppModel: ObservableObject {
                 // 让 WindowServer 和编码器刚释放资源就立刻再次抢占，用户按下
                 // 录制后也会白等三秒。真实试录保留为显式诊断入口；正常入口
                 // 只做上面的权限/设备预检，运行期错误由录制状态机即时上报。
+                try Task.checkCancellation()
                 recorderTransitionStage = .creatingProject
                 let recordingCreatedAt = Date()
                 project.createdAt = recordingCreatedAt
                 project.recordingMarkers = []
                 project.capture = plan.configuration
+                project.exportSettings.resolution = AppPreferences.newProjectExportResolution
+                project.exportSettings.frameRate = plan.configuration.captureFrameRate
                 project.title = RecordingProjectNaming.title(
                     for: plan.configuration,
                     createdAt: recordingCreatedAt
@@ -564,7 +599,7 @@ final class AppModel: ObservableObject {
                 // pre-roll against the exact first video PTS and converts its
                 // last position into a non-clicking t=0 seed.
                 let pointerStartedAt: PointerRecordingStart?
-                if plan.configuration.source != .device {
+                if plan.configuration.source != .device && hasAccessibilityPermission {
                     pointerStartedAt = await pointerRecorder.start(
                         frameSource: captureSetup.pointerFrameSource(for: plan)
                     )
@@ -574,15 +609,9 @@ final class AppModel: ObservableObject {
                 } else {
                     pointerStartedAt = nil
                 }
-                guard recordingRuns.isCurrent(run.id), !Task.isCancelled else {
-                    // 本 run 已失效时指针轨不需要、也不允许在这里直接停：
-                    // 放弃/提交路径都经类型化 finalizer 冻结指针（.pointer 已
-                    // markStarted）；新 run 的 pointerRecorder.start 会整体重
-                    // 置记录器；进程退出由 shutdown 路径统一停。直接 stop 反而
-                    // 可能落在下一次 start 之后，误杀新 run 的指针轨。
-                    return
-                }
+                guard recordingRuns.isCurrent(run.id) else { return }
                 do {
+                    try Task.checkCancellation()
                     if plan.configuration.recordsCamera {
                         recorderTransitionStage = .startingCamera
                         try await cameraRecorder.start(
@@ -595,6 +624,7 @@ final class AppModel: ObservableObject {
                         cameraRecordingURL = session.cameraRecordingURL
                         preparationLogger.notice("prepare: camera track started")
                     }
+                    try Task.checkCancellation()
                     if plan.configuration.recordsMicrophone {
                         recorderTransitionStage = .startingMicrophone
                         // A track is owned as soon as start is requested, not
@@ -609,6 +639,7 @@ final class AppModel: ObservableObject {
                         microphoneRecordingURL = session.microphoneRecordingURL
                         preparationLogger.notice("prepare: microphone track started")
                     }
+                    try Task.checkCancellation()
                     recorderTransitionStage = .startingPrimaryCapture
                     if plan.configuration.source == .device {
                         try await deviceRecorder.start(
@@ -623,12 +654,14 @@ final class AppModel: ObservableObject {
                     } else {
                         try await recorder.start(
                             runID: run.id, configuration: plan.configuration,
+                            showsSystemCursor: pointerStartedAt == nil,
                             outputURL: session.recordingURL(relativePath: plan.primaryRecordingRelativePath)
                         )
                         guard recordingRuns.isCurrent(run.id) else { return }
                         recordingRuns.markStarted(.screen, for: run.id)
                         if let error = recorder.terminalError(for: run.id) { throw error }
                     }
+                    try Task.checkCancellation()
                     preparationLogger.notice("prepare: screen track started")
                 } catch {
                     guard recordingRuns.isCurrent(run.id) else { return }
@@ -691,6 +724,7 @@ final class AppModel: ObservableObject {
                         }
                         media.microphone = microphone
                     }
+                    if pointerStartedAt == nil { media.pointerEvents = nil }
                     if var pointer = media.pointerEvents {
                         let pointerDelta: TimeInterval
                         if let pointerStartedAt,
@@ -727,7 +761,7 @@ final class AppModel: ObservableObject {
                     plan: plan
                 ) else { return }
                 preparationTask = nil
-                errorMessage = message
+                errorMessage = error is CancellationError ? nil : message
                 recorderTransitionStage = .idle
                 microphoneMeterTask?.cancel()
                 microphoneMeterTask = nil
@@ -945,7 +979,7 @@ final class AppModel: ObservableObject {
                         )
                         guard let moved = try await workspace.move(
                             project,
-                            to: destination
+                            to: destination, allowsReplacement: false
                         ) else {
                             throw CocoaError(.fileWriteUnknown)
                         }
@@ -980,9 +1014,9 @@ final class AppModel: ObservableObject {
                microphoneRecordingURL.map(isNonemptyFile) != true {
                 missingTracks.append("麦克风")
             }
-            if !recordingInterruptionWarnings.isEmpty {
-                finalizationErrors.append(contentsOf: recordingInterruptionWarnings)
-                recordingInterruptionWarnings.removeAll()
+            if let microphoneInterruptionWarning {
+                finalizationErrors.append(microphoneInterruptionWarning)
+                clearMicrophoneInterruption()
             }
             if recordingIsUsable {
                 if !missingTracks.isEmpty {
@@ -1008,6 +1042,7 @@ final class AppModel: ObservableObject {
                 suspendLiveInputIndicators()
                 offersDiscardForUntouchedRecording = true
                 currentRecordingHasEditorChanges = false
+                completionExportError = nil
                 exporter.resetResultForNewEditorSession()
                 editorSessionID = UUID()
                 recorderTransitionStage = .idle
@@ -1075,10 +1110,12 @@ final class AppModel: ObservableObject {
     }
 
     func setHidesDesktopFiles(_ hidden: Bool) {
+        if phase == .setup { UserDefaults.standard.set(hidden, forKey: AppPreferences.recordingHidesDesktopIconsKey) }
         updateSurfaceVisibility(hidesDesktopFiles: hidden)
     }
 
     func setHidesDock(_ hidden: Bool) {
+        if phase == .setup { UserDefaults.standard.set(hidden, forKey: AppPreferences.recordingHidesDockKey) }
         updateSurfaceVisibility(hidesDock: hidden)
     }
 }

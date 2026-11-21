@@ -190,7 +190,8 @@ enum TimelineCompositionBuilder {
         sources: [UUID: TimelineRecordingSourceTracks],
         audioClips: [AudioClip] = [],
         speech: [OverlayTiming] = [],
-        insertedVideo: [String: LoadedTimelineTrack] = [:]
+        insertedVideo: [String: LoadedTimelineTrack] = [:],
+        packageURL: URL? = nil
     ) throws -> TimelineCompositionBundle {
         guard plan.outputDuration.isFinite, plan.outputDuration > 0, !plan.primary.slices.isEmpty else {
             throw TimelineCompositionError.emptyPrimaryPlan
@@ -209,7 +210,7 @@ enum TimelineCompositionBuilder {
         let microphoneTrack = try audioTrack(plan.microphone, sources: sources.compactMapValues(\.microphone), role: "麦克风")
         let camera = try buildCamera(plan: plan.camera, sources: sources.compactMapValues(\.camera))
         let clips = audioClips + insertedAudioClips(plan.primary)
-        let externalAudio = insertExternalAudio(clips, into: primaryComposition, outputDuration: plan.outputDuration)
+        let externalAudio = insertExternalAudio(clips, into: primaryComposition, outputDuration: plan.outputDuration, packageURL: packageURL)
             .map { track -> TimelineExternalAudioTrack in var track = track; track.speech = speech; return track }
         var bundle = TimelineCompositionBundle(
             plan: plan, primaryComposition: primaryComposition, primaryVideoTrack: primaryVideoTrack,
@@ -243,10 +244,10 @@ enum TimelineCompositionBuilder {
     }
 
     /// Loads the video track of every file inserted on the main track.
-    static func loadInsertedVideo(for plan: TimelineMediaPlan) async -> [String: LoadedTimelineTrack] {
+    static func loadInsertedVideo(for plan: TimelineMediaPlan, packageURL: URL? = nil) async -> [String: LoadedTimelineTrack] {
         var result: [String: LoadedTimelineTrack] = [:]
         for path in Set(plan.slices.compactMap { $0.media?.path }) {
-            let url = ProjectFiles.url(path)
+            let url = ProjectFiles.url(path, in: packageURL)
             guard FileManager.default.fileExists(atPath: url.path),
                   let loaded = try? await TimelinePreviewCompositionLoader.loadTrack(at: url, mediaType: .video, role: "插入视频") else { continue }
             result[path] = loaded
@@ -257,10 +258,11 @@ enum TimelineCompositionBuilder {
     static func insertExternalAudio(
         _ clips: [AudioClip],
         into composition: AVMutableComposition,
-        outputDuration: TimeInterval
+        outputDuration: TimeInterval,
+        packageURL: URL? = nil
     ) -> [TimelineExternalAudioTrack] {
         clips.compactMap { clip in
-            let url = ProjectFiles.url(clip.sourcePath)
+            let url = ProjectFiles.url(clip.sourcePath, in: packageURL)
             guard FileManager.default.fileExists(atPath: url.path) else { return nil }
             let asset = AVURLAsset(url: url)
             guard let source = asset.tracks(withMediaType: .audio).first,
@@ -535,7 +537,7 @@ enum TimelinePreviewCompositionLoader {
             }
         }
         let plan = try mediaPlan(request: request, recordings: recordings)
-        let inserted = await TimelineCompositionBuilder.loadInsertedVideo(for: plan.primary)
+        let inserted = await TimelineCompositionBuilder.loadInsertedVideo(for: plan.primary, packageURL: request.packageURL)
         return try payload(request: request, plan: plan, tracks: TimelinePreparedSourceTracks(recordings: recordings, inserted: inserted))
     }
 
@@ -573,7 +575,7 @@ enum TimelinePreviewCompositionLoader {
                                 tracks: TimelinePreparedSourceTracks) throws -> EditorPreparedMediaPayload {
         guard let primary = tracks.recordings[RecordingSource.primaryID] else { throw TimelinePreviewMediaError.missingPrimaryRecording }
         let composition = try TimelineCompositionBuilder.build(plan: plan, sources: tracks.recordings,
-            audioClips: request.audioClips, speech: request.speech, insertedVideo: tracks.inserted)
+            audioClips: request.audioClips, speech: request.speech, insertedVideo: tracks.inserted, packageURL: request.packageURL)
         let inventories = tracks.recordings.mapValues {
             EditorMediaInventories(source: inventory(video: $0.screen, audio: $0.systemAudio),
                 camera: inventory(video: $0.camera, audio: nil), microphone: inventory(video: nil, audio: $0.microphone))

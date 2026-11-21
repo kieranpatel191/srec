@@ -254,6 +254,7 @@ struct EditorMediaRequest: Equatable, Sendable {
     let camera: EditorMediaInput?
     let microphone: EditorMediaInput?
     let sourceSequence: SourceSequence
+    var packageURL: URL?
     var mediaManifest: ProjectMediaManifest?
     /// Keeping every record is intentional. Count/first/last fingerprints miss
     /// edits to an event in the middle and can leave pointer timing stale.
@@ -290,6 +291,7 @@ struct EditorMediaRequest: Equatable, Sendable {
     /// to reopen all three long assets and rebuild every AVComposition.
     static func == (lhs: EditorMediaRequest, rhs: EditorMediaRequest) -> Bool {
         lhs.editorSessionID == rhs.editorSessionID
+            && lhs.packageURL == rhs.packageURL
             && lhs.source == rhs.source
             && lhs.camera == rhs.camera
             && lhs.microphone == rhs.microphone
@@ -317,6 +319,7 @@ struct EditorMediaRequest: Equatable, Sendable {
     /// the same editor and file versions, with the same declared audio/video.
     func canReuseSourceTracks(from other: EditorMediaRequest) -> Bool {
         editorSessionID == other.editorSessionID
+            && packageURL == other.packageURL
             && source == other.source
             && camera == other.camera
             && microphone == other.microphone
@@ -351,6 +354,7 @@ struct EditorMediaRequest: Equatable, Sendable {
             mediaManifest: manifest,
             pointerEvents: pointerEvents
         )
+        request.packageURL = packageURL
         request.audioClips = audioClips
         request.speech = speech
         request.additionalSources = additionalSources

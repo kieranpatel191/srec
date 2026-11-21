@@ -38,6 +38,7 @@ final class RecordingCompletionWindowController {
     private let card = RecordingCompletionCardModel()
     private var undoTask: Task<Void, Never>?
     private var lingerTask: Task<Void, Never>?
+    private var quickExportTask: Task<Void, Never>?
     /// A delete waiting out its undo window; the files move only after it.
     private var pendingTrash = false
 
@@ -66,10 +67,12 @@ final class RecordingCompletionWindowController {
         window.level = .floating
         window.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
         window.onEscape = { [weak self] in self?.escape() }
-        window.onReturn = { [weak self] in self?.edit() }
+        window.onReturn = { [weak self] in self?.exportOrReveal() }
         window.onUndo = { [weak self] in self?.undoTrash() }
         let view = RecordingCompletionCard(
-            model: model, card: card, width: width,
+            model: model, card: card, exporter: model.exporter, width: width,
+            export: { [weak self] in self?.exportOrReveal() },
+            cancelExport: { [weak self] in self?.cancelQuickExport() },
             save: { [weak self] in self?.save() },
             edit: { [weak self] in self?.edit() },
             trash: { [weak self] in self?.trash() },
@@ -113,6 +116,24 @@ final class RecordingCompletionWindowController {
                                   folder: url.deletingLastPathComponent().lastPathComponent, url: url),
                            for: RecordingCompletionLayout.saveLinger)
         }
+    }
+
+    private func exportOrReveal() {
+        guard let model, card.state == .take, !model.isResolvingCompletedRecording else { return }
+        if let url = model.exporter.lastExportURL, FileManager.default.fileExists(atPath: url.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } else {
+            guard quickExportTask == nil else { return }
+            quickExportTask = Task { @MainActor [weak self] in
+                await model.exportCompletedRecording()
+                self?.quickExportTask = nil
+            }
+        }
+    }
+
+    private func cancelQuickExport() {
+        quickExportTask?.cancel()
+        model?.exporter.cancelExport()
     }
 
     private func edit() {
@@ -301,7 +322,10 @@ private final class RecordingCompletionPanel: NSPanel {
 private struct RecordingCompletionCard: View {
     @ObservedObject var model: AppModel
     @ObservedObject var card: RecordingCompletionCardModel
+    @ObservedObject var exporter: VideoExporter
     let width: CGFloat
+    let export: () -> Void
+    let cancelExport: () -> Void
     let save: () -> Void
     let edit: () -> Void
     let trash: () -> Void
@@ -336,6 +360,9 @@ private struct RecordingCompletionCard: View {
         .appControlFocusAppearance()
         .accessibilityIdentifier("recording.completion.card")
         .task(id: model.recordingURL) { await loadPreview() }
+        .onChange(of: model.completionExportError) { _, _ in DispatchQueue.main.async { layoutChanged() } }
+        .onChange(of: model.isResolvingCompletedRecording) { _, _ in DispatchQueue.main.async { layoutChanged() } }
+        .onChange(of: exporter.lastExportURL) { _, _ in DispatchQueue.main.async { layoutChanged() } }
         .onChange(of: model.errorMessage) { _, _ in DispatchQueue.main.async { layoutChanged() } }
     }
 
@@ -399,26 +426,63 @@ private struct RecordingCompletionCard: View {
                 .frame(height: 56).padding(.horizontal, 6).padding(.top, 8)
             }
 
+            if let session = model.currentSession {
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([session.packageURL])
+                } label: {
+                    Label(appLocalized(model.isCurrentProjectSaved ? "项目已自动保存" : "项目保留在恢复目录"),
+                          systemImage: "folder")
+                    Text(session.packageURL.deletingLastPathComponent().lastPathComponent)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+                .buttonStyle(.plain)
+                .font(.appUI(size: 12))
+                .foregroundStyle(EditorTheme.secondaryText)
+                .help(session.packageURL.path)
+                .padding(.horizontal, 6).padding(.top, 8)
+            }
+            if model.isResolvingCompletedRecording && model.recorderTransitionStage != .savingProject {
+                if exporter.isExporting {
+                    ProgressView(value: exporter.exportProgress)
+                    Text("\(exporter.status.title) · \(Int(exporter.exportProgress * 100))%")
+                } else {
+                    ProgressView(appLocalized("正在准备素材")).controlSize(.small)
+                }
+                Button(appLocalized("取消导出"), action: cancelExport).buttonStyle(.plain)
+                    .accessibilityIdentifier("recording.completion.cancel-export")
+            }
+            if let error = model.completionExportError {
+                Text(error).font(.appUI(size: 12)).foregroundStyle(EditorTheme.secondaryText)
+                    .textSelection(.enabled).padding(.horizontal, 6).padding(.top, 8)
+            }
+            if let url = exporter.lastExportURL {
+                Text(url.lastPathComponent).font(.appUI(size: 12))
+                    .lineLimit(1).truncationMode(.middle).help(url.path).padding(.horizontal, 6).padding(.top, 8)
+            }
             HStack(spacing: 8) {
-                Button(action: save) {
-                    Text(model.recorderTransitionStage == .savingProject
-                        ? model.recorderTransitionStage.title : appLocalized("保存项目"))
-                        .lineLimit(1).frame(maxWidth: .infinity)
+                Button(action: edit) {
+                    Text(appLocalized("进入编辑")).lineLimit(1).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(CompletionButtonStyle(primary: false))
-                .accessibilityIdentifier("recording.completion.save")
-                Button(action: edit) {
-                    HStack(spacing: 6) {
-                        Text(appLocalized("进入编辑"))
-                        AppLineIcon(kind: .arrowRight, size: 12)
-                    }
-                    .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("recording.completion.edit")
+                Button(action: export) {
+                    Text(appLocalized(exporter.lastExportURL != nil ? "在 Finder 中显示 MP4"
+                        : model.completionExportError == nil ? "导出 MP4" : "重试导出 MP4"))
+                        .lineLimit(1).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(CompletionButtonStyle(primary: true))
-                .accessibilityIdentifier("recording.completion.edit")
+                .accessibilityIdentifier("recording.completion.export")
             }
             .disabled(model.isResolvingCompletedRecording)
-            .padding(.top, 14)
+            .padding(.top, 12)
+            Button(action: save) {
+                Text(appLocalized(model.isCurrentProjectSaved ? "完成" : "重试保存项目"))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isResolvingCompletedRecording)
+            .accessibilityIdentifier("recording.completion.save")
+            .font(.appUI(size: 12)).padding(.vertical, 5)
         }
         .padding(RecordingCompletionLayout.inset)
         .frame(width: width)

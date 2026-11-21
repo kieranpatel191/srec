@@ -10,6 +10,7 @@ enum ExportAssetRole: String, Equatable, Sendable {
     case microphoneRecording
     case wallpaper
     case sticker
+    case timelineAudio, timelineVideo, timelineMotion
 
     var displayName: String {
         switch self {
@@ -18,6 +19,9 @@ enum ExportAssetRole: String, Equatable, Sendable {
         case .microphoneRecording: return "麦克风"
         case .wallpaper: return "背景素材"
         case .sticker: return "贴图"
+        case .timelineAudio: return "时间线音频"
+        case .timelineVideo: return "时间线视频"
+        case .timelineMotion: return "时间线动效"
         }
     }
 }
@@ -102,8 +106,9 @@ final class VideoExporter: ObservableObject {
     private var estimator = ExportTimeEstimator()
     private var exportTask: Task<Void, Never>?
 
-    func export(request: EditorExportRequest) {
-        guard !isExporting else { return }
+    @discardableResult
+    func export(request: EditorExportRequest) -> Task<Void, Never>? {
+        guard !isExporting else { return nil }
         isExporting = true
         exportProgress = 0
         lastExportURL = nil
@@ -173,6 +178,7 @@ final class VideoExporter: ObservableObject {
             isExporting = false
             exportTask = nil
         }
+        return exportTask
     }
 
     func cancelExport() {
@@ -332,11 +338,27 @@ final class VideoExporter: ObservableObject {
            mediaPlan.microphone?.playableDuration ?? 0 <= 0 {
             throw VideoExporterError.unusableMediaRange(.microphoneRecording)
         }
-        let insertedVideo = await TimelineCompositionBuilder.loadInsertedVideo(for: mediaPlan.primary)
+        let insertedVideo = await TimelineCompositionBuilder.loadInsertedVideo(for: mediaPlan.primary, packageURL: request.packageURL)
         let compositionBundle = try TimelineCompositionBuilder.build(
             plan: mediaPlan, sources: sourceTracks,
             audioClips: project.timeline.programAudioClips,
-            speech: project.timeline.subtitleCues.map(\.timing), insertedVideo: insertedVideo)
+            speech: project.timeline.subtitleCues.map(\.timing), insertedVideo: insertedVideo, packageURL: request.packageURL)
+        // Preview tolerates offline music. Publishing a file must preserve every
+        // audible, explicitly authored audio clip; a video with no audio is valid.
+        let requiredAudio = project.timeline.audioClips + project.timeline.animationClips.compactMap { animation in
+            guard let sound = animation.soundtrack else { return nil }
+            return AudioClip(id: animation.id, timing: animation.timing, sourcePath: sound.path, volume: sound.volume)
+        } + TimelineCompositionBuilder.insertedAudioClips(mediaPlan.primary).filter { clip in
+            mediaPlan.primary.slices.contains { $0.segmentID == clip.id && ($0.media?.soundPath != nil || $0.media?.transferSound != nil) }
+        }
+        let mixedIDs = Set(compositionBundle.externalAudio.map(\.clip.id))
+        let start = request.outputRange?.start ?? 0
+        let end = request.outputRange?.end ?? mediaPlan.outputDuration
+        for clip in requiredAudio where !clip.isMuted && clip.volume > 0 && clip.timing.startTime < end
+            && clip.timing.endTime > start && !mixedIDs.contains(clip.id) {
+            throw VideoExporterError.unreadableAsset(role: .timelineAudio,
+                path: ProjectFiles.url(clip.sourcePath, in: request.packageURL).path, reason: "没有可混入成片的音频轨道。")
+        }
         let finalOutputURL = request.outputURL
         // Write to a sibling temporary file and promote it atomically only
         // after the writer completes, so an export failure or cancellation
@@ -359,6 +381,7 @@ final class VideoExporter: ObservableObject {
                 sceneWallpaperVideos: sceneWallpaperVideos,
                 stickerImages: stickerImages,
                 imageURLs: request.assets.stickers.mapValues(\.url),
+                packageURL: request.packageURL,
                 outputURL: temporaryOutputURL,
                 canvasSize: canvasSize,
                 project: project,
@@ -384,11 +407,13 @@ final class VideoExporter: ObservableObject {
             try await pipeline.run()
         }
         stageHandler(.finishing)
+        try request.assets.validateCurrentVersions()
         try Task.checkCancellation()
         do {
             try ExportFileTransaction.promote(
                 temporaryURL: temporaryOutputURL,
-                to: finalOutputURL
+                to: finalOutputURL,
+                allowsReplacement: request.allowsReplacingOutput
             )
         } catch {
             throw VideoExporterError.exportFailed(String(format: appLocalized("写入最终文件失败：%@"), error.localizedDescription))

@@ -38,7 +38,8 @@ protocol ProjectSessionPersisting: Sendable {
         session: RecordingSession,
         epoch: ProjectSessionEpoch,
         revision: Int,
-        destinationURL: URL
+        destinationURL: URL,
+        allowsReplacement: Bool
     ) async throws -> ProjectMoveReceipt
 
     func invalidate(epoch: ProjectSessionEpoch) async
@@ -84,14 +85,15 @@ struct ProjectRepositoryClient: ProjectSessionPersisting {
         session: RecordingSession,
         epoch: ProjectSessionEpoch,
         revision: Int,
-        destinationURL: URL
+        destinationURL: URL,
+        allowsReplacement: Bool
     ) async throws -> ProjectMoveReceipt {
         try await repository.flushAndMove(
             project: project,
             session: session,
             epoch: epoch,
             revision: revision,
-            destinationURL: destinationURL
+            destinationURL: destinationURL, allowsReplacement: allowsReplacement
         )
     }
 
@@ -200,17 +202,17 @@ final class ProjectSessionPersistenceController {
     @discardableResult
     func move(
         _ project: RecorderProject,
-        to destination: URL
+        to destination: URL, allowsReplacement: Bool = true
     ) async throws -> ProjectMoveReceipt? {
-        try await move(project, to: destination, invalidatingAfterMove: false)
+        try await move(project, to: destination, allowsReplacement: allowsReplacement, invalidatingAfterMove: false)
     }
 
     @discardableResult
     func moveAndInvalidate(
         _ project: RecorderProject,
-        to destination: URL
+        to destination: URL, allowsReplacement: Bool = true
     ) async throws -> ProjectMoveReceipt? {
-        try await move(project, to: destination, invalidatingAfterMove: true)
+        try await move(project, to: destination, allowsReplacement: allowsReplacement, invalidatingAfterMove: true)
     }
 
     /// Flushes the final snapshot, invalidates the epoch as an actor barrier,
@@ -269,6 +271,7 @@ final class ProjectSessionPersistenceController {
     private func move(
         _ project: RecorderProject,
         to destination: URL,
+        allowsReplacement: Bool,
         invalidatingAfterMove: Bool
     ) async throws -> ProjectMoveReceipt? {
         cancelAutosavePipeline()
@@ -285,7 +288,7 @@ final class ProjectSessionPersistenceController {
                 session: request.session,
                 epoch: request.epoch,
                 revision: request.revision,
-                destinationURL: destination
+                destinationURL: destination, allowsReplacement: allowsReplacement
             )
             guard invalidatingAfterMove
                     ? isTerminating(request.epoch)

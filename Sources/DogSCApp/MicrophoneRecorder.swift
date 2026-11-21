@@ -27,7 +27,7 @@ final class MicrophoneRecorder: NSObject,
     /// appends run on `sessionQueue`. Do not make the UI synchronously wait for
     /// that whole queue just to copy one scalar; a writer append or device
     /// transition could otherwise stall the complete recorder toolbar.
-    private let normalizedInputLevelState = OSAllocatedUnfairLock(initialState: 0.0)
+    let audioMeter = RecorderAudioMeter()
     private var unexpectedStopHandler: (@MainActor (any Error) -> Void)?
     private var recordingOutputURL: URL?
     private var writer: AVAssetWriter?
@@ -185,7 +185,10 @@ final class MicrophoneRecorder: NSObject,
     }
 
     func normalizedInputLevel() -> Double {
-        normalizedInputLevelState.withLock { $0 }
+        let snapshot = audioMeter.snapshot
+        guard let receivedAt = snapshot.receivedAt,
+              ProcessInfo.processInfo.systemUptime - receivedAt < 1.5 else { return 0 }
+        return snapshot.level ?? 0
     }
 
     nonisolated func captureOutput(
@@ -196,8 +199,7 @@ final class MicrophoneRecorder: NSObject,
         dispatchPrecondition(condition: .onQueue(sessionQueue))
         let inputLevel = Self.inputLevel(from: sampleBuffer)
             ?? Self.inputLevel(from: connection.audioChannels)
-            ?? 0
-        normalizedInputLevelState.withLock { $0 = inputLevel }
+        audioMeter.received(level: inputLevel)
         guard activity.recordingRequestID != nil else { return }
         do {
             try appendRecordingSampleLocked(sampleBuffer)
@@ -564,6 +566,7 @@ final class MicrophoneRecorder: NSObject,
         }
 
         writerHasSamples = true
+        audioMeter.wrote()
         appendedSampleBuffers += 1
         lastRawPresentationTime = rawTime
         lastAdjustedPresentationTime = adjusted.presentationTimeStamp
@@ -759,7 +762,7 @@ final class MicrophoneRecorder: NSObject,
     }
 
     private func resetNormalizedInputLevel() {
-        normalizedInputLevelState.withLock { $0 = 0 }
+        audioMeter.reset()
     }
 
     private func currentDiagnosticsLocked() -> AudioCaptureDiagnostics? {
@@ -825,7 +828,7 @@ final class MicrophoneRecorder: NSObject,
         }
     }
 
-    private static func inputLevel(from sampleBuffer: CMSampleBuffer) -> Double? {
+    static func inputLevel(from sampleBuffer: CMSampleBuffer) -> Double? {
         guard let formatDescription = CMSampleBufferGetFormatDescription(sampleBuffer),
               let formatPointer = CMAudioFormatDescriptionGetStreamBasicDescription(
                 formatDescription
@@ -836,11 +839,26 @@ final class MicrophoneRecorder: NSObject,
         guard format.mFormatID == kAudioFormatLinearPCM,
               format.mBitsPerChannel > 0 else { return nil }
 
+        // Planar stereo may span multiple memory blocks. A quiet first
+        // channel does not mean the second channel is quiet.
+        let length = CMBlockBufferGetDataLength(dataBuffer)
+        guard length > 0 else { return nil }
+        let pcm: CMBlockBuffer
+        if CMBlockBufferIsRangeContiguous(dataBuffer, atOffset: 0, length: length) {
+            pcm = dataBuffer
+        } else {
+            var contiguous: CMBlockBuffer?
+            guard CMBlockBufferCreateContiguous(allocator: kCFAllocatorDefault, sourceBuffer: dataBuffer,
+                blockAllocator: kCFAllocatorDefault, customBlockSource: nil, offsetToData: 0, dataLength: length,
+                flags: 0, blockBufferOut: &contiguous) == noErr, let contiguous else { return nil }
+            pcm = contiguous
+        }
+        defer { withExtendedLifetime(pcm) {} }
         var contiguousLength = 0
         var totalLength = 0
         var dataPointer: UnsafeMutablePointer<Int8>?
         guard CMBlockBufferGetDataPointer(
-            dataBuffer,
+            pcm,
             atOffset: 0,
             lengthAtOffsetOut: &contiguousLength,
             totalLengthOut: &totalLength,

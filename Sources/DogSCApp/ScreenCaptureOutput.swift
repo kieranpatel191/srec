@@ -41,6 +41,7 @@ enum ScreenRecorderError: LocalizedError {
     case noWindow
     case unsupportedSource
     case invalidArea
+    case insufficientSpace(String)
     case cannotCreateWriter
     case noFrames
     case recordingFailed(String)
@@ -63,6 +64,8 @@ enum ScreenRecorderError: LocalizedError {
             return appLocalized("此录制源不能由屏幕录制器处理。")
         case .invalidArea:
             return appLocalized("录制区域无效，请重新选择。")
+        case let .insufficientSpace(message):
+            return message
         case .cannotCreateWriter:
             return appLocalized("无法创建视频写入器。")
         case .noFrames:
@@ -169,6 +172,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
 #endif
     private var droppedAudioSampleCount = 0
     private var receivedAudioSampleBufferCount = 0
+    let audioMeter = RecorderAudioMeter()
     private var appendedAudioSampleBufferCount = 0
     private var audioWriterBackpressureDrops = 0
     private var audioInvalidTimestampDrops = 0
@@ -613,6 +617,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
         guard !isPaused,
               hasStartedSession,
               let audioInput else { return }
+        audioMeter.received(sampleBuffer)
         receivedAudioSampleBufferCount += 1
         guard CMSampleBufferDataIsReady(sampleBuffer) else {
             audioOtherDrops += 1
@@ -746,6 +751,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
             }
             return
         }
+        audioMeter.wrote()
         appendedAudioSampleBufferCount += 1
     }
 

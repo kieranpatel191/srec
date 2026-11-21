@@ -29,6 +29,11 @@ let package = Package(
         ),
     ],
     targets: [
+        .testTarget(
+            name: "SRECWorkflowTests",
+            dependencies: ["SRECApp", "RecorderCore"],
+            path: "Verification/WorkflowTests"
+        ),
         .target(
             name: "RecorderCore",
             path: "Sources/RecorderCore"

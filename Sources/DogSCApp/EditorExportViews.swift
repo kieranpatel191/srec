@@ -1065,29 +1065,10 @@ struct ExportSheet: View {
                 requestErrorMessage = appLocalized("请先选择导出保存位置。")
                 return
             }
-            let request = try EditorExportRequestBuilder.make(
-                editorSessionID: editorStore.sessionID,
-                mediaGeneration: preparedMedia.generation,
-                project: project,
-                preparedMedia: preparedMedia,
-                wallpaperURL: wallpaperURLResolver(project.canvas.backgroundSource),
-                sceneWallpaperURLs: Dictionary(uniqueKeysWithValues: project.sceneBackgroundSources.compactMap { source in
-                    guard let key = source.sceneResourceKey, let url = wallpaperURLResolver(source) else { return nil }
-                    return (key, url)
-                }),
-                stickerURLs: Dictionary(
-                    uniqueKeysWithValues: Set(
-                        project.timeline.stickerClips.map(\.relativePath)
-                    ).compactMap { relativePath in
-                        projectAssetURLResolver(relativePath).map {
-                            (relativePath, $0)
-                        }
-                    }
-                ),
-                outputURL: outputURL,
-                outputKind: selectedOutputKind,
-                outputRange: exportScope.outputRange
-            )
+            let request = try EditorExportRequestBuilder.make(editorSessionID: editorStore.sessionID, project: project,
+                prepared: preparedMedia, wallpaper: wallpaperURLResolver, projectAsset: projectAssetURLResolver,
+                outputURL: outputURL, outputKind: selectedOutputKind, range: exportScope.outputRange,
+                allowsReplacingOutput: true)
             ExportSheetSession.activeOutputURL = outputURL
             ExportSheetSession.activeOutputKind = selectedOutputKind
             ExportSheetSession.activeDuration = exportScope.outputRange?.duration ?? mediaSession.outputDuration

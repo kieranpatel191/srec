@@ -335,10 +335,6 @@ enum AppPreferences {
         "editor.zoom.last-used-creation-scale.v1"
     /// Same key the timeline's magnet toggle stores (default off).
     static let editorTimelineSnappingEnabledKey = "editorTimelineSnappingEnabled"
-    /// Settings-only preferences. Their consumers are not wired yet: the
-    /// export sheet still follows each project's own resolution, capture is
-    /// normalized to 60 fps, the camera preview window always shows, and
-    /// SREC does not hide desktop icons or the Dock while recording.
     static let exportDefaultResolutionKey = "export.defaultResolution"
     static let recordingFrameRateKey = "recording.frameRate"
     static let recordingCameraPreviewVisibleKey = "recording.cameraPreviewVisible"
@@ -511,6 +507,22 @@ enum AppPreferences {
     }
 
 
+    static var newRecordingConfiguration: CaptureConfiguration {
+        let defaults = UserDefaults.standard
+        let fps: OutputFrameRate = defaults.integer(forKey: recordingFrameRateKey) == 30 ? .fps30 : .fps60
+        return CaptureConfiguration(captureFrameRate: fps,
+                                    hidesDesktopFiles: defaults.bool(forKey: recordingHidesDesktopIconsKey),
+                                    hidesDock: defaults.bool(forKey: recordingHidesDockKey))
+    }
+
+    static var showsRecordingCameraPreview: Bool {
+        UserDefaults.standard.object(forKey: recordingCameraPreviewVisibleKey) as? Bool ?? true
+    }
+
+    static var newProjectExportResolution: CanvasResolution {
+        UserDefaults.standard.string(forKey: exportDefaultResolutionKey).flatMap(CanvasResolution.init(rawValue:)) ?? .source
+    }
+
     static var recordingCameraPreviewShape: RecordingCameraPreviewShape {
         let rawValue = UserDefaults.standard.string(
             forKey: recordingCameraPreviewShapeKey
@@ -531,7 +543,16 @@ enum AppPreferences {
         let rawValue = UserDefaults.standard.string(
             forKey: CaptureDevicePreferenceKey.systemAudioScope
         )
-        return rawValue.flatMap(SystemAudioScope.init(rawValue:)) ?? .all
+        return systemAudioScope(storedValue: rawValue)
+    }
+
+    static func systemAudioScope(storedValue rawValue: String?) -> SystemAudioScope {
+        // A new window recording hears only that app. Screen/area recordings
+        // use the full system mix. Keep an existing explicit preference.
+        guard let rawValue else { return .selectedApplication }
+        // Earlier English builds persisted their display labels.
+        if rawValue == "Selected Window App" { return .selectedApplication }
+        return SystemAudioScope(rawValue: rawValue) ?? .all
     }
 
     static var isDefaultMicrophoneRecordingEnabled: Bool {

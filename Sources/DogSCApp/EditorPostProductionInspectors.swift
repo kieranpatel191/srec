@@ -625,11 +625,15 @@ struct FontFamilyPicker: View {
 struct EditorTextLibrary: View {
     @ObservedObject var editorStore: EditorStore
     @ObservedObject private var timelinePreview: EditorTimelineInteractionState
+    let playback: EditorPlaybackController
+    let isVisible: Bool
     let onAskAI: () -> Void
     @AppStorage("editor.subtitles.styleExpanded") private var showsStyle = false
 
-    init(editorStore: EditorStore, onAskAI: @escaping () -> Void) {
+    init(editorStore: EditorStore, playback: EditorPlaybackController, isVisible: Bool, onAskAI: @escaping () -> Void) {
         self.editorStore = editorStore
+        self.playback = playback
+        self.isVisible = isVisible
         self.onAskAI = onAskAI
         _timelinePreview = ObservedObject(wrappedValue: editorStore.timelinePreview)
     }
@@ -638,6 +642,14 @@ struct EditorTextLibrary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if #available(macOS 26, *) {
+                LocalCaptionPanel(store: editorStore, playback: playback, isVisible: isVisible)
+                    .id(editorStore.sessionID)
+            } else {
+                Text(appLocalized("本机语音识别需要 macOS 26。你可以导入 SRT 或手动添加字幕。"))
+                    .font(EditorTypography.helper)
+                Button(appLocalized("导入 SRT…")) { editorStore.importSRT() }
+            }
             HStack(spacing: 6) {
                 Button { editorStore.addSubtitleAtPlayhead() } label: {
                     HStack(spacing: 5) {
@@ -671,7 +683,7 @@ struct EditorTextLibrary: View {
                     Text(appLocalized("还没有字幕"))
                         .font(.appUI(size: 13, weight: .medium))
                         .foregroundStyle(EditorTheme.secondaryText)
-                    Text(appLocalized("在播放头添加，或用 AI 从语音生成"))
+                    Text(appLocalized("你也可以在播放头手动添加字幕。"))
                         .font(EditorTypography.helper)
                         .foregroundStyle(EditorTheme.tertiaryText)
                 }

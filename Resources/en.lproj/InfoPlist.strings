@@ -3,3 +3,4 @@
 "NSCameraUsageDescription" = "Add camera video to screen recordings, including connected Continuity Cameras.";
 "NSMicrophoneUsageDescription" = "Record microphone audio with screen recordings.";
 "NSSpeechRecognitionUsageDescription" = "Turn your narration into subtitles with the built-in macOS recognizer.";
+"NSAudioCaptureUsageDescription" = "Check and record sound played by the selected app or the system.";

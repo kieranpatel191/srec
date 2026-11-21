@@ -4,13 +4,13 @@ struct PermissionTourFlow: Equatable {
     struct Access: Equatable, Sendable {
         var screen: Bool
         var accessibility: Bool
-        var allGranted: Bool { screen && accessibility }
-        var firstRequiredStep: Step { !screen ? .screen : !accessibility ? .accessibility : .ready }
+        var canRecord: Bool { screen }
+        var firstRequiredStep: Step { screen ? .ready : .screen }
         func grants(_ step: Step) -> Bool {
             switch step {
             case .screen: screen
             case .accessibility: accessibility
-            case .ready: allGranted
+            case .ready: canRecord
             }
         }
     }
@@ -34,7 +34,7 @@ struct PermissionTourFlow: Equatable {
         // While the OS owns focus, retain the source step even if polling has
         // observed success. A fresh check on return decides the next prompt.
         if settingsStep == nil, !isReview { step = access.firstRequiredStep }
-        if step == .ready, !access.allGranted { step = access.firstRequiredStep }
+        if step == .ready, !access.canRecord { step = access.firstRequiredStep }
     }
 
     mutating func openedSettings(for step: Step) {
@@ -47,7 +47,7 @@ struct PermissionTourFlow: Equatable {
         let previous = settingsStep
         self.access = access
         settingsStep = nil
-        if let previous, !access.grants(previous) {
+        if let previous, previous == .screen, !access.screen {
             step = previous
         } else {
             step = access.firstRequiredStep
@@ -56,15 +56,15 @@ struct PermissionTourFlow: Equatable {
 
     var primaryAction: Action {
         if step == .ready {
-            return access.allGranted ? .enter : .openSettings(access.firstRequiredStep)
+            return access.canRecord ? .enter : .openSettings(access.firstRequiredStep)
         }
-        return access.grants(step) ? .advance : .openSettings(step)
+        return step == .accessibility || access.grants(step) ? .advance : .openSettings(step)
     }
 
     mutating func advance() {
         guard primaryAction == .advance else { return }
-        step = Step(rawValue: min(step.rawValue + 1, Step.ready.rawValue)) ?? .ready
-        if step == .ready, !access.allGranted { step = access.firstRequiredStep }
+        step = isReview ? (Step(rawValue: min(step.rawValue + 1, Step.ready.rawValue)) ?? .ready) : access.firstRequiredStep
+        if step == .ready, !access.canRecord { step = access.firstRequiredStep }
     }
 
     mutating func previous() {

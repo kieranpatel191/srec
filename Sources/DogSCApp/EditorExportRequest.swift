@@ -108,6 +108,7 @@ struct EditorExportAssets: Equatable, Sendable {
     let wallpaper: EditorExportAsset?
     let sceneWallpapers: [String: EditorExportAsset]
     let stickers: [String: EditorExportAsset]
+    let timelineFiles: [ExportAssetRole: [EditorExportAsset]]
     let additionalSources: [UUID: EditorExportRecordingAssets]
 
     fileprivate init(
@@ -117,6 +118,7 @@ struct EditorExportAssets: Equatable, Sendable {
         wallpaper: EditorExportAsset?,
         sceneWallpapers: [String: EditorExportAsset] = [:],
         stickers: [String: EditorExportAsset],
+        timelineFiles: [ExportAssetRole: [EditorExportAsset]] = [:],
         additionalSources: [UUID: EditorExportRecordingAssets] = [:]
     ) {
         self.source = source
@@ -125,6 +127,7 @@ struct EditorExportAssets: Equatable, Sendable {
         self.wallpaper = wallpaper
         self.sceneWallpapers = sceneWallpapers
         self.stickers = stickers
+        self.timelineFiles = timelineFiles
         self.additionalSources = additionalSources
     }
 
@@ -138,6 +141,9 @@ struct EditorExportAssets: Equatable, Sendable {
         for source in additionalSources.values { try source.validateCurrentVersions() }
         try wallpaper?.validateCurrentVersion(role: .wallpaper)
         for asset in sceneWallpapers.values { try asset.validateCurrentVersion(role: .wallpaper) }
+        for (role, assets) in timelineFiles {
+            for asset in assets { try asset.validateCurrentVersion(role: role) }
+        }
         for sticker in stickers.values {
             try sticker.validateCurrentVersion(role: .sticker)
         }
@@ -159,8 +165,10 @@ struct EditorExportRequest: Equatable, Sendable {
     let project: RecorderProject
     let mediaPlan: ProjectTimelineMediaPlan
     let assets: EditorExportAssets
+    let packageURL: URL?
     let outputURL: URL
     let outputKind: ExportOutputKind
+    let allowsReplacingOutput: Bool
     let outputRange: MediaTimeRange?
     let normalizesAudioLoudness: Bool
 
@@ -168,16 +176,20 @@ struct EditorExportRequest: Equatable, Sendable {
         project: RecorderProject,
         mediaPlan: ProjectTimelineMediaPlan,
         assets: EditorExportAssets,
+        packageURL: URL?,
         outputURL: URL,
         outputKind: ExportOutputKind,
+        allowsReplacingOutput: Bool,
         outputRange: MediaTimeRange?,
         normalizesAudioLoudness: Bool = true
     ) {
         self.project = project
         self.mediaPlan = mediaPlan
         self.assets = assets
+        self.packageURL = packageURL
         self.outputURL = outputURL
         self.outputKind = outputKind
+        self.allowsReplacingOutput = allowsReplacingOutput
         self.outputRange = outputRange
         self.normalizesAudioLoudness = normalizesAudioLoudness
     }
@@ -225,6 +237,38 @@ enum EditorExportRequestError: LocalizedError, Equatable, Sendable {
 }
 
 enum EditorExportRequestBuilder {
+    /// The recording card and the editor both freeze the same composition and resources.
+    static func make(editorSessionID: EditorSessionID, project: RecorderProject,
+                     prepared: EditorPreparedMedia, wallpaper: (BackgroundSource) -> URL?,
+                     projectAsset: (String) -> URL?, outputURL: URL, outputKind: ExportOutputKind,
+                     range: MediaTimeRange?, allowsReplacingOutput: Bool) throws -> EditorExportRequest {
+        var backgrounds = [String: URL]()
+        for source in project.sceneBackgroundSources {
+            if let key = source.sceneResourceKey { backgrounds[key] = wallpaper(source) }
+        }
+        var stickers = [String: URL]()
+        for path in Set(project.timeline.stickerClips.map(\.relativePath)) {
+            stickers[path] = projectAsset(path)
+        }
+        return try make(editorSessionID: editorSessionID, mediaGeneration: prepared.generation,
+                        project: project, preparedMedia: prepared, wallpaperURL: wallpaper(project.canvas.backgroundSource),
+                        sceneWallpaperURLs: backgrounds, stickerURLs: stickers, outputURL: outputURL, outputKind: outputKind,
+                        allowsReplacingOutput: allowsReplacingOutput, outputRange: range)
+    }
+
+    static func quickExportProject(_ project: RecorderProject, sourceSize: CGSize) -> RecorderProject {
+        var result = project
+        let pixels = CanvasDimensions(width: Int(sourceSize.width), height: Int(sourceSize.height))
+        let crop = result.canvas.crop.clamped()
+        let aspect = Double(max(pixels.width, 1)) / Double(max(pixels.height, 1)) * crop.width / crop.height
+        let original = result.canvas.pixelDimensions(resolution: .source, sourceAspectRatio: aspect, sourcePixelSize: pixels)
+        let hd = result.canvas.pixelDimensions(resolution: .fullHD, sourceAspectRatio: aspect, sourcePixelSize: pixels)
+        result.exportSettings = ExportSettings(frameRate: .fps30,
+            resolution: hd.width <= original.width && hd.height <= original.height ? .fullHD : .source,
+            videoCodec: .h264, quality: .high)
+        return result
+    }
+
     static func make(
         editorSessionID: EditorSessionID,
         mediaGeneration: UInt64,
@@ -235,10 +279,12 @@ enum EditorExportRequestBuilder {
         stickerURLs: [String: URL] = [:],
         outputURL: URL? = nil,
         outputKind: ExportOutputKind = .video,
+        allowsReplacingOutput: Bool = true,
         outputRange: MediaTimeRange? = nil,
         normalizesAudioLoudness: Bool = AppPreferences.isAudioLoudnessNormalizationEnabled
     ) throws -> EditorExportRequest {
         let preparedRequest = preparedMedia.request
+        let packageURL = preparedRequest.packageURL
         guard preparedRequest.editorSessionID == editorSessionID else {
             throw EditorExportRequestError.editorSessionMismatch(
                 expected: editorSessionID,
@@ -293,7 +339,7 @@ enum EditorExportRequestBuilder {
         var stickers: [String: EditorExportAsset] = [:]
         stickers.reserveCapacity(stickerPaths.count)
         for relativePath in stickerPaths {
-            guard let url = stickerURLs[relativePath] ?? (insertedImages.contains(relativePath) ? ProjectFiles.url(relativePath) : nil) else {
+            guard let url = stickerURLs[relativePath] ?? (insertedImages.contains(relativePath) ? ProjectFiles.url(relativePath, in: packageURL) : nil) else {
                 throw EditorExportRequestError.missingAssetReference(.sticker)
             }
             stickers[relativePath] = try EditorExportAsset(url: url, role: .sticker)
@@ -319,6 +365,8 @@ enum EditorExportRequestBuilder {
             wallpaper: wallpaper,
             sceneWallpapers: sceneWallpapers,
             stickers: stickers,
+            timelineFiles: try timelineFiles(project: project, plan: preparedMedia.plan, packageURL: packageURL,
+                                             outputKind: outputKind, range: outputRange),
             additionalSources: additionalSources
         )
 
@@ -343,7 +391,7 @@ enum EditorExportRequestBuilder {
         }
         guard !ExportFileTransaction.collides(
             outputURL: resolvedOutputURL,
-            inputURLs: assets.inputURLs + projectMediaURLs(project)
+            inputURLs: assets.inputURLs + projectMediaURLs(project, in: packageURL)
         ) else {
             throw EditorExportRequestError.outputCollidesWithInput(
                 resolvedOutputURL.path
@@ -381,16 +429,58 @@ enum EditorExportRequestBuilder {
             project: project,
             mediaPlan: currentMediaPlan,
             assets: assets,
+            packageURL: packageURL,
             outputURL: resolvedOutputURL,
             outputKind: outputKind,
+            allowsReplacingOutput: allowsReplacingOutput,
             outputRange: validatedOutputRange,
             normalizesAudioLoudness: normalizesAudioLoudness
         )
     }
 
+    /// Only files that actually contribute to the requested interval are required.
+    /// Bin-only files remain protected against overwriting by projectMediaURLs.
+    static func timelineFiles(project: RecorderProject, plan: ProjectTimelineMediaPlan,
+                              packageURL: URL?, outputKind: ExportOutputKind,
+                              range: MediaTimeRange?) throws -> [ExportAssetRole: [EditorExportAsset]] {
+        func overlaps(_ start: Double, _ end: Double) -> Bool {
+            start < (range?.end ?? plan.outputDuration) && end > (range?.start ?? 0)
+        }
+        var paths: [ExportAssetRole: Set<String>] = [:]
+        for clip in project.timeline.programAudioClips where !clip.isMuted && clip.volume > 0
+            && overlaps(clip.timing.startTime, clip.timing.endTime) {
+            paths[.timelineAudio, default: []].insert(clip.sourcePath)
+        }
+        if outputKind == .video {
+            for clip in project.timeline.videoClips where clip.opacity > 0 && overlaps(clip.timing.startTime, clip.timing.endTime) {
+                paths[.timelineVideo, default: []].insert(clip.sourcePath)
+            }
+            for clip in project.timeline.animationClips where clip.opacity > 0 && overlaps(clip.timing.startTime, clip.timing.endTime) {
+                paths[.timelineMotion, default: []].insert(clip.sourcePath)
+            }
+        }
+        for slice in plan.primary.slices where overlaps(slice.outputStart, slice.outputStart + slice.duration) {
+            guard let media = slice.media else { continue }
+            if outputKind == .video {
+                paths[.timelineVideo, default: []].insert(media.path)
+                if let motion = media.motionPath { paths[.timelineMotion, default: []].insert(motion) }
+            }
+            if media.hasEmbeddedAudio, media.transferSound?.volume != 0 {
+                paths[.timelineAudio, default: []].insert(media.transferSound?.path ?? media.soundPath ?? media.path)
+            }
+        }
+        var files: [ExportAssetRole: [EditorExportAsset]] = [:]
+        for role in [ExportAssetRole.timelineVideo, .timelineAudio, .timelineMotion] {
+            files[role] = try (paths[role] ?? []).sorted().map {
+                try EditorExportAsset(url: ProjectFiles.url($0, in: packageURL), role: role)
+            }
+        }
+        return files
+    }
+
     /// A cold bin file or a muted track still belongs to the project. Export
     /// may skip opening it, but replacing it would destroy the original.
-    private static func projectMediaURLs(_ project: RecorderProject) -> [URL] {
+    private static func projectMediaURLs(_ project: RecorderProject, in packageURL: URL?) -> [URL] {
         var paths = Set(project.timeline.mediaAssets.map(\.path))
         for source in project.sources {
             let media = source.media
@@ -411,7 +501,7 @@ enum EditorExportRequestBuilder {
                 paths.formUnion([media.path, media.motionPath, media.imagePath, media.soundPath, media.transferSound?.path].compactMap { $0 })
             }
         }
-        return paths.map(ProjectFiles.url)
+        return paths.map { ProjectFiles.url($0, in: packageURL) }
     }
 
     static func makeDefaultOutputURL(

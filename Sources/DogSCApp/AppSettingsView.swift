@@ -104,7 +104,7 @@ struct AppSettingsView: View {
     )
 
     private var requiredPermissionsReady: Bool {
-        hasScreenRecordingPermission && hasAccessibilityPermission
+        hasScreenRecordingPermission
     }
 
     var body: some View {
@@ -139,6 +139,10 @@ struct AppSettingsView: View {
                 object: nil
             )
         }
+        .onChange(of: recordingFrameRate) { _, _ in WindowCoordinator.refreshCapturePreferences() }
+        .onChange(of: recordingHidesDesktopIcons) { _, _ in WindowCoordinator.refreshCapturePreferences() }
+        .onChange(of: recordingHidesDock) { _, _ in WindowCoordinator.refreshCapturePreferences() }
+        .onChange(of: recordingCameraPreviewVisible) { _, _ in WindowCoordinator.refreshCameraPreviewVisibility() }
         .onChange(of: recordsSystemAudioByDefault) { _, enabled in
             WindowCoordinator.setDefaultSystemAudioRecordingEnabled(enabled)
         }
@@ -367,7 +371,7 @@ struct AppSettingsView: View {
 
     @ViewBuilder
     private var permissionsPage: some View {
-        SettingsPageHeader(title: "权限", lead: "录屏需要两项权限，其余按需开启")
+        SettingsPageHeader(title: "权限", lead: "普通录屏只需要屏幕录制权限，其余按需开启")
         let items = permissionItems
         ForEach(items) { item in
             SettingsPermissionRow(item: item, last: item.id == items.last?.id) {
@@ -391,7 +395,7 @@ struct AppSettingsView: View {
             SettingsPermissionItem(title: "屏幕录制", detail: "录下屏幕画面", icon: .display, required: true,
                                    status: hasScreenRecordingPermission ? .granted : .missing,
                                    pane: "Privacy_ScreenCapture"),
-            SettingsPermissionItem(title: "辅助功能", detail: "记录鼠标点击，用来自动缩放", icon: .cursor, required: true,
+            SettingsPermissionItem(title: "辅助功能", detail: "记录鼠标点击，用来自动缩放", icon: .cursor, required: false,
                                    status: hasAccessibilityPermission ? .granted : .missing,
                                    pane: "Privacy_Accessibility"),
             SettingsPermissionItem(title: "摄像头", detail: "录制时拍摄自己", icon: .lens, required: false,

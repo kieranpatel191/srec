@@ -587,23 +587,8 @@ final class AgentBridgeServer {
                 throw BridgeError(message: "The project audio is not ready.")
             }
             let project = store.project
-            let regions = media.plan.timelineMap.segments.map { segment -> SpeechEditAnalysis.Region in
-                let tracks = media.recordingSources[segment.sourceID]
-                let overrides = project.timeline.primarySegmentAudioOverrides[segment.id]
-                let system = tracks?.systemAudio != nil && !(overrides?.isSystemMuted ?? project.audio.isSystemMuted)
-                    && (overrides?.systemVolume ?? project.audio.systemVolume) > 0
-                let microphone = tracks?.microphone != nil && !(overrides?.isMicrophoneMuted ?? project.audio.isMicrophoneMuted)
-                    && (overrides?.microphoneVolume ?? project.audio.microphoneVolume) > 0
-                return SpeechEditAnalysis.Region(segmentID: segment.id, sourceID: segment.sourceID,
-                    start: segment.outputStart, end: segment.outputEnd, audible: !segment.isInserted && (system || microphone))
-            }
             let task = Task { @MainActor in
-                let url = FileManager.default.temporaryDirectory.appendingPathComponent("srec-speech-\(UUID().uuidString).m4a")
-                defer { try? FileManager.default.removeItem(at: url) }
-                try await AudioOnlyExportPipeline(media: media, outputURL: url, project: project,
-                                                   voiceOnly: true, progressHandler: nil).run()
-                return try await SpeechEditAnalysis.analyze(url: url, language: language,
-                                                            duration: media.plan.outputDuration, regions: regions)
+                try await SpeechEditAnalysis.analyze(media: media, project: project, language: language)
             }
             pending = (UUID(), context, task)
             pendingSpeechAnalysis = pending

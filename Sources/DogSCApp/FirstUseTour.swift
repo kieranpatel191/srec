@@ -9,8 +9,8 @@ enum FirstUseTourKind: String, CaseIterable {
         case .permissions:
             [
                 .init("permission.screen", "先允许录制屏幕", "打开系统设置，允许 SREC 录制屏幕。返回后会自动检查。", "display"),
-                .init("permission.pointer", "让鼠标动作被记录", "辅助功能用于记录鼠标移动与点击。设置列表里没有 SREC 时，把下方悬浮条中的图标拖进去，再打开开关。", "cursorarrow"),
-                .init("permission.finish", "授权已完成", "屏幕录制与辅助功能已就绪。进入后即可选择录制范围；摄像头和麦克风仍在启用时授权。", "checkmark.circle")
+                .init("permission.pointer", "可选的鼠标增强", "辅助功能用于记录鼠标移动与点击。设置列表里没有 SREC 时，把下方悬浮条中的图标拖进去，再打开开关。", "cursorarrow"),
+                .init("permission.finish", "授权已完成", "屏幕录制已就绪。可以继续选择录制范围，稍后按需启用点击高亮和自动运镜。", "checkmark.circle")
             ]
         case .recorder:
             [
@@ -382,7 +382,9 @@ final class FirstUseTourController {
         let cardWidth = min(320, visible.width)
         let changedStep = lastCardIndex >= 0 && index != lastCardIndex
         if index != lastCardIndex {
-            let content = FirstUseTourCard(step: step, index: index, count: kind.steps.count,
+            let content = FirstUseTourCard(step: step,
+                                          index: permissionFlow?.isReview == false && permissionFlow?.step == .ready ? 1 : index,
+                                          count: permissionFlow?.isReview == false ? 2 : kind.steps.count,
                                           onPrevious: { [weak self] in self?.move(-1) },
                                           onNext: { [weak self] in self?.move(1) },
                                           onSkip: { [weak self] in self?.finish() },

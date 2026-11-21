@@ -733,7 +733,7 @@ private final class WindowSelectionOverlayView: NSView {
         startButton.layer?.backgroundColor = (selectionLocked
             ? captureSelectionPlatinumNSColor : RecorderStyle.chromeNSColor.withAlphaComponent(0.1)).cgColor
         let startTitle = NSMutableAttributedString(string: selectionLocked
-            ? "●  " + appLocalized("开始录制（窗口选择）") : appLocalized("单击窗口以锁定"), attributes: [
+            ? "●  " + appLocalized("开始录制（窗口选择）") : appLocalized("选择窗口以确认声音"), attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
             .foregroundColor: selectionLocked ? NSColor.white : captureSelectionInkNSColor.withAlphaComponent(0.56)])
         if selectionLocked {

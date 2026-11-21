@@ -55,18 +55,22 @@ final class CoreAudioSystemAudioTap: @unchecked Sendable {
         label: "local.srec.app.core-audio-system-tap",
         qos: .userInitiated
     )
-    private let output: NativeSystemAudioCaptureOutput
     private var tapID: AudioObjectID = kAudioObjectUnknown
     private var aggregateDeviceID: AudioObjectID = kAudioObjectUnknown
     private var ioProcID: AudioDeviceIOProcID?
     private var isRunning = false
 
+    convenience init(scope: SystemAudioScope, selectedApplicationBundleIdentifier: String?, output: NativeSystemAudioCaptureOutput) throws {
+        try self.init(scope: scope, selectedApplicationBundleIdentifier: selectedApplicationBundleIdentifier) { sample in
+            output.append(sampleBuffer: sample)
+        }
+    }
+
     init(
         scope: SystemAudioScope,
         selectedApplicationBundleIdentifier: String?,
-        output: NativeSystemAudioCaptureOutput
+        receive: @escaping @Sendable (CMSampleBuffer) -> Void
     ) throws {
-        self.output = output
 
         let description: CATapDescription
         switch scope {
@@ -144,7 +148,6 @@ final class CoreAudioSystemAudioTap: @unchecked Sendable {
             aggregateDeviceID = createdAggregateID
 
             var createdIOProcID: AudioDeviceIOProcID?
-            let writerOutput = output
             let callbackFormat = streamFormat
             try Self.check(
                 AudioDeviceCreateIOProcIDWithBlock(
@@ -158,7 +161,7 @@ final class CoreAudioSystemAudioTap: @unchecked Sendable {
                         streamFormat: callbackFormat,
                         formatDescription: formatDescription
                     ) else { return }
-                    writerOutput.append(sampleBuffer: sampleBuffer)
+                    receive(sampleBuffer)
                 },
                 operation: "建立 Core Audio 输入回调"
             )

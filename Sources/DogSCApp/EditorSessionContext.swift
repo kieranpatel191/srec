@@ -32,8 +32,10 @@ struct EditorProjectIdentity: Equatable, Sendable {
     static let defaultProjectTitle = "未命名录制"
 
     let packageTitle: String?
+    let packageURL: URL?
 
     init(packageURL: URL?) {
+        self.packageURL = packageURL
         let title = packageURL?
             .deletingPathExtension()
             .lastPathComponent
@@ -275,6 +277,7 @@ struct EditorSessionContext {
             mediaManifest: project.media,
             pointerEvents: media.pointerEvents
         )
+        request.packageURL = projectIdentity.packageURL
         request.audioClips = project.timeline.programAudioClips
         request.speech = project.timeline.audioClips.contains(where: \.ducksUnderSpeech)
             ? project.timeline.subtitleCues.map(\.timing) : []
@@ -403,6 +406,10 @@ extension EditorSessionContext {
             renameProject: { [weak model] newTitle in
                 guard model?.editorSessionID == id.rawValue,
                       let currentURL = model?.currentSession?.packageURL else { return nil }
+                guard model?.exporter.isExporting == false else {
+                    model?.errorMessage = appLocalized("请等待导出完成，或先取消导出。")
+                    return nil
+                }
                 do {
                     let newURL = try ProjectStore.renamePackage(at: currentURL, toTitle: newTitle)
                     if newURL != currentURL {

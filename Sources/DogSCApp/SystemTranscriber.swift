@@ -37,15 +37,20 @@ enum SystemTranscriber {
         var errorDescription: String? { message }
     }
 
-    static func transcribe(url: URL, localeIdentifier: String?) async throws -> Transcript {
+    enum Stage: Sendable { case downloadingLanguage, recognizing }
+    typealias StageHandler = @Sendable (Stage) async -> Void
+
+    static func transcribe(url: URL, localeIdentifier: String?,
+                           onStage: StageHandler? = nil) async throws -> Transcript {
+        try Task.checkCancellation()
         guard #available(macOS 26, *) else {
             throw TranscriberError(message: "System transcription needs macOS 26 or later.")
         }
-        return try await transcribeWithAnalyzer(url: url, localeIdentifier: localeIdentifier)
+        return try await transcribeWithAnalyzer(url: url, localeIdentifier: localeIdentifier, onStage: onStage)
     }
 
     @available(macOS 26, *)
-    private static func transcribeWithAnalyzer(url: URL, localeIdentifier: String?) async throws -> Transcript {
+    private static func transcribeWithAnalyzer(url: URL, localeIdentifier: String?, onStage: StageHandler?) async throws -> Transcript {
         let requested = Locale(identifier: localeIdentifier ?? Locale.preferredLanguages.first ?? "zh-CN")
         guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: requested) else {
             throw TranscriberError(message: "The system recognizer does not support \(requested.identifier).")
@@ -57,8 +62,14 @@ enum SystemTranscriber {
             attributeOptions: [.audioTimeRange]
         )
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-            try await request.downloadAndInstall()
+            await onStage?(.downloadingLanguage)
+            try Task.checkCancellation()
+            try await withTaskCancellationHandler {
+                try await request.downloadAndInstall()
+            } onCancel: { request.progress.cancel() }
         }
+        try Task.checkCancellation()
+        await onStage?(.recognizing)
         let file = try AVAudioFile(forReading: url)
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         let collector = Task { () throws -> Transcript in
@@ -100,8 +111,14 @@ enum SystemTranscriber {
             return Transcript(words: words, segments: segments)
         }
         defer { collector.cancel() }
-        try await analyzer.start(inputAudioFile: file, finishAfterFile: true)
-        return try await collector.value
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            try await analyzer.start(inputAudioFile: file, finishAfterFile: true)
+            return try await collector.value
+        } onCancel: {
+            collector.cancel()
+            Task { await analyzer.cancelAndFinishNow() }
+        }
     }
 }
 

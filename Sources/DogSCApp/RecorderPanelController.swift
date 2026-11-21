@@ -135,6 +135,10 @@ final class SRECApplicationDelegate: NSObject,
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if let exporting = [model, WindowCoordinator.activeEditorModel].compactMap({ $0 }).first(where: { $0.exporter.isExporting }) {
+            exporting.errorMessage = appLocalized("请等待导出完成，或先取消导出。")
+            return .terminateCancel
+        }
         guard let model,
               model.phase == .recordingComplete || model.phase == .recording
                 || (model.phase == .finishing && model.recordingRuns.active != nil)

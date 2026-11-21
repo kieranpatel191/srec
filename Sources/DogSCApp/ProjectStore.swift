@@ -228,7 +228,8 @@ actor ProjectRepository {
         session: RecordingSession,
         epoch: ProjectSessionEpoch,
         revision: Int,
-        destinationURL: URL
+        destinationURL: URL,
+        allowsReplacement: Bool = true
     ) async throws -> ProjectMoveReceipt {
         guard let receipt = try await persist(
             project: project,
@@ -245,7 +246,7 @@ actor ProjectRepository {
         let activeSession = RecordingSession(
             packageURL: URL(fileURLWithPath: state.packagePath, isDirectory: true)
         )
-        let moved = try ProjectStore.moveSession(activeSession, to: destinationURL)
+        let moved = try ProjectStore.moveSession(activeSession, to: destinationURL, allowsReplacement: allowsReplacement)
         state.packagePath = Self.canonicalPath(for: moved)
         state.knownPackagePaths.insert(Self.canonicalPath(for: moved))
         epochs[epoch] = state
@@ -578,7 +579,7 @@ enum ProjectStore {
         return destination
     }
 
-    static func moveSession(_ session: RecordingSession, to destinationURL: URL) throws -> RecordingSession {
+    static func moveSession(_ session: RecordingSession, to destinationURL: URL, allowsReplacement: Bool = true) throws -> RecordingSession {
         let destination = destinationURL.pathExtension == "dogscproject"
             ? destinationURL
             : destinationURL.appendingPathExtension("dogscproject")
@@ -605,7 +606,10 @@ enum ProjectStore {
         guard relationship == .other else { throw CocoaError(.fileWriteInvalidFileName) }
 
         var trashed: NSURL?
-        if exists { try fm.trashItem(at: destination, resultingItemURL: &trashed) }
+        if exists {
+            guard allowsReplacement else { throw CocoaError(.fileWriteFileExists) }
+            try fm.trashItem(at: destination, resultingItemURL: &trashed)
+        }
         do {
             try fm.moveItem(at: session.packageURL, to: destination)
         } catch {
@@ -862,16 +866,25 @@ enum ProjectStore {
 
     static func isRecoverableProject(at packageURL: URL) -> Bool {
         guard let manifest = recoveryManifest(at: packageURL) else { return false }
-        let recoverableStates: Set<String> = ["recording", "paused", "failed"]
-        return recoverableStates.contains(manifest.state) && manifest.fileSize > 1_024
+        return shouldOfferRecovery(manifest, inWorkingFolder: isWorkingProject(packageURL))
+    }
+
+    static func shouldOfferRecovery(_ manifest: RecoveryManifestInfo, inWorkingFolder: Bool) -> Bool {
+        guard manifest.fileSize > 1_024 else { return false }
+        switch manifest.state {
+        case "recording", "paused", "failed": return true
+        case "complete", "recovered": return inWorkingFolder
+        default: return false
+        }
     }
 
     static func recoverableProjectURLs(
         limit: Int = 8,
         recentCandidates: [URL]? = nil
     ) -> [URL] {
-        (workingProjectURLs() + (recentCandidates ?? recentProjectURLs(limit: 50)))
-            .filter(isRecoverableProject(at:))
+        var seen = Set<URL>()
+        return (workingProjectURLs() + (recentCandidates ?? recentProjectURLs(limit: 50)))
+            .filter { seen.insert($0.standardizedFileURL).inserted && isRecoverableProject(at: $0) }
             .prefix(max(limit, 0))
             .map { $0 }
     }

@@ -11,14 +11,6 @@ struct CaptureDisplay: Identifiable, Equatable, Sendable {
     let height: Int
     let refreshRate: Int
 
-    func captureDimensions(for codec: CaptureCodec) -> CaptureDimensions {
-        guard codec == .h264 else {
-            return CaptureDimensions(width: width, height: height)
-        }
-        return CaptureDimensions.h264Compatible(sourceWidth: width, sourceHeight: height)
-    }
-
-
     @MainActor
     static func available(screens: [NSScreen] = NSScreen.screens) -> [CaptureDisplay] {
         screens.compactMap { screen in
@@ -55,7 +47,11 @@ struct CaptureReadiness: Equatable, Sendable {
     }
 
     var insufficientDiskMessage: String? {
-        guard let availableDiskBytes, !hasSufficientDisk else { return nil }
+        Self.insufficientSpace(available: availableDiskBytes, required: estimatedOneMinuteBytes)
+    }
+
+    static func insufficientSpace(available availableDiskBytes: Int64?, required estimatedOneMinuteBytes: Int64) -> String? {
+        guard let availableDiskBytes, availableDiskBytes < estimatedOneMinuteBytes else { return nil }
         let available = max(availableDiskBytes, 0)
         return String(
             format: appLocalized("开始录制需预留约 1 分钟的空间（%@），当前可用 %@。请再释放约 %@ 后重试。"),
@@ -78,12 +74,10 @@ struct CaptureReadiness: Equatable, Sendable {
 
     @MainActor
     static func current(
-        targetFrameRate: OutputFrameRate,
-        captureCodec: CaptureCodec,
-        displayID: UInt32? = nil
+        configuration: CaptureConfiguration
     ) -> CaptureReadiness {
         let display = CaptureDisplay.available().first {
-            displayID == nil || $0.id == displayID
+            configuration.displayID == nil || $0.id == configuration.displayID
         } ?? CaptureDisplay(
             id: 0,
             name: appLocalized("未知显示器"),
@@ -91,30 +85,26 @@ struct CaptureReadiness: Equatable, Sendable {
             height: 1080,
             refreshRate: 60
         )
-        let captureDimensions = display.captureDimensions(for: captureCodec)
-        let estimatedBytes = estimatedRecordingBytes(
-            width: captureDimensions.width,
-            height: captureDimensions.height,
-            frameRate: targetFrameRate,
-            codec: captureCodec,
-            duration: 60
-        )
+        let area = configuration.source == .area ? configuration.area?.constrained() : nil
+        let width = max(2, Int((Double(display.width) * (area?.width ?? 1)).rounded()))
+        let height = max(2, Int((Double(display.height) * (area?.height ?? 1)).rounded()))
+        let native = NativeScreenRecordingBackendPolicy.captureDimensions(sourceWidth: width, sourceHeight: height,
+            codec: configuration.captureCodec, legacyH264Maximum: CaptureDimensions(width: 4096, height: 2304))
+        let size = configuration.captureResolutionLimit.applying(to: native)
+        let estimatedBytes = estimatedOneMinuteBytes(dimensions: size, configuration: configuration)
         return CaptureReadiness(
             hasScreenRecordingPermission: CGPreflightScreenCaptureAccess(),
             availableDiskBytes: availableDiskCapacity(),
             estimatedOneMinuteBytes: estimatedBytes,
             displayRefreshRate: display.refreshRate,
-            targetFrameRate: targetFrameRate
+            targetFrameRate: configuration.captureFrameRate
         )
     }
 
-    private static func estimatedRecordingBytes(
-        width: Int,
-        height: Int,
-        frameRate: OutputFrameRate,
-        codec: CaptureCodec,
-        duration: TimeInterval
-    ) -> Int64 {
+    static func estimatedOneMinuteBytes(dimensions: CaptureDimensions, configuration: CaptureConfiguration) -> Int64 {
+        let (width, height) = (dimensions.width, dimensions.height)
+        let frameRate = configuration.captureFrameRate
+        let codec = configuration.captureCodec
         let videoBitsPerSecond: Int
         if codec == .proRes422 {
             // Conservative planning estimate; actual ProRes rate depends on
@@ -128,10 +118,10 @@ struct CaptureReadiness: Equatable, Sendable {
             )
         }
         let totalBitsPerSecond = videoBitsPerSecond + 192_000
-        return Int64(Double(totalBitsPerSecond) * duration / 8)
+        return Int64(Double(totalBitsPerSecond) * 60 / 8)
     }
 
-    private static func availableDiskCapacity() -> Int64? {
+    static func availableDiskCapacity() -> Int64? {
         // New recordings are written to the working-project volume before
         // being archived. Movies or the saved-project destination may be on
         // another disk. Walk to an existing ancestor on first launch.

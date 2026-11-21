@@ -63,11 +63,34 @@ struct SpeechEditAnalysis: Sendable {
     let repetitions: SpeechRepeatEvidence
     let utterances: SpeechUtteranceEvidence
 
-    static func analyze(url: URL, language: String, duration: Double, regions: [Region]) async throws -> Self {
+    @MainActor
+    static func analyze(media: TimelineCompositionBundle, project: RecorderProject, language: String,
+                        onStage: SystemTranscriber.StageHandler? = nil) async throws -> Self {
+        let regions = media.plan.timelineMap.segments.map { segment in
+            let tracks = media.recordingSources[segment.sourceID]
+            let overrides = project.timeline.primarySegmentAudioOverrides[segment.id]
+            let system = tracks?.systemAudio != nil && !(overrides?.isSystemMuted ?? project.audio.isSystemMuted)
+                && (overrides?.systemVolume ?? project.audio.systemVolume) > 0
+            let microphone = tracks?.microphone != nil && !(overrides?.isMicrophoneMuted ?? project.audio.isMicrophoneMuted)
+                && (overrides?.microphoneVolume ?? project.audio.microphoneVolume) > 0
+            return Region(segmentID: segment.id, sourceID: segment.sourceID,
+                          start: segment.outputStart, end: segment.outputEnd, audible: !segment.isInserted && (system || microphone))
+        }
+        guard regions.contains(where: \.audible) else { throw VideoExporterError.noAudioToExport }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("srec-speech-\(UUID().uuidString).m4a")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await AudioOnlyExportPipeline(media: media, outputURL: url, project: project,
+                                          voiceOnly: true, progressHandler: nil).run()
+        return try await analyze(url: url, language: language, duration: media.plan.outputDuration,
+                                 regions: regions, onStage: onStage)
+    }
+
+    static func analyze(url: URL, language: String, duration: Double, regions: [Region],
+                        onStage: SystemTranscriber.StageHandler? = nil) async throws -> Self {
         let measurement = Task.detached(priority: .utility) { try SpeechActivity.measure(url: url) }
         defer { measurement.cancel() }
         return try await withTaskCancellationHandler {
-            let transcript = try await SystemTranscriber.transcribe(url: url, localeIdentifier: language)
+            let transcript = try await SystemTranscriber.transcribe(url: url, localeIdentifier: language, onStage: onStage)
             let activity = try await measurement.value
             try Task.checkCancellation()
             let builder = Task.detached(priority: .userInitiated) {

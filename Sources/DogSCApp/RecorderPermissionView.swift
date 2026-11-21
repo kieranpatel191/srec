@@ -21,7 +21,7 @@ enum RequiredRecordingPermissionKind: String, CaseIterable, Identifiable, Sendab
     var purpose: String {
         switch self {
         case .screenRecording: appLocalized("录制屏幕、窗口或区域")
-        case .accessibility: appLocalized("记录鼠标移动与点击")
+        case .accessibility: appLocalized("可选，用于点击高亮和自动运镜")
         }
     }
 
@@ -413,6 +413,7 @@ final class RequiredPermissionWindowController: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         let wasReview = isManualPresentation
+        model.pendingPermissionSource = nil
         FirstUseTourController.setPermissionIntroActive(false)
         FirstUseTourController.controller(for: .permissions).suspend()
         introduction.cancel()

@@ -3262,3 +3262,66 @@
 "DogSC 上游问题" = "Upstream DogSC Issues";
 "DogSC 上游源码" = "Upstream DogSC Source";
 "支持上游作者神烦老狗" = "Support the Original DogSC Author";
+
+/* SREC on-device captions */
+"本机语音识别需要 macOS 26。你可以导入 SRT 或手动添加字幕。" = "Local speech recognition needs macOS 26. Import an SRT file or add captions manually.";
+"你也可以在播放头手动添加字幕。" = "You can also add a caption at the playhead.";
+"取消识别" = "Cancel transcription";
+"已取消识别。" = "Transcription cancelled.";
+"从原声生成字幕" = "Transcribe original audio";
+"录音语言" = "Spoken language";
+"现有 %d 条字幕，新识别 %d 条。替换前可以预览。" = "Existing captions: %d. New captions: %d. Preview them before replacing.";
+"替换字幕" = "Replace captions";
+"保留原字幕" = "Keep existing captions";
+"已保留原字幕。" = "Existing captions kept.";
+"可试听的停顿（%d）" = "Listen to pauses (%d)";
+"剪辑已更改，请重新识别。" = "The edit changed. Transcribe the current version again.";
+"录制素材尚在准备，请稍后重试。" = "Recording media is still preparing. Try again shortly.";
+"正在准备原声…" = "Preparing original audio…";
+"正在下载系统语音包，首次使用需要联网…" = "Downloading the system language pack. First use requires an internet connection…";
+"正在本机识别语音…" = "Transcribing on this Mac…";
+"没有识别到语音。请检查录音语言和原声音量。" = "No speech recognized. Check the spoken language and original audio level.";
+"没有可识别的原声。请检查麦克风或系统声音轨道是否已录入并取消静音。" = "No original audio available. Check that the microphone or system audio was recorded and is unmuted.";
+"已生成 %d 条字幕，可撤销。" = "Generated %d captions. You can undo this change.";
+
+/* Window selection and audio checks */
+"确认声音 · %@" = "Check audio · %@";
+"已关闭（未授权）" = "Off (access denied)";
+"说句话或播放声音，检查两路输入。" = "Speak or play audio to check both inputs.";
+"暂无采样" = "No samples yet";
+"检测到声音" = "Signal detected";
+"收到采样" = "Receiving samples";
+"等待写入" = "Awaiting write";
+"正在写入" = "Writing";
+"正在写入（静音）" = "Writing silence";
+"已中断" = "Interrupted";
+"等待授权" = "Awaiting permission";
+"无法检测" = "Check unavailable";
+"检测已结束" = "Check complete";
+"重新检测" = "Check again";
+"录制范围" = "Recording source";
+"选择录制目标：%@" = "Select capture target: %@";
+"选择窗口以确认声音" = "Choose a window to check audio";
+
+"时间线音频" = "Timeline audio";
+"时间线视频" = "Timeline video";
+"时间线动效" = "Timeline animation";
+"请等待导出完成，或先取消导出。" = "Wait for the export to finish, or cancel it first.";
+"项目保留在恢复目录" = "Project kept in recovery folder";
+"在 Finder 中显示 MP4" = "Show MP4 in Finder";
+"重试导出 MP4" = "Retry MP4 export";
+"导出 MP4" = "Export MP4";
+"重试保存项目" = "Retry saving project";
+"没有可混入成片的音频轨道。" = "No usable audio track could be mixed into the export.";
+"%02ld:%02ld · 麦克风中断：%@" = "%02ld:%02ld · Microphone interrupted: %@";
+"可选，用于点击高亮和自动运镜" = "Optional, enables click highlights and automatic zoom";
+"允许屏幕录制后即可继续，辅助功能可稍后开启。" = "Allow screen recording to continue. You can enable Accessibility later.";
+"普通录屏只需要屏幕录制权限，其余按需开启" = "Screen recording is required. Enable other permissions when you need them.";
+"屏幕录制已就绪。可以继续选择录制范围，稍后按需启用点击高亮和自动运镜。" = "Screen recording is ready. Choose what to record. You can enable click highlights and automatic zoom later.";
+"可选的鼠标增强" = "Optional pointer effects";
+"摄像头没有返回画面。可重试，或仅录制屏幕。" = "The camera has not returned an image. Try again or record just the screen.";
+"摄像头已断开，可重新选择设备。" = "The camera disconnected. Select it again or choose another device.";
+"仅录屏" = "Record screen only";
+"重试摄像头" = "Retry camera";
+"正在连接，若系统询问请允许" = "Connecting; allow access if asked";
+"系统声音未能启动，请重新开始录制。" = "System audio did not start. Please start the recording again.";

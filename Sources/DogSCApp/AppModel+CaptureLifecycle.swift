@@ -126,7 +126,7 @@ extension AppModel {
                 height: format.height
             )
         }
-        if phase == .setup || phase == .preparing || phase == .recording {
+        if AppPreferences.showsRecordingCameraPreview && (phase == .setup || phase == .preparing || phase == .recording) {
             cameraPreviewController.showConnecting(deviceName: device.name)
         }
         cameraPreviewTask = Task { @MainActor [weak self, recorder = cameraRecorder] in
@@ -168,7 +168,7 @@ extension AppModel {
                     }
                     try await Task.sleep(for: .milliseconds(100))
                 }
-                self.cameraPreviewController.showPreview()
+                if AppPreferences.showsRecordingCameraPreview { self.cameraPreviewController.showPreview() }
             } catch {
                 guard let self,
                       !Task.isCancelled,
@@ -184,14 +184,12 @@ extension AppModel {
                 } else {
                     await recorder.stopPreview()
                 }
-                _ = self.captureSetup.clearCamera(ifMatching: device.id)
+                guard self.captureDeviceLifecycle.isCurrent(operation), self.configuration.cameraDeviceID == device.id else { return }
+                if !didTimeOut { _ = self.captureSetup.clearCamera(ifMatching: device.id) }
+                self.cameraPreparationNeedsRetry = didTimeOut
                 self.cameraRuntimeFormat = nil
                 self.cameraPreviewController.hide()
-                // The control itself immediately returns to "无摄像头". A
-                // no-frame timeout is deliberately silent so the fallback
-                // remains non-blocking; real permission and device failures
-                // still use the existing recorder alert.
-                self.errorMessage = didTimeOut ? nil : appErrorDescription(error)
+                self.errorMessage = didTimeOut ? appLocalized("摄像头没有返回画面。可重试，或仅录制屏幕。") : appErrorDescription(error)
             }
         }
     }
@@ -315,7 +313,7 @@ extension AppModel {
     }
 
     func resumeLiveInputIndicatorsForRecording(plan: RecordingPlan) {
-        if plan.configuration.recordsCamera {
+        if plan.configuration.recordsCamera && AppPreferences.showsRecordingCameraPreview {
             cameraPreviewController.showPreview()
         }
     }
@@ -454,7 +452,7 @@ extension AppModel {
                 savedURL = saved.packageURL
             } else {
                 let destination = try ProjectStore.automaticSaveDestination(for: snapshot, session: session)
-                guard let moved = try await workspace.moveAndInvalidate(snapshot, to: destination) else {
+                guard let moved = try await workspace.moveAndInvalidate(snapshot, to: destination, allowsReplacement: false) else {
                     throw CocoaError(.fileWriteUnknown)
                 }
                 savedURL = moved.session.packageURL
@@ -512,7 +510,7 @@ extension AppModel {
         }
     }
 
-    func saveCurrentProject(to destination: URL, closeAfterSave: Bool) {
+    func saveCurrentProject(to destination: URL, closeAfterSave: Bool, allowsReplacement: Bool = true) {
         if closeAfterSave {
             guard phase == .editor else { return }
             // 同步关闭编辑器窗口：flush 是异步的，期间的新编辑既不能落盘
@@ -525,9 +523,9 @@ extension AppModel {
             guard let self else { return }
             do {
                 let result = if closeAfterSave {
-                    try await workspace.moveAndInvalidate(projectSnapshot, to: destination)
+                    try await workspace.moveAndInvalidate(projectSnapshot, to: destination, allowsReplacement: allowsReplacement)
                 } else {
-                    try await workspace.move(projectSnapshot, to: destination)
+                    try await workspace.move(projectSnapshot, to: destination, allowsReplacement: allowsReplacement)
                 }
                 guard let result else { return }
 
@@ -843,6 +841,7 @@ extension AppModel {
     }
 
     func resetTransientRecordingState() {
+        clearMicrophoneInterruption()
         recordingPerformanceMonitor = nil
         recordingURL = nil
         cameraRecordingURL = nil

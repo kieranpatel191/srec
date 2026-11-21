@@ -151,7 +151,12 @@ struct SetupView: View {
         let message = model.errorMessage ?? "未知错误"
         let recovery = RecorderSetupErrorRecovery.forMessage(message)
         let actions: [AppDialog.Action]
-        if recovery == .projectFolder {
+        if model.cameraPreparationNeedsRetry && message == appLocalized("摄像头没有返回画面。可重试，或仅录制屏幕。") {
+            actions = [
+                .init(id: "screen", title: "仅录屏", role: .cancel) { _ in model.selectCamera(nil) },
+                .init(id: "retry", title: "重试摄像头", role: .primary) { _ in model.retryCameraPreparation() }
+            ]
+        } else if recovery == .projectFolder {
             actions = [
                 .init(id: "cancel", title: "取消", role: .cancel),
                 .init(id: "default", title: "使用默认位置") { _ in
@@ -258,9 +263,22 @@ struct RecordingBar: View {
                     .frame(minWidth: 46, alignment: .leading)
             }
             .accessibilityLabel(appLocalized(model.isRecordingPaused ? "已暂停" : "录制中"))
-            if model.configuration.recordsMicrophone {
-                RecorderLevelBars(meter: model.microphoneInputLevel, active: !model.isRecordingPaused)
-                    .help("麦克风实时音量")
+            if let config = model.recordingRuns.active?.plan.configuration {
+                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                    let now = ProcessInfo.processInfo.systemUptime
+                    let mic = model.microphoneRecorder.audioMeter.snapshot
+                    let system = model.recorder.liveSystemAudioEvidence
+                    let deviceAudio = config.source == .device && config.recordsSystemAudio
+                    VStack(alignment: .leading, spacing: 2) {
+                        AudioTrackStatusLine(name: appLocalized("麦克风"),
+                            status: mic.status(at: now, enabled: config.recordsMicrophone, recording: true,
+                                               paused: model.isRecordingPaused, interrupted: model.microphoneInterruptionWarning != nil), level: mic.level)
+                        AudioTrackStatusLine(name: appLocalized(config.source == .device ? "设备声音" : "系统声音"),
+                            status: deviceAudio ? (model.isRecordingPaused ? .paused : .unavailable) :
+                                system.status(at: now, enabled: config.recordsSystemAudio, recording: true,
+                                              paused: model.isRecordingPaused, interrupted: model.recorder.systemAudioWasInterrupted), level: system.level)
+                    }
+                }
             }
             recordingQualityWarning
         }
@@ -318,7 +336,8 @@ struct RecordingBar: View {
     private var stopButton: some View {
         RecorderNativeActionButton(accessibilityLabel: appLocalized("结束录制"),
             accessibilityIdentifier: RecorderAccessibilityID.recordingStop, isEnabled: true,
-            width: 36, height: 36, cornerRadius: RecorderStyle.controlRadius, highlightOpacity: 0, action: model.stopRecording) {
+            width: 36, height: 36, cornerRadius: RecorderStyle.controlRadius, highlightOpacity: 0,
+            onMousePress: { model.pointerRecorder.excludeControlClick(at: $0) }, action: model.stopRecording) {
             ZStack {
                 RoundedRectangle(cornerRadius: RecorderStyle.controlRadius, style: .continuous).fill(RecorderStyle.recording)
                 RoundedRectangle(cornerRadius: 2.5, style: .continuous).fill(.white).frame(width: 11, height: 11)

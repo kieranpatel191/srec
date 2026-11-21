@@ -40,7 +40,7 @@ struct RequiredRecordingPermissionView: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text("准备好录制").font(.appUI(size: 26, weight: .semibold))
                     .foregroundStyle(PermissionOnboardingStyle.ink)
-                Text("完成以下授权，开始录制")
+                Text("允许屏幕录制后即可继续，辅助功能可稍后开启。")
                     .font(.appUI(size: 14)).foregroundStyle(PermissionOnboardingStyle.muted)
             }
             .padding(.top, 18)

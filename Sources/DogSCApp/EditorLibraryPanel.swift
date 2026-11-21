@@ -35,6 +35,7 @@ struct EditorLibraryPanel: View {
     static func remember(_ page: Page) { UserDefaults.standard.set(page.rawValue, forKey: pageKey) }
 
     @ObservedObject var editorStore: EditorStore
+    let playback: EditorPlaybackController
     let onCollapse: () -> Void
     @AppStorage(EditorLibraryPanel.pageKey) private var pageRaw = Page.media.rawValue
     @State private var isDropTargeted = false
@@ -79,7 +80,7 @@ struct EditorLibraryPanel: View {
                 }
                 pageLayer(.subtitles) {
                     ScrollView {
-                        EditorTextLibrary(editorStore: editorStore) { pageRaw = Page.ai.rawValue }.padding(12)
+                        EditorTextLibrary(editorStore: editorStore, playback: playback, isVisible: page == .subtitles) { pageRaw = Page.ai.rawValue }.padding(12)
                     }
                     .scrollIndicators(.never)
                 }

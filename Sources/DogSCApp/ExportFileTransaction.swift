@@ -25,9 +25,9 @@ enum ExportFileTransaction {
         )
     }
 
-    static func promote(temporaryURL: URL, to finalURL: URL) throws {
+    static func promote(temporaryURL: URL, to finalURL: URL, allowsReplacement: Bool = true) throws {
         let fileManager = FileManager.default
-        if fileManager.fileExists(atPath: finalURL.path) {
+        if allowsReplacement && fileManager.fileExists(atPath: finalURL.path) {
             _ = try fileManager.replaceItemAt(finalURL, withItemAt: temporaryURL)
         } else {
             try fileManager.moveItem(at: temporaryURL, to: finalURL)

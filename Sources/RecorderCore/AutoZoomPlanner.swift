@@ -1,8 +1,7 @@
 import Foundation
 
 public enum AutoZoomPlanner {
-    /// Plan each retained occurrence independently. Drop the physical stop
-    /// click once per recording, before cuts, then keep every authored camera
+    /// Control presses are filtered during capture. Keep every authored camera
     /// envelope inside its segment so focus never follows a different source.
     public static func makeAnimations(
         in timelineMap: TimelineMap,
@@ -11,13 +10,7 @@ public enum AutoZoomPlanner {
         easing: ZoomEasingPreset = .spring,
         transitionDuration: TimeInterval = 0.7
     ) -> [ZoomAnimationClip] {
-        let contentEvents = eventsBySource.mapValues { events in
-            var events = PointerEventTimelineOrdering.normalized(events)
-            if let stop = events.lastIndex(where: { $0.kind == .leftClick || $0.kind == .rightClick }) {
-                events.remove(at: stop)
-            }
-            return events
-        }
+        let contentEvents = eventsBySource.mapValues { PointerEventTimelineOrdering.normalized($0) }
         return timelineMap.mapPointerEventSegments(eventsBySource: contentEvents).flatMap { segment in
             let clicks = segment.events.compactMap { event -> PointerClick? in
                 guard event.kind == .leftClick || event.kind == .rightClick else { return nil }
@@ -45,14 +38,9 @@ public enum AutoZoomPlanner {
         easing: ZoomEasingPreset = .spring,
         transitionDuration: TimeInterval = 0.7
     ) -> [ZoomAnimationClip] {
-        var clicks = pointerEvents.compactMap { event -> PointerClick? in
+        let clicks = pointerEvents.compactMap { event -> PointerClick? in
             guard event.kind == .leftClick || event.kind == .rightClick else { return nil }
             return PointerClick(time: event.time, location: event.location)
-        }
-        // The last click of a recording is the one that stops it (the stop
-        // button or shortcut menu). It is not content and gets no zoom.
-        if let last = clicks.indices.max(by: { clicks[$0].time < clicks[$1].time }) {
-            clicks.remove(at: last)
         }
         let duration = min(max(transitionDuration, 0), 5)
         let planned = makeAnimations(

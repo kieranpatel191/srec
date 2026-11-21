@@ -48,6 +48,7 @@ struct RecorderMenuItem {
 
 final class RecorderMenuButtonNSView: NSButton {
     var onPressChange: ((Bool) -> Void)?
+    var onMousePress: ((TimeInterval) -> Void)?
     private let keyboardFocusLayer = CAShapeLayer()
     private var keyboardFocusObservation: AnyCancellable?
     private var tracksKeyboardFocus = false
@@ -56,6 +57,8 @@ final class RecorderMenuButtonNSView: NSButton {
     override func draw(_ dirtyRect: NSRect) {}
     override func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
+        let uptime = event.cgEvent.map { Double($0.timestamp) / 1_000_000_000 } ?? event.timestamp
+        onMousePress?(uptime)
         onPressChange?(true)
         defer { onPressChange?(false) }
         super.mouseDown(with: event)
@@ -271,6 +274,7 @@ struct RecorderActionTrigger: NSViewRepresentable {
     var cornerRadius: CGFloat = 10
     var highlightOpacity: Double = 0.075
     var onPressChange: ((Bool) -> Void)? = nil
+    var onMousePress: ((TimeInterval) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(action: action)
@@ -301,6 +305,7 @@ struct RecorderActionTrigger: NSViewRepresentable {
         _ = locale
         context.coordinator.action = action
         nsView.onPressChange = onPressChange
+        nsView.onMousePress = onMousePress
         nsView.hoverCornerRadius = cornerRadius
         nsView.hoverHighlightOpacity = highlightOpacity
         nsView.isEnabled = isEnabled

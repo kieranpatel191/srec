@@ -10,9 +10,11 @@ struct PointerRecordingStart: Equatable, Sendable {
 
 @MainActor
 struct PointerCaptureFrameSource {
+    let windowID: UInt32?
     private let resolve: @MainActor () -> CGRect?
 
-    private init(resolve: @escaping @MainActor () -> CGRect?) {
+    private init(windowID: UInt32? = nil, resolve: @escaping @MainActor () -> CGRect?) {
+        self.windowID = windowID
         self.resolve = resolve
     }
 
@@ -24,7 +26,7 @@ struct PointerCaptureFrameSource {
         windowID: UInt32,
         frameProvider: @escaping @MainActor (UInt32) -> CGRect?
     ) -> PointerCaptureFrameSource {
-        PointerCaptureFrameSource {
+        PointerCaptureFrameSource(windowID: windowID) {
             frameProvider(windowID)
         }
     }
@@ -58,10 +60,12 @@ enum PointerCoordinateMapper {
               frame.width.isFinite,
               frame.height.isFinite,
               frame.width > 0,
-              frame.height > 0 else { return nil }
+              frame.height > 0,
+              point.x >= frame.minX, point.x <= frame.maxX,
+              point.y >= frame.minY, point.y <= frame.maxY else { return nil }
         return NormalizedPoint(
-            x: min(max((point.x - frame.minX) / frame.width, 0), 1),
-            y: min(max(1 - (point.y - frame.minY) / frame.height, 0), 1)
+            x: (point.x - frame.minX) / frame.width,
+            y: 1 - (point.y - frame.minY) / frame.height
         )
     }
 }
@@ -85,7 +89,7 @@ struct PointerEventOrderingState {
     }
 }
 
-private final class PointerEventBuffer: @unchecked Sendable {
+final class PointerEventBuffer: @unchecked Sendable {
     private static let relevantPointerModifierFlags: CGEventFlags = [
         .maskCommand, .maskAlternate, .maskControl, .maskShift,
         .maskAlphaShift, .maskSecondaryFn,
@@ -95,8 +99,10 @@ private final class PointerEventBuffer: @unchecked Sendable {
     private var pausedAtUptime: TimeInterval?
     private var accumulatedPausedDuration: TimeInterval = 0
     private var captureFrame: CGRect?
+    private var captureWindowID: UInt32?
     private var mainDisplayHeight: CGFloat = 0
     private var records: [PointerEventRecord] = []
+    private var ignoredControlClickTime: TimeInterval?
     private var lastMoveTime: TimeInterval = -.infinity
     private var currentCursorAssetID: CursorAssetID?
     private var ordering = PointerEventOrderingState()
@@ -107,7 +113,8 @@ private final class PointerEventBuffer: @unchecked Sendable {
         captureFrame: CGRect,
         initialPointer: CGPoint,
         mainDisplayHeight: CGFloat,
-        initialCursorAssetID: CursorAssetID
+        initialCursorAssetID: CursorAssetID,
+        windowID: UInt32? = nil
     ) {
         lock.lock()
         defer { lock.unlock() }
@@ -115,8 +122,10 @@ private final class PointerEventBuffer: @unchecked Sendable {
         pausedAtUptime = nil
         accumulatedPausedDuration = 0
         self.captureFrame = captureFrame
+        captureWindowID = windowID
         self.mainDisplayHeight = mainDisplayHeight
         records.removeAll(keepingCapacity: true)
+        ignoredControlClickTime = nil
         lastMoveTime = -.infinity
         ordering.reset()
         currentCursorAssetID = initialCursorAssetID
@@ -173,6 +182,23 @@ private final class PointerEventBuffer: @unchecked Sendable {
         lock.unlock()
     }
 
+    /// AppKit and the event tap may deliver the same physical press in either order.
+    func excludeControlClick(at uptime: TimeInterval) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let startedAtUptime, pausedAtUptime == nil else { return }
+        let time = uptime - startedAtUptime - accumulatedPausedDuration
+        ignoredControlClickTime = time
+        for index in records.indices.reversed() {
+            let sample = records[index]
+            if ordering.isMonotonic && sample.time < time { break }
+            if sample.kind == .leftClick && sample.time == time {
+                records.remove(at: index)
+                break
+            }
+        }
+    }
+
     func attachEventTap(_ tap: CFMachPort?) {
         lock.lock()
         eventTap = tap
@@ -226,7 +252,8 @@ private final class PointerEventBuffer: @unchecked Sendable {
         type: CGEventType,
         timestamp: TimeInterval,
         quartzLocation: CGPoint,
-        flags: CGEventFlags
+        flags: CGEventFlags,
+        windowUnderPointer: Int64 = 0
     ) {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             lock.lock()
@@ -241,7 +268,7 @@ private final class PointerEventBuffer: @unchecked Sendable {
             fromQuartz: quartzLocation,
             mainDisplayHeight: mainDisplayHeight
         )
-        appendLocked(type: type, timestamp: timestamp, appKitLocation: point, flags: flags)
+        appendLocked(type: type, timestamp: timestamp, appKitLocation: point, flags: flags, windowUnderPointer: windowUnderPointer)
         lock.unlock()
     }
 
@@ -259,7 +286,8 @@ private final class PointerEventBuffer: @unchecked Sendable {
                 type: type,
                 timestamp: Double(cgEvent.timestamp) / 1_000_000_000,
                 quartzLocation: cgEvent.location,
-                flags: cgEvent.flags
+                flags: cgEvent.flags,
+                windowUnderPointer: cgEvent.getIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent)
             )
             return
         }
@@ -268,7 +296,8 @@ private final class PointerEventBuffer: @unchecked Sendable {
             type: type,
             timestamp: event.timestamp,
             appKitLocation: NSEvent.mouseLocation,
-            flags: Self.cgFlags(from: event.modifierFlags)
+            flags: Self.cgFlags(from: event.modifierFlags),
+            windowUnderPointer: Int64(event.windowNumber)
         )
         lock.unlock()
     }
@@ -277,14 +306,20 @@ private final class PointerEventBuffer: @unchecked Sendable {
         type: CGEventType,
         timestamp: TimeInterval,
         appKitLocation: CGPoint,
-        flags: CGEventFlags
+        flags: CGEventFlags,
+        windowUnderPointer: Int64
     ) {
         guard let startedAtUptime, pausedAtUptime == nil, let captureFrame else { return }
         let time = timestamp - startedAtUptime - accumulatedPausedDuration
         guard time.isFinite, time >= 0 else { return }
+        // Some OS events omit their window identity. Geometry still applies in
+        // that case; when supplied, clicks on an overlapping app are excluded.
+        if let captureWindowID, windowUnderPointer > 0,
+           windowUnderPointer != Int64(captureWindowID), type == .leftMouseDown || type == .rightMouseDown { return }
         let kind: PointerEventKind
         switch type {
         case .leftMouseDown:
+            guard time != ignoredControlClickTime else { return }
             kind = .leftClick
         case .rightMouseDown:
             kind = .rightClick
@@ -418,7 +453,8 @@ private final class PointerEventTapRunner: @unchecked Sendable {
                     type: type,
                     timestamp: Double(event.timestamp) / 1_000_000_000,
                     quartzLocation: event.location,
-                    flags: event.flags
+                    flags: event.flags,
+                    windowUnderPointer: event.getIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent)
                 )
                 return Unmanaged.passUnretained(event)
             },
@@ -508,7 +544,7 @@ final class PointerEventRecorder {
             captureFrame: initialFrame,
             initialPointer: NSEvent.mouseLocation,
             mainDisplayHeight: CGDisplayBounds(CGMainDisplayID()).height,
-            initialCursorAssetID: initialCursorAssetID
+            initialCursorAssetID: initialCursorAssetID, windowID: frameSource.windowID
         )
         previousMouseCoalescingEnabled = NSEvent.isMouseCoalescingEnabled
         NSEvent.isMouseCoalescingEnabled = false
@@ -545,6 +581,10 @@ final class PointerEventRecorder {
         previousMouseCoalescingEnabled = nil
         frameSource = nil
         return buffer.stop()
+    }
+
+    func excludeControlClick(at uptime: TimeInterval) {
+        buffer.excludeControlClick(at: uptime)
     }
 
     func pause() {

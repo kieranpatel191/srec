@@ -63,17 +63,19 @@ final class ProjectWorkspace: ObservableObject {
     @discardableResult
     func move(
         _ project: RecorderProject,
-        to destination: URL
+        to destination: URL,
+        allowsReplacement: Bool = true
     ) async throws -> ProjectMoveReceipt? {
-        try await persistence.move(project, to: destination)
+        try await persistence.move(project, to: destination, allowsReplacement: allowsReplacement)
     }
 
     @discardableResult
     func moveAndInvalidate(
         _ project: RecorderProject,
-        to destination: URL
+        to destination: URL,
+        allowsReplacement: Bool = true
     ) async throws -> ProjectMoveReceipt? {
-        try await persistence.moveAndInvalidate(project, to: destination)
+        try await persistence.moveAndInvalidate(project, to: destination, allowsReplacement: allowsReplacement)
     }
 
     @discardableResult

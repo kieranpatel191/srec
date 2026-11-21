@@ -10,10 +10,10 @@ import RecorderCore
 /// synthesized or callback-filtered, and every frame ScreenCaptureKit chooses
 /// to deliver keeps its original PTS.
 enum CaptureStreamTimingPolicy {
-    static func minimumFrameInterval(for source: CaptureSource) -> CMTime {
+    static func minimumFrameInterval(for source: CaptureSource, frameRate: OutputFrameRate = .fps60) -> CMTime {
         switch source {
         case .display, .window, .area:
-            CMTime(value: 1, timescale: 60)
+            CMTime(value: 1, timescale: frameRate == .fps30 ? 30 : 60)
         case .device:
             .zero
         }

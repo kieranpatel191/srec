@@ -55,7 +55,7 @@ enum CaptureSelectionTarget: Equatable, Sendable {
             result.selectedApplicationName = applicationName
             if result.systemAudioScope == .selectedApplication,
                bundleIdentifier == nil {
-                result.systemAudioScope = .all
+                result.recordsSystemAudio = false
             }
         case let .area(displayID, displayName, rect):
             result.displayID = displayID

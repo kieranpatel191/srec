@@ -254,18 +254,19 @@ final class SRECApplicationDelegate: NSObject,
         let applicationName = AppIdentity.displayName
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
-            // A full-colour Dock icon becomes a pale square at 18pt and is
-            // illegible in the monochrome macOS status bar. Use the native
-            // recording symbol here; the branded asset remains authoritative
-            // for Dock, app switcher and the editor toolbar.
-            let statusImage = NSImage(
-                systemSymbolName: "record.circle",
-                accessibilityDescription: applicationName
-            ) ?? NSImage()
-            statusImage.isTemplate = true
-            button.image = statusImage
-            button.imageScaling = .scaleProportionallyDown
-            button.imagePosition = .imageOnly
+            // The same transparent vector drives the app icon. The menu bar
+            // uses its alpha with AppKit's tint at the current backing scale.
+            if let mark = NSImage(data: Data(PackageResources.SRECMark_svg)) {
+                mark.size = NSSize(width: 16, height: 16)
+                mark.isTemplate = true
+                mark.accessibilityDescription = applicationName
+                button.image = mark
+                button.imageScaling = .scaleNone
+                button.imagePosition = .imageOnly
+            } else {
+                item.length = NSStatusItem.variableLength
+                button.title = applicationName
+            }
             button.toolTip = applicationName
             button.setAccessibilityLabel(
                 String(format: appLocalized("%@菜单"), applicationName)

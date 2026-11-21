@@ -83,7 +83,9 @@ enum AppFilePanel {
         guard descriptor >= 0 else { return }
         let monitor = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor,
             eventMask: [.write, .rename, .delete, .revoke], queue: .global(qos: .utility))
-        monitor.setEventHandler {
+        // Dispatch runs these callbacks on the utility queue. Carry only
+        // sendable values across it, then update the picker state on MainActor.
+        monitor.setEventHandler { @Sendable in
             guard executableIdentity(at: path) != identity else { return }
             Task { @MainActor in
                 buildWasReplaced = true
@@ -91,7 +93,7 @@ enum AppFilePanel {
                 buildMonitor = nil
             }
         }
-        monitor.setCancelHandler { Darwin.close(descriptor) }
+        monitor.setCancelHandler { @Sendable in Darwin.close(descriptor) }
         buildMonitor = monitor
         monitor.resume()
     }

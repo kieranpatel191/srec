@@ -90,12 +90,11 @@ enum MotionSceneEngine {
         ("scene-title", \.title), ("scene-detail", \.detail), ("brand", \.brand)
     ] }
 
-    private static func writeText(_ text: MotionSceneText, previous: MotionSceneText?, to source: URL) throws {
+    static func filledHTML(_ source: String, text: MotionSceneText, previous: MotionSceneText? = nil) throws -> String {
         guard !text.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw SOPCComparisonError(appLocalized("请填写片段标题。"))
         }
-        let file = source.appendingPathComponent("index.html")
-        var html = try String(contentsOf: file, encoding: .utf8)
+        var html = source
         for (id, key) in fields where text[keyPath: key] != previous?[keyPath: key] {
             guard let range = textRange(id: id, html: html) else {
                 throw SOPCComparisonError(appLocalized("这段文字已在动效编辑器中自定义，请在深度编辑中修改。"))
@@ -104,7 +103,7 @@ enum MotionSceneEngine {
             for (a,b) in [("&","&amp;"),("<","&lt;"),(">","&gt;")] { value = value.replacingOccurrences(of: a, with: b) }
             html.replaceSubrange(range, with: value)
         }
-        try html.write(to: file, atomically: true, encoding: .utf8)
+        return html
     }
 
     private static func readText(in source: URL, fallback: MotionSceneText) throws -> MotionSceneText {
@@ -203,7 +202,9 @@ enum MotionSceneEngine {
                 if logo == nil { try Data(PackageResources.SceneMark_png).write(to: assets.appendingPathComponent("brand.png")) }
             }
             if let logo { try writeLogo(logo, to: source.appendingPathComponent("assets/brand.png")) }
-            try writeText(values, previous: previous?.text, to: source)
+            let index = source.appendingPathComponent("index.html")
+            let html = try filledHTML(String(contentsOf: index, encoding: .utf8), text: values, previous: previous?.text)
+            try html.write(to: index, atomically: true, encoding: .utf8)
             size = try await SOPCComparisonEngine.render(source: source, to: video, runtime: runtime)
         }
         try Task.checkCancellation()

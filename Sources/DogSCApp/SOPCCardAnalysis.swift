@@ -26,54 +26,14 @@ enum SOPCCardAnalysis {
         let map = media.plan.timelineMap
         let duration = map.outputDuration
         guard duration.isFinite, duration >= 0.25 else { throw SOPCComparisonError(appLocalized("录屏太短，无法挑选对照画面。")) }
-        let existing = project.timeline.subtitleCues.compactMap { cue -> SOPCCardNarration? in
-            let start = max(0, cue.timing.startTime), end = min(duration, cue.timing.endTime)
-            let text = cue.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard start < end, map.sourcePosition(atOutputTime: start) != nil,
-                  text.contains(where: { $0.isLetter || $0.isNumber }) else { return nil }
-            return .init(start: start, end: end, text: text)
-        }.sorted { $0.start < $1.start }
-        var narration = existing
-        var source = appLocalized("依据工程字幕和录屏画面")
-        // Authored cues take precedence. A title or a couple of captions at
-        // the beginning should not limit all suggestions to that interval.
-        let uncovered = zip([0.0] + existing.map(\.end), existing.map(\.start) + [duration])
-            .contains { $1 - $0 > min(16, max(5, duration * 0.22)) }
-        if existing.isEmpty || uncovered {
-            var failure: String?
-            if media.composition.recordingAudioTracks.isEmpty {
-                failure = appLocalized("这段录屏没有讲解音轨。")
-            } else if #available(macOS 26, *) {
-                onProgress(appLocalized("正在分析讲解…"))
-                do {
-                    let analysis = try await SpeechEditAnalysis.analyze(media: media.composition, project: project,
-                                                                       language: language) { stage in
-                        await onProgress(appLocalized(stage == .downloadingLanguage
-                            ? "正在下载系统语音包，首次使用需要联网…" : "正在本机识别语音…"))
-                    }
-                    let additions = LocalCaptionDraft(analysis).cues.compactMap { cue -> SOPCCardNarration? in
-                        let start = cue.timing.startTime, end = cue.timing.endTime
-                        guard map.sourcePosition(atOutputTime: start) != nil,
-                              !existing.contains(where: { $0.end > start && $0.start < end }) else { return nil }
-                        return .init(start: start, end: end, text: cue.text)
-                    }
-                    narration = (existing + additions).sorted { $0.start < $1.start }
-                    if !additions.isEmpty {
-                        source = appLocalized(existing.isEmpty ? "依据本机识别的讲解和录屏画面" : "依据工程字幕、本机补充识别的讲解和录屏画面")
-                    } else if narration.isEmpty { failure = appLocalized("未识别到讲解，请检查字幕设置中的录音语言和原声音量。") }
-                } catch {
-                    try Task.checkCancellation()
-                    if case VideoExporterError.noAudioToExport = error {
-                        failure = appLocalized("目前没有可听的讲解，请检查录音轨道的音量和静音设置。")
-                    } else {
-                        failure = String(format: appLocalized("本机讲解识别未完成（%@）。"), appErrorDescription(error))
-                    }
-                }
-            } else { failure = appLocalized("本机语音识别需要 macOS 26 或更新版本。") }
-            if narration.isEmpty {
-                throw SOPCComparisonError([failure ?? appLocalized("未识别到讲解。"),
-                                           appLocalized("可先添加讲解字幕，或手动选帧。")].joined(separator: " "))
-            }
+        let evidence = try await TutorialRecipeNarration.read(project: project, media: media, language: language,
+            recovery: appLocalized("可先添加讲解字幕，或手动选帧。"), onProgress: onProgress)
+        let narration = evidence.cues
+        let source: String
+        if evidence.includesRecognition {
+            source = appLocalized(evidence.includesCaptions ? "依据工程字幕、本机补充识别的讲解和录屏画面" : "依据本机识别的讲解和录屏画面")
+        } else {
+            source = appLocalized("依据工程字幕和录屏画面")
         }
         try Task.checkCancellation()
         // Work in programme time, reading only original recording frames.

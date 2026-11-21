@@ -9,7 +9,7 @@ enum TutorialOverlayPreset: String, CaseIterable {
     case speaker = "讲者名牌"
 
     private static let folder = "assets/srec-tutorial"
-    private var source: Data {
+    var source: Data {
         switch self {
         case .keycap: Data(PackageResources.Keycap_html)
         case .step: Data(PackageResources.StepLabel_html)

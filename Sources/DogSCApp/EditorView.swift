@@ -284,6 +284,8 @@ struct EditorView: View {
     @State var queuedRecordingImports: [([URL], TimeInterval?)] = []
     @State var recordingImportTask: Task<Void, Never>?
     @StateObject private var comparisonCanvas = SOPCCardCanvas()
+    @State private var tutorialRecipeStart: Double?
+    @State private var tutorialDraftPreview: TutorialRecipePreview?
     @State private var comparisonInsertionTime: TimeInterval?
     @State private var sceneInsertion: MotionSceneInspectorMode?
     @State private var teamInsertion: TeamTemplateMode?
@@ -481,6 +483,7 @@ struct EditorView: View {
         .onChange(of: editorStore.selection) { _, selection in
             synchronizePrimarySegmentSelection(with: selection)
             if selection != nil {
+                tutorialRecipeStart = nil
                 comparisonInsertionTime = nil
                 sceneInsertion = nil
                 teamInsertion = nil
@@ -628,6 +631,7 @@ struct EditorView: View {
             recordingImportTask?.cancel()
             editorStore.recordingImportGeneration &+= 1
             pendingRecordingImport = nil
+            tutorialRecipeStart = nil
             comparisonInsertionTime = nil
             sceneInsertion = nil
             teamInsertion = nil
@@ -1026,8 +1030,13 @@ struct EditorView: View {
                     }
                     .overlay {
                         if !isCropping && !assetMonitor.isPreviewing {
-                            SOPCCardCanvasOverlay(canvas: comparisonCanvas, media: mediaSession, playback: playbackController)
-                                .allowsHitTesting(false)
+                            if tutorialRecipeStart != nil, let tutorialDraftPreview {
+                                TutorialRecipeCanvas(preview: tutorialDraftPreview, playback: playbackController)
+                                    .allowsHitTesting(false)
+                            } else {
+                                SOPCCardCanvasOverlay(canvas: comparisonCanvas, media: mediaSession, playback: playbackController)
+                                    .allowsHitTesting(false)
+                            }
                         }
                     }
                     .overlay { EditorConsoleHUDOverlay() }
@@ -1329,6 +1338,8 @@ struct EditorView: View {
     private func prepareTemplateInsertion() {
         playbackController.pause()
         editorStore.selection = nil
+        tutorialRecipeStart = nil
+        tutorialDraftPreview = nil
         comparisonInsertionTime = nil
         sceneInsertion = nil
         teamInsertion = nil
@@ -1338,6 +1349,11 @@ struct EditorView: View {
     private var overlayActions: [RecorderMenuItem] {
         let saved = hostActions.projectPackageURL() != nil
         var items: [RecorderMenuItem] = [
+            .action("教程配方…", systemImage: "list.bullet.rectangle", isEnabled: saved) {
+                prepareTemplateInsertion()
+                tutorialRecipeStart = playbackController.outputTime
+            },
+            .separator,
             .action("快捷键提示", systemImage: "keyboard", isEnabled: saved) { addTutorialOverlayAtPlayhead(.keycap) },
             .action("步骤标签", systemImage: "list.number", isEnabled: saved) { addTutorialOverlayAtPlayhead(.step) },
             .action("讲者名牌", systemImage: "person.text.rectangle", isEnabled: saved) { addTutorialOverlayAtPlayhead(.speaker) }
@@ -2209,7 +2225,17 @@ struct EditorView: View {
 
     @ViewBuilder
     private func editorInspector(contentWidth: CGFloat, contentHeight: CGFloat) -> some View {
-        if !isCropping, let mode = (hyperFramesEnabled ? sceneInsertion : nil) ?? selectedScene, let package = hostActions.projectPackageURL() {
+        if !isCropping, let start = tutorialRecipeStart, let package = hostActions.projectPackageURL() {
+            TutorialRecipePanel(store: editorStore, media: mediaSession, playback: playbackController, package: package,
+                                enteringTime: start, preview: $tutorialDraftPreview,
+                                currentPackage: hostActions.projectPackageURL,
+                                onFinish: { applied in
+                tutorialDraftPreview = nil
+                tutorialRecipeStart = nil
+                if applied { timelineTrackVisibilityBinding.wrappedValue = timelineTrackVisibility.union(.overlays) }
+            })
+            .id(package)
+        } else if !isCropping, let mode = (hyperFramesEnabled ? sceneInsertion : nil) ?? selectedScene, let package = hostActions.projectPackageURL() {
             MotionScenePanel(store: editorStore, media: mediaSession, playback: playbackController,
                              hostActions: hostActions, package: package, mode: mode, onInsert: selectRenderedOverlay,
                              onCancel: { sceneInsertion = nil })

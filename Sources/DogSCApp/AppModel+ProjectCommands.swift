@@ -76,7 +76,7 @@ extension AppModel {
 
     /// Choosing Edit is the only completion-card action that creates the
     /// editor. Media and the project already crossed the stop/save boundary.
-    func editCompletedRecording() {
+    func editCompletedRecording(showPackaging: Bool = false) {
         guard phase == .recordingComplete,
               !isResolvingCompletedRecording,
               !AppDialogPresenter.isPresenting,
@@ -90,11 +90,13 @@ extension AppModel {
                 guard await WindowCoordinator.closeRecordingProjectEditorForReplacement(),
                       phase == .recordingComplete,
                       currentSession?.packageURL == sessionURL else { return }
+                pendingPackagingProjectURL = showPackaging ? sessionURL : nil
                 recorderTransitionStage = .openingEditor
                 phase = .editor
             }
             return
         }
+        pendingPackagingProjectURL = showPackaging ? currentSession?.packageURL : nil
         recorderTransitionStage = .openingEditor
         phase = .editor
     }
@@ -619,9 +621,9 @@ extension AppModel {
         AppFilePanel.open(configure: { panel in
             panel.title = String(format: appLocalized("打开 %@ 项目"), AppIdentity.displayName)
             panel.prompt = appLocalized("打开")
-            panel.message = appLocalized("选择要继续编辑的项目")
+            panel.message = appLocalized("选择工程，或从 MP4、MOV 视频新建工程。")
             panel.directoryURL = ProjectStore.savedProjectsFolder
-            EditorImportFileTypes.configure(panel, extensions: ["dogscproject", "silkyproject"])
+            EditorImportFileTypes.configure(panel, extensions: ["dogscproject", "silkyproject"] + ProjectVideoImport.extensions)
         }) { [weak self] urls in
             guard let self, let selectedURL = urls?.first else { return }
             let packageURL = selectedURL.lastPathComponent == "project.json"
@@ -738,7 +740,11 @@ extension AppModel {
             guard let self else { return }
             defer { projectOpenTask = nil }
             let loader = Task.detached(priority: .userInitiated) {
-                try ProjectOpenSnapshot.load(at: packageURL)
+                if ProjectVideoImport.extensions.contains(packageURL.pathExtension.lowercased()) {
+                    let created = try await ProjectVideoImport.create(from: packageURL, in: ProjectStore.savedProjectsFolder)
+                    return try ProjectOpenSnapshot.load(at: created)
+                }
+                return try ProjectOpenSnapshot.load(at: packageURL)
             }
             do {
                 let loaded = try await withTaskCancellationHandler {

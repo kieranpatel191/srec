@@ -136,7 +136,7 @@ private struct ProjectManagerView: View {
                     Spacer()
                     Button(appLocalized("多选")) { selecting = true }
                         .disabled(items.isEmpty || loading).accessibilityIdentifier("projects.batch.select")
-                    Button(appLocalized("打开其他项目…")) {
+                    Button(appLocalized("打开工程或视频…")) {
                         manager.window?.close()
                         model.openProjectPicker()
                     }

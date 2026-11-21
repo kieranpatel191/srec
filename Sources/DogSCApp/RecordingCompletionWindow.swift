@@ -138,7 +138,7 @@ final class RecordingCompletionWindowController {
 
     private func edit() {
         guard let model, card.state == .take else { return }
-        model.editCompletedRecording()
+        model.editCompletedRecording(showPackaging: true)
     }
 
     private func escape() {
@@ -461,7 +461,7 @@ private struct RecordingCompletionCard: View {
             }
             HStack(spacing: 8) {
                 Button(action: edit) {
-                    Text(appLocalized("进入编辑")).lineLimit(1).frame(maxWidth: .infinity)
+                    Text(appLocalized("剪辑与包装")).lineLimit(1).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(CompletionButtonStyle(primary: false))
                 .accessibilityIdentifier("recording.completion.edit")

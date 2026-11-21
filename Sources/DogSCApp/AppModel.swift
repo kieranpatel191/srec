@@ -152,6 +152,7 @@ final class AppModel: ObservableObject {
     /// barrier finishes. Keep the completion card present and disable repeat
     /// actions instead of briefly opening an editor or another recording.
     @Published var isResolvingCompletedRecording = false
+    var pendingPackagingProjectURL: URL?
     @Published var completionExportError: String?
     /// Where the last completed take was saved (the completion card's
     /// "Saved" strip opens it from there).

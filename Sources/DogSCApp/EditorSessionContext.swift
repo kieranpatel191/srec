@@ -101,6 +101,7 @@ final class EditorHostActions: ObservableObject {
     @Published private(set) var errorRevision: UInt64 = 0
 
     private let openProjectAction: () -> Void
+    var consumePackagingRequest: () -> Bool = { false }
     /// EDT-054: copies a bin image into the project for use as a sticker.
     var importOverlayImageFileAction: (URL) -> String? = { _ in nil }
     /// EDT-054: the open project's package, for project-relative assets.
@@ -423,6 +424,13 @@ extension EditorSessionContext {
                 }
             }
         )
+        hostActions.consumePackagingRequest = { [weak model] in
+            guard let model, model.editorSessionID == id.rawValue,
+                  let pending = model.pendingPackagingProjectURL,
+                  pending == model.currentSession?.packageURL else { return false }
+            model.pendingPackagingProjectURL = nil
+            return true
+        }
         hostActions.importOverlayImageFileAction = { [weak model] url in
             guard model?.editorSessionID == id.rawValue, let session = model?.currentSession else { return nil }
             do {

@@ -4,7 +4,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 project_root="$PWD"
-app_output="$project_root/.build/local/SREC.app"
+app_output="${SREC_APP_OUTPUT:-$project_root/.build/local/SREC.app}"
 signing_identity="${SREC_SIGNING_IDENTITY:-}"
 
 if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]]; then
@@ -29,8 +29,8 @@ if [[ -e "$app_output" ]] && pgrep -x SREC >/dev/null; then
   exit 1
 fi
 
-swift build -c release --product SREC
-swift build -c release --product srec-mcp
+swift build -c release -j "${SREC_BUILD_JOBS:-10}" --product SREC
+swift build -c release -j "${SREC_BUILD_JOBS:-10}" --product srec-mcp
 binary_dir="$(swift build -c release --show-bin-path)"
 sparkle_source="$project_root/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
 [[ -f "$binary_dir/SREC" && -d "$sparkle_source" ]]
@@ -43,6 +43,7 @@ cp "$binary_dir/SREC" "$app/Contents/MacOS/SREC"
 cp "$binary_dir/srec-mcp" "$app/Contents/MacOS/srec-mcp"
 cp Resources/Info.plist "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier local.srec.app.dev' "$app/Contents/Info.plist"
+python3 scripts/packaging-runtime.py "$app/Contents/Resources/PackagingRuntime"
 cp LICENSE "$app/Contents/Resources/LICENSE"
 cp Resources/AppIcon.icns "$app/Contents/Resources/"
 for resource in en.lproj zh-Hans.lproj Fonts Onboarding Support Agent; do

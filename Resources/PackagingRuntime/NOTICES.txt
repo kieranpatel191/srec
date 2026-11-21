@@ -1,0 +1,16 @@
+SREC optional motion runtime (Apple Silicon, on-device)
+OpenMotion https://github.com/nexu-io/openmotion
+Source revision 34df9b1aeae201c127ce2f7a1db3f42deed486aa. Apache License 2.0.
+SREC omits the upstream account-helper prefetch at server startup. The bundled
+server source, editor assets, npm dependency licenses and license notices are
+retained in the runtime archive under openmotion/.
+HyperFrames 0.9.7 — https://github.com/heygen-com/hyperframes (Apache-2.0).
+GSAP 3.15.0 — https://gsap.com/standard-license/
+Node.js 22.22.0 — https://nodejs.org/ (see LICENSE-Node.txt).
+Chrome Headless Shell 152.0.7977.30 — https://googlechromelabs.github.io/chrome-for-testing/
+See chrome/ABOUT and chrome/LICENSE.headless_shell.
+FFmpeg / ffprobe 9.0.2 are separate executables, built by Martin Riedl and
+pinned by the OpenMotion runtime-lock.json. See FFmpeg-LICENSE.txt inside the
+archive. Upstream source: https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz
+Build sources: https://git.martin-riedl.de/ffmpeg/build-script
+Individual third-party fonts, templates and assets retain their own notices.

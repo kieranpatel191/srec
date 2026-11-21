@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><title>SOPC 教程对照卡</title>
+<script src="assets/gsap.min.js"></script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:1280px;height:720px;overflow:hidden;color:#20211e;background:#faf9f6;font-family:"PingFang SC","Helvetica Neue",sans-serif}
+#main{width:1280px;height:720px;position:relative;overflow:hidden}
+#card{height:100%;padding:20px 54px 116px;display:flex;flex-direction:column;justify-content:center;gap:26px}
+header{display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #252620;padding-bottom:19px}
+h1{margin:0;font-size:46px;line-height:1.2;letter-spacing:-2px}
+#signature{display:flex;align-items:center;gap:9px;font-weight:700;letter-spacing:2px;font-size:20px}
+#signature::before{content:"";width:12px;height:12px;border-radius:50%;background:#ed4e32}
+section{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+figure{margin:0;min-width:0;display:flex;flex-direction:column;gap:16px;align-items:stretch}
+figure img{width:100%;height:342px;border-radius:12px;object-fit:contain;background:#1f211f}
+figcaption{font-size:32px;font-weight:600;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+</style>
+</head>
+<body>
+<div id="main" data-composition-id="main" data-width="1280" data-height="720" data-fps="30" data-start="0" data-duration="4">
+<div id="card" class="clip" data-start="0" data-duration="4" data-track-index="0">
+<header><h1 id="title">操作对照</h1><div id="signature">SOPC</div></header>
+<section>
+<figure id="left"><img id="left-image" src="assets/left.jpg" alt=""><figcaption id="left-title">操作前</figcaption></figure>
+<figure id="right"><img id="right-image" src="assets/right.jpg" alt=""><figcaption id="right-title">操作后</figcaption></figure>
+</section>
+</div></div>
+<script>
+const tl=gsap.timeline({paused:true});
+tl.from("#left",{y:14,opacity:0,duration:.26,ease:"power2.out"},.06)
+  .from("#right",{y:14,opacity:0,duration:.26,ease:"power2.out"},.18);
+window.__timelines=window.__timelines||{};
+window.__timelines.main=tl;
+</script></body></html>

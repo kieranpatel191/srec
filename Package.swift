@@ -45,7 +45,7 @@ let package = Package(
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
             path: "Sources/DogSCApp",
-            resources: [.embedInCode("Brand/SRECMark.svg")],
+            resources: [.embedInCode("Brand/SRECMark.svg"), .embedInCode("Brand/SOPCComparison.html")],
             linkerSettings: [
                 .unsafeFlags([
                     "-Xlinker",

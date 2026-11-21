@@ -283,6 +283,7 @@ struct EditorView: View {
     @State var recordingImportTime: TimeInterval?
     @State var queuedRecordingImports: [([URL], TimeInterval?)] = []
     @State var recordingImportTask: Task<Void, Never>?
+    @State private var showsPackaging = false
     @State private var showsExportSheet = false
     @State private var exportScope: EditorExportScope = .fullProject
     @State private var showsShortcutCheatsheet = false
@@ -528,6 +529,13 @@ struct EditorView: View {
             if id == nil { advanceRecordingImportQueue() }
         }
         .onReceive(EditorMenuBridge.shared.importRecordingRequest) { _ in chooseRecordingProject() }
+        .sheet(isPresented: $showsPackaging) {
+            if let package = hostActions.projectPackageURL() {
+                SOPCPackagingPanel(store: editorStore, media: mediaSession, playback: playbackController,
+                                   hostActions: hostActions, package: package)
+                    .id(context.id)
+            }
+        }
         .sheet(isPresented: $showsExportSheet) {
             ExportSheet(
                 wallpaperURLResolver: context.wallpaperURL,
@@ -605,7 +613,7 @@ struct EditorView: View {
             showsShortcutCheatsheet = true
         }
         .onReceive(EditorMenuBridge.shared.quitRequest) { _ in
-            let needsPanelDismissal = showsExportSheet
+            let needsPanelDismissal = showsExportSheet || showsPackaging
                 || showsShortcutCheatsheet
                 || isNamingStylePreset
                 || pendingStylePreset != nil
@@ -614,6 +622,7 @@ struct EditorView: View {
             recordingImportTask?.cancel()
             editorStore.recordingImportGeneration &+= 1
             pendingRecordingImport = nil
+            showsPackaging = false
             showsExportSheet = false
             showsShortcutCheatsheet = false
             isNamingStylePreset = false
@@ -683,6 +692,7 @@ struct EditorView: View {
     var body: some View {
         editorPlayback
         .onAppear {
+            if hostActions.consumePackagingRequest() { showsPackaging = true }
             EditorMenuBridge.shared.currentRecordingSourceID = { [mediaSession, playbackController] in
                 mediaSession.sourceID(at: playbackController.latestOutputTime)
             }
@@ -1247,6 +1257,21 @@ struct EditorView: View {
                 .accessibilityLabel("删除当前项目")
                 .accessibilityIdentifier("editor.project.delete")
                 EditorToolbarDivider()
+                Button {
+                    playbackController.pause()
+                    showsPackaging = true
+                } label: {
+                    HStack(spacing: 2) {
+                        EditorToolbarIconSurface(systemName: "rectangle.split.2x1")
+                        if layout.size.width >= 1060 {
+                            Text(appLocalized("剪辑与包装")).font(.appUI(size: 12)).lineLimit(1)
+                        }
+                    }
+                }
+                .buttonStyle(EditorToolbarPressButtonStyle())
+                .disabled(isCropping || isEditingTitle)
+                .help(appLocalized("剪辑与包装")).accessibilityLabel(appLocalized("剪辑与包装"))
+                .accessibilityIdentifier("editor.packaging")
                 Button { presentExport(scope: .fullProject) } label: {
                     HStack(spacing: 6) {
                         AppLineIcon(kind: .share, size: 14)

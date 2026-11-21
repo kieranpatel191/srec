@@ -1,5 +1,6 @@
 import AppKit
 import ImageIO
+import RecorderCore
 import SwiftUI
 
 enum SOPCCardInspectorMode: Hashable {
@@ -34,6 +35,31 @@ final class SOPCCardCanvas: ObservableObject {
     @Published var content: SOPCCardContentPreview?
     @Published private(set) var progress: String?
     private var job: Task<Void, Never>?
+
+    struct EvidenceKey: Equatable {
+        let request: EditorMediaRequest
+        let language: String
+        let subtitles: [SubtitleCue]
+        let audio: AudioStyle
+        let overrides: [UUID: PrimarySegmentAudioOverrides]
+
+        init(media: EditorPreparedMedia, project: RecorderProject, language: String) {
+            var recording = media.request
+            // Transcript export is voice-only, and frames come from the source
+            // programme. Silent card overlays still rebuild playback's mix.
+            recording.audioClips = []
+            recording.speech = []
+            request = recording
+            self.language = language
+            subtitles = project.timeline.subtitleCues
+            audio = project.audio
+            overrides = project.timeline.primarySegmentAudioOverrides
+        }
+    }
+
+    // Local evidence belongs to this editor. Inserting an overlay does not
+    // change the narration or the primary programme used to sample frames.
+    var analysisCache: (key: EvidenceKey, evidence: SOPCCardEvidence)?
 
     func begin(_ progress: String, operation: @escaping @MainActor () async -> Void) {
         guard job == nil else { return }

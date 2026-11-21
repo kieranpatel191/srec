@@ -150,7 +150,6 @@ struct RecorderPopoverButton<Label: View, Panel: View>: View {
                                    onPressChange: { pressed = $0 })
         }
         .frame(width: width, height: height)
-        .help(appLocalized(title))
     }
 }
 
@@ -181,7 +180,9 @@ private struct RecorderPopoverTrigger: NSViewRepresentable {
         context.coordinator.id = id
         context.coordinator.content = content
         context.coordinator.width = panelWidth
-        view.setAccessibilityLabel(appLocalized(title))
+        let label = appLocalized(title)
+        view.toolTip = value.map { "\(label) · \($0)" } ?? label
+        view.setAccessibilityLabel(label)
         view.setAccessibilityValue(value)
         view.setAccessibilityIdentifier("recorder.config.\(id)")
     }

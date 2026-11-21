@@ -9,6 +9,7 @@ enum RecorderInputKind { case microphone, camera, systemAudio }
 struct RecorderInputPopover: View {
     @ObservedObject var model: AppModel
     let kind: RecorderInputKind
+    let mode: CaptureSource
     private var title: String {
         switch kind { case .microphone: "麦克风"; case .camera: "摄像头"; case .systemAudio: model.configuration.source == .device ? "设备声音" : "系统声音" }
     }
@@ -37,6 +38,14 @@ struct RecorderInputPopover: View {
                 case .microphone: microphone
                 case .camera: camera
                 case .systemAudio: systemAudio
+                }
+                if kind != .camera, mode != .device,
+                   !model.configuration.recordsMicrophone || !model.configuration.recordsSystemAudio {
+                    Divider()
+                    RecorderChoiceRow(title: "开启系统声音 + 麦克风") {
+                        model.enableSystemAndMicrophoneRecording()
+                    }
+                    .accessibilityIdentifier("recorder.audio.enable-both")
                 }
             }
             .animation(RecorderMotion.settle, value: isOn)

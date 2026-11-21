@@ -1229,12 +1229,17 @@ enum ProjectStore {
 
     @MainActor
     static func forgetRecentProject(_ packageURL: URL) {
-        let forgottenPath = packageURL.standardizedFileURL.resolvingSymlinksInPath().path
-        var paths = defaults.stringArray(forKey: recentProjectsDefaultsKey) ?? []
-        paths.removeAll {
-            URL(fileURLWithPath: $0).standardizedFileURL.resolvingSymlinksInPath().path == forgottenPath
-        }
-        defaults.set(Array(paths.prefix(20)), forKey: recentProjectsDefaultsKey)
+        forgetRecentProjects([packageURL])
+    }
+
+    @MainActor
+    static func forgetRecentProjects(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        let forgotten = Set(urls.map { $0.standardizedFileURL.resolvingSymlinksInPath().path })
+        let paths = defaults.stringArray(forKey: recentProjectsDefaultsKey) ?? []
+        let retained = paths.filter { !forgotten.contains(URL(fileURLWithPath: $0).standardizedFileURL.resolvingSymlinksInPath().path) }
+        guard paths != retained else { return }
+        defaults.set(retained, forKey: recentProjectsDefaultsKey)
         scheduleSystemRecentProjectsSynchronization()
     }
 

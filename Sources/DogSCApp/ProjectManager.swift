@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-private struct ManagedProject: Identifiable, Sendable {
+private struct ManagedProject: Identifiable, Hashable, Sendable {
     let url: URL
     let fileNumber: UInt64
     let volume: UInt64
@@ -29,11 +29,10 @@ private struct ManagedProject: Identifiable, Sendable {
 final class ProjectManagerWindow {
     static let shared = ProjectManagerWindow()
     private(set) var window: NSWindow?
-    fileprivate var trashTarget: URL?
+    fileprivate var trashTargets = Set<URL>()
 
     func isMovingToTrash(_ url: URL) -> Bool {
-        guard let trashTarget else { return false }
-        return url.standardizedFileURL.resolvingSymlinksInPath() == trashTarget
+        trashTargets.contains(url.standardizedFileURL.resolvingSymlinksInPath())
     }
 
     func show(_ model: AppModel) {
@@ -42,6 +41,7 @@ final class ProjectManagerWindow {
             window.makeKeyAndOrderFront(nil)
             return
         }
+        guard trashTargets.isEmpty else { return }
         let host = NSHostingController(rootView: ProjectManagerView(model: model))
         let panel = window ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 425),
                                       styleMask: [.titled, .closable, .resizable, .miniaturizable],
@@ -64,6 +64,8 @@ private struct ProjectManagerView: View {
     @State private var folder = ProjectStore.savedProjectsFolder
     @State private var generation = 0
     @State private var loading = true
+    @State private var selecting = false
+    @State private var selected = Set<ManagedProject>()
     @State private var busy = false
     @State private var notice: String?
     private var manager: ProjectManagerWindow { .shared }
@@ -77,7 +79,10 @@ private struct ProjectManagerView: View {
             .pickerStyle(.segmented).labelsHidden().fixedSize().padding(.vertical, 16)
             Divider()
             if let notice {
-                Text(notice).font(.callout).foregroundStyle(.secondary).padding(8)
+                ViewThatFits(in: .vertical) {
+                    Text(notice)
+                    ScrollView { Text(notice) }
+                }.font(.callout).foregroundStyle(.secondary).frame(maxHeight: 76).padding(.horizontal, 12)
             }
             if loading {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -89,27 +94,20 @@ private struct ProjectManagerView: View {
                     LazyVStack(spacing: 0) {
                         ForEach(items) { item in
                             HStack(spacing: 12) {
-                                Image(systemName: "film.stack").foregroundStyle(.secondary)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(item.name).fontWeight(.medium).lineLimit(1)
-                                    Text((item.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath)
-                                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                                }
-                                Spacer(minLength: 4)
-                                Button(appLocalized("打开")) { open(item) }
-                                    .accessibilityIdentifier("projects.open." + item.name)
-                                action("在 Finder 中显示", "magnifyingglass", "reveal", item) {
-                                    guard verify(item) else { return }
-                                    NSWorkspace.shared.activateFileViewerSelecting([item.url])
-                                }
-                                if recent {
-                                    action("从最近移除", "minus.circle", "forget", item) {
-                                        ProjectStore.forgetRecentProject(item.url)
-                                        model.refreshRecentProjects()
-                                        refresh()
+                                if selecting {
+                                    Toggle(isOn: Binding(get: { selected.contains(item) }, set: { checked in
+                                        if checked { selected.insert(item) } else { selected.remove(item) }
+                                    })) {
+                                        projectLabel(item).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                                     }
+                                    .toggleStyle(.checkbox)
+                                    .accessibilityIdentifier("projects.select." + item.url.path)
+                                } else {
+                                    Image(systemName: "film.stack").foregroundStyle(.secondary)
+                                    projectLabel(item)
+                                    Spacer(minLength: 4)
+                                    rowActions(item)
                                 }
-                                action("移到废纸篓", "trash", "trash", item) { trash(item) }
                             }
                             .padding(.horizontal, 16).padding(.vertical, 9)
                             Divider().padding(.leading, 44)
@@ -119,20 +117,35 @@ private struct ProjectManagerView: View {
             }
             Divider()
             HStack {
-                if !recent {
-                    Text((folder.path as NSString).abbreviatingWithTildeInPath)
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                }
-                Spacer()
-                Button(appLocalized("打开其他项目…")) {
-                    manager.window?.close()
-                    model.openProjectPicker()
+                if selecting {
+                    Text(String(format: appLocalized("已选 %ld 项"), selected.count))
+                        .font(.callout).monospacedDigit()
+                    Button(appLocalized(selected.count == items.count ? "取消全选" : "全选")) {
+                        selected = selected.count == items.count ? [] : Set(items)
+                    }.disabled(items.isEmpty || loading)
+                    Spacer()
+                    Button(appLocalized("取消")) { endSelection() }
+                    Button(appLocalized(recent ? "移除记录…" : "移到废纸篓…")) {
+                        confirm(items.filter(selected.contains), historyOnly: recent)
+                    }.disabled(selected.isEmpty || loading).accessibilityIdentifier("projects.batch.apply")
+                } else {
+                    if !recent {
+                        Text((folder.path as NSString).abbreviatingWithTildeInPath)
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    }
+                    Spacer()
+                    Button(appLocalized("多选")) { selecting = true }
+                        .disabled(items.isEmpty || loading).accessibilityIdentifier("projects.batch.select")
+                    Button(appLocalized("打开其他项目…")) {
+                        manager.window?.close()
+                        model.openProjectPicker()
+                    }
                 }
             }.padding(12)
         }
         .frame(minWidth: 490, minHeight: 270)
         .disabled(busy)
-        .onChange(of: recent) { _, _ in refresh() }
+        .onChange(of: recent) { _, _ in endSelection(); refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { event in
             if let win = event.object as? NSWindow, win === manager.window, !busy { refresh() }
         }
@@ -154,8 +167,40 @@ private struct ProjectManagerView: View {
             case let .success(entries): items = entries
             case let .failure(error): items = []; notice = appErrorDescription(error)
             }
+            selected.formIntersection(items)
+            if items.isEmpty { endSelection() }
             loading = false
         }
+    }
+
+    private func endSelection() {
+        selecting = false
+        selected.removeAll()
+    }
+
+    private func projectLabel(_ item: ManagedProject) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(item.name).fontWeight(.medium).lineLimit(1)
+            Text((item.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath)
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+        }
+    }
+
+    @ViewBuilder private func rowActions(_ item: ManagedProject) -> some View {
+        Button(appLocalized("打开")) { open(item) }
+            .accessibilityIdentifier("projects.open." + item.name)
+        action("在 Finder 中显示", "magnifyingglass", "reveal", item) {
+            guard verify(item) else { return }
+            NSWorkspace.shared.activateFileViewerSelecting([item.url])
+        }
+        if recent {
+            action("从最近移除", "minus.circle", "forget", item) {
+                ProjectStore.forgetRecentProject(item.url)
+                model.refreshRecentProjects()
+                refresh()
+            }
+        }
+        action("移到废纸篓", "trash", "trash", item) { confirm([item], historyOnly: false) }
     }
 
     private func action(_ label: String, _ symbol: String, _ id: String, _ item: ManagedProject,
@@ -189,40 +234,70 @@ private struct ProjectManagerView: View {
         model.requestOpenProject(at: item.url)
     }
 
-    private func trash(_ item: ManagedProject) {
-        guard !busy, verify(item) else { return }
+    private func confirm(_ targets: [ManagedProject], historyOnly: Bool) {
+        guard !busy, !targets.isEmpty, manager.trashTargets.isEmpty else { return }
+        let title = String(format: appLocalized(historyOnly ? "移除 %ld 条最近记录？" : "将 %ld 个项目移到废纸篓？"), targets.count)
+        let names = targets.map { ($0.url.path as NSString).abbreviatingWithTildeInPath }
+        let message = ([appLocalized(historyOnly ? "工程文件会保留在原位置。" : "可在 Finder 的废纸篓中找回这些工程。")] + names).joined(separator: "\n")
         busy = true
         Task { @MainActor in
             defer { busy = false }
             let response = await AppDialogPresenter.response(to: AppDialog(
-                title: "将项目移到废纸篓？",
-                message: item.url.path,
-                symbol: "trash", itemTitle: item.name,
+                title: title, message: message, symbol: historyOnly ? "minus.circle" : "trash",
                 actions: [.init(id: "cancel", title: "取消", role: .cancel),
-                          .init(id: "trash", title: "移到废纸篓", role: .destructive)]
+                          .init(id: historyOnly ? "forget" : "trash", title: historyOnly ? "移除记录" : "移到废纸篓", role: .destructive)]
             ), relativeTo: manager.window)
-            guard response.actionID == "trash", verify(item) else { return }
-            let path = item.url.standardizedFileURL.resolvingSymlinksInPath()
-            let editor = WindowCoordinator.activeEditorModel
-            guard model.phase == .setup, model.projectOpenTask == nil,
-                  !WindowCoordinator.hasRecordingProjectEditor || editor != nil,
-                  editor?.projectOpenTask == nil,
-                  ![model.currentSession, editor?.currentSession].compactMap({ $0 }).contains(where: {
-                      $0.packageURL.standardizedFileURL.resolvingSymlinksInPath() == path
-                  }) else {
-                notice = appLocalized("项目正在使用中，请先关闭项目或等当前操作完成。")
-                return
-            }
-            manager.trashTarget = path
-            defer { manager.trashTarget = nil }
-            do {
-                try await ProjectPackageDisposal.moveToTrash(item.url)
-                ProjectStore.forgetRecentProject(item.url)
+            guard response.actionID == (historyOnly ? "forget" : "trash") else { return }
+            if historyOnly {
+                ProjectStore.forgetRecentProjects(targets.map(\.url))
+                endSelection()
                 model.refreshRecentProjects()
                 refresh()
-            } catch {
-                notice = appErrorDescription(error)
+            } else {
+                await moveToTrash(targets)
             }
+        }
+    }
+
+    private func canTrash(_ path: URL) -> Bool {
+        let editor = WindowCoordinator.activeEditorModel
+        guard model.phase == .setup, model.projectOpenTask == nil,
+              !WindowCoordinator.hasRecordingProjectEditor || editor != nil,
+              editor?.projectOpenTask == nil else { return false }
+        return ![model.currentSession, editor?.currentSession].compactMap { $0 }.contains {
+            $0.packageURL.standardizedFileURL.resolvingSymlinksInPath() == path
+        }
+    }
+
+    private func moveToTrash(_ targets: [ManagedProject]) async {
+        manager.trashTargets = Set(targets.map { $0.url.standardizedFileURL.resolvingSymlinksInPath() })
+        defer { manager.trashTargets.removeAll() }
+        var moved: [URL] = []
+        var failures: [String] = []
+        for item in targets {
+            let reason: String
+            if !item.stillAtListedPath {
+                reason = appLocalized("项目位置或文件已更改")
+            } else if !canTrash(item.url.standardizedFileURL.resolvingSymlinksInPath()) {
+                reason = appLocalized("项目正在使用中，请先关闭项目或等当前操作完成。")
+            } else {
+                do {
+                    try await ProjectPackageDisposal.moveToTrash(item.url)
+                    moved.append(item.url)
+                    selected.remove(item)
+                    continue
+                } catch { reason = appErrorDescription(error) }
+            }
+            failures.append("\(item.name) · \(reason)")
+        }
+        ProjectStore.forgetRecentProjects(moved)
+        model.refreshRecentProjects()
+        refresh()
+        if failures.isEmpty {
+            endSelection()
+        } else {
+            let summary = String(format: appLocalized("已移到废纸篓 %ld 项，未处理 %ld 项。"), moved.count, failures.count)
+            notice = ([summary] + failures).joined(separator: "\n")
         }
     }
 }

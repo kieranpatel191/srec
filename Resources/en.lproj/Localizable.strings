@@ -3351,3 +3351,16 @@
 "将项目移到废纸篓？" = "Move this project to the Trash?";
 "项目正在使用中，请先关闭项目或等当前操作完成。" = "This project is in use. Close the project or wait for the current operation to finish.";
 "这个项目正在移到废纸篓。" = "This project is being moved to the Trash.";
+
+"多选" = "Select Multiple";
+"已选 %ld 项" = "%ld selected";
+"取消全选" = "Deselect All";
+"移除记录…" = "Remove Records…";
+"移到废纸篓…" = "Move to Trash…";
+"移除 %ld 条最近记录？" = "Remove %ld recent entries?";
+"将 %ld 个项目移到废纸篓？" = "Move %ld projects to the Trash?";
+"工程文件会保留在原位置。" = "The project files will stay where they are.";
+"可在 Finder 的废纸篓中找回这些工程。" = "You can recover these projects from the Trash in Finder.";
+"移除记录" = "Remove Records";
+"项目位置或文件已更改" = "Project location or file has changed";
+"已移到废纸篓 %ld 项，未处理 %ld 项。" = "Moved %ld to the Trash. Skipped %ld.";

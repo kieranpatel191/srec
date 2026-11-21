@@ -7,6 +7,11 @@ struct LocalCaptionDraft {
     let cues: [SubtitleCue]
     let pauses: [MediaTimeRange]
 
+    init(cues: [SubtitleCue], pauses: [MediaTimeRange]) {
+        self.cues = cues
+        self.pauses = pauses
+    }
+
     init(_ analysis: SpeechEditAnalysis) {
         // Keep the recognizer's literal output, including punctuation and numbers.
         // Its segment clock is already the edited programme's clock.
@@ -88,12 +93,12 @@ struct CaptionInput {
     }
 }
 
-@available(macOS 26, *)
 struct LocalCaptionPanel: View {
     @ObservedObject var store: EditorStore
     let playback: EditorPlaybackController
     let isVisible: Bool
     @AppStorage("srec.captions.language") private var language = Locale.preferredLanguages.first ?? "zh-CN"
+    @AppStorage("srec.plugins.whisper") private var whisper = false
     @State private var languages: [Locale] = []
     @State private var work: Task<Void, Never>?
     @State private var generation = UUID()
@@ -166,14 +171,19 @@ struct LocalCaptionPanel: View {
                 }.font(EditorTypography.helper)
             }
         }
-        .task {
-            languages = await SpeechTranscriber.supportedLocales.sorted {
-                languageName($0.identifier).localizedStandardCompare(languageName($1.identifier)) == .orderedAscending
-            }
-            if let supported = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: language)) {
-                language = supported.identifier
+        .task(id: whisper) {
+            if whisper {
+                languages = ["zh-CN", "zh-TW", "en", "ja", "ko", "fr", "de", "es", "it", "pt", "ru", "ar", "hi", "id", "vi"].map { Locale(identifier: $0) }
+            } else if #available(macOS 26, *) {
+                languages = await SpeechTranscriber.supportedLocales.sorted {
+                    languageName($0.identifier).localizedStandardCompare(languageName($1.identifier)) == .orderedAscending
+                }
+                if let supported = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: language)) {
+                    language = supported.identifier
+                }
             }
         }
+        .onChange(of: whisper) { _, _ in reset(); status = "" }
         .onChange(of: store.revision) { _, newValue in
             if let review, review.input.revision != newValue { reset(); status = appLocalized("剪辑已更改，请重新识别。") }
             if newValue != pauseRevision { pauses = []; stopAudition() }
@@ -203,17 +213,26 @@ struct LocalCaptionPanel: View {
         }
         let id = generation
         let selectedLanguage = language
+        let useWhisper = whisper
         status = appLocalized("正在准备原声…")
         work = Task { @MainActor in
             defer { if generation == id { work = nil } }
             do {
-                let analysis = try await SpeechEditAnalysis.analyze(media: prepared.composition, project: store.project,
-                                                                    language: selectedLanguage) { stage in
-                    await MainActor.run {
-                        guard generation == id else { return }
-                        status = appLocalized(stage == .downloadingLanguage
-                            ? "正在下载系统语音包，首次使用需要联网…" : "正在本机识别语音…")
+                let draft: LocalCaptionDraft
+                if useWhisper {
+                    status = appLocalized("正在使用离线模型识别…")
+                    draft = try await WhisperCaptionPlugin.draft(media: prepared, project: store.project, language: selectedLanguage)
+                } else {
+                    let analysis = try await SpeechEditAnalysis.analyze(
+                        media: prepared.composition, project: store.project, language: selectedLanguage
+                    ) { stage in
+                        await MainActor.run {
+                            guard generation == id else { return }
+                            status = appLocalized(stage == .downloadingLanguage
+                                ? "正在下载系统语音包，首次使用需要联网…" : "正在本机识别语音…")
+                        }
                     }
+                    draft = LocalCaptionDraft(analysis)
                 }
                 try Task.checkCancellation()
                 guard generation == id else { return }
@@ -221,7 +240,6 @@ struct LocalCaptionPanel: View {
                     status = appLocalized("剪辑已更改，请重新识别。")
                     return
                 }
-                let draft = LocalCaptionDraft(analysis)
                 guard !draft.cues.isEmpty else {
                     status = appLocalized("没有识别到语音。请检查录音语言和原声音量。")
                     return

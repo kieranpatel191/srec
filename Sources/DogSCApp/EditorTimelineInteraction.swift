@@ -843,7 +843,7 @@ enum EditorTimelineSelectionReveal {
                  preferred: $0.timing.startTime)
             }
         case let .videoClip(id):
-            interval = project.timeline.videoClips.first(where: { $0.id == id && SOPCComparisonEngine.isCard($0) }).map {
+            interval = project.timeline.videoClips.first(where: { $0.id == id && (SOPCComparisonEngine.isCard($0) || MotionSceneEngine.kind(of: $0) != nil || TeamTemplateLibrary.isClip($0)) }).map {
                 // Reveal a readable frame after the entrance when selected from elsewhere.
                 (start: $0.timing.startTime, end: $0.timing.endTime,
                  preferred: $0.timing.startTime + min(0.5, $0.timing.duration / 2))

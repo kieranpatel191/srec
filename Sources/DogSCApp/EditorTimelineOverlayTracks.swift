@@ -94,7 +94,8 @@ extension EditorTimelineView {
             TimelineOverlayClip(
                 id: $0.id,
                 timing: $0.timing,
-                title: motionNames.name(for: $0.sourcePath),
+                title: TutorialOverlayPreset.preset(for: $0.sourcePath).map { appLocalized($0.rawValue) }
+                    ?? motionNames.name(for: $0.sourcePath),
                 kind: .animation,
                 layerIndex: 10_000 + $0.layerIndex,
                 layer: $0.layerIndex
@@ -127,7 +128,7 @@ extension EditorTimelineView {
                 id: $0.id,
                 timing: $0.timing,
                 title: SOPCComparisonEngine.isCard($0) ? appLocalized("对照卡")
-                    : URL(fileURLWithPath: $0.sourcePath).deletingPathExtension().lastPathComponent,
+                    : MotionSceneEngine.kind(of: $0)?.title ?? (TeamTemplateLibrary.isClip($0) ? appLocalized("团队模板") : URL(fileURLWithPath: $0.sourcePath).deletingPathExtension().lastPathComponent),
                 kind: .video,
                 layerIndex: -2,
                 layer: $0.layerIndex

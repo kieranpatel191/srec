@@ -285,6 +285,10 @@ struct EditorView: View {
     @State var recordingImportTask: Task<Void, Never>?
     @StateObject private var comparisonCanvas = SOPCCardCanvas()
     @State private var comparisonInsertionTime: TimeInterval?
+    @State private var sceneInsertion: MotionSceneInspectorMode?
+    @State private var teamInsertion: TeamTemplateMode?
+    @AppStorage("srec.plugins.hyperFrames") private var hyperFramesEnabled = true
+    @AppStorage("srec.plugins.remotion") private var teamTemplatesEnabled = false
     @State private var showsExportSheet = false
     @State private var exportScope: EditorExportScope = .fullProject
     @State private var showsShortcutCheatsheet = false
@@ -478,8 +482,10 @@ struct EditorView: View {
             synchronizePrimarySegmentSelection(with: selection)
             if selection != nil {
                 comparisonInsertionTime = nil
+                sceneInsertion = nil
+                teamInsertion = nil
             }
-            if selectedComparisonID != nil {
+            if selectedComparisonID != nil || selectedScene != nil || selectedTeamClip != nil {
                 showsInspector = true
             }
             explicitInspectorTab = EditorInspectorRouting
@@ -623,6 +629,8 @@ struct EditorView: View {
             editorStore.recordingImportGeneration &+= 1
             pendingRecordingImport = nil
             comparisonInsertionTime = nil
+            sceneInsertion = nil
+            teamInsertion = nil
             showsExportSheet = false
             showsShortcutCheatsheet = false
             isNamingStylePreset = false
@@ -865,7 +873,7 @@ struct EditorView: View {
             fallback = .canvas
         case .sticker where !visibility.contains(.sticker):
             fallback = .canvas
-        case .videoClip where selectedComparisonID != nil && !visibility.contains(.overlays):
+        case .videoClip where (selectedComparisonID != nil || selectedScene != nil || selectedTeamClip != nil) && !visibility.contains(.overlays):
             fallback = .canvas
         default:
             fallback = nil
@@ -1318,23 +1326,55 @@ struct EditorView: View {
         }
     }
 
+    private func prepareTemplateInsertion() {
+        playbackController.pause()
+        editorStore.selection = nil
+        comparisonInsertionTime = nil
+        sceneInsertion = nil
+        teamInsertion = nil
+        showsInspector = true
+    }
+
+    private var overlayActions: [RecorderMenuItem] {
+        let saved = hostActions.projectPackageURL() != nil
+        var items: [RecorderMenuItem] = [
+            .action("快捷键提示", systemImage: "keyboard", isEnabled: saved) { addTutorialOverlayAtPlayhead(.keycap) },
+            .action("步骤标签", systemImage: "list.number", isEnabled: saved) { addTutorialOverlayAtPlayhead(.step) },
+            .action("讲者名牌", systemImage: "person.text.rectangle", isEnabled: saved) { addTutorialOverlayAtPlayhead(.speaker) }
+        ]
+        if hyperFramesEnabled {
+            items.append(.separator)
+            for kind in MotionSceneKind.allCases {
+                items.append(.action(kind.title, systemImage: "rectangle.on.rectangle", isEnabled: saved) {
+                    prepareTemplateInsertion()
+                    sceneInsertion = .create(kind, playbackController.outputTime)
+                })
+            }
+            items.append(.action("对照卡", systemImage: "rectangle.split.2x1", isEnabled: saved) {
+                prepareTemplateInsertion()
+                comparisonInsertionTime = playbackController.outputTime
+            })
+        }
+        if teamTemplatesEnabled {
+            items.append(.action("团队模板…", systemImage: "square.stack", isEnabled: saved) {
+                prepareTemplateInsertion()
+                teamInsertion = .create(anchor: playbackController.outputTime)
+            })
+        }
+        items += [.separator,
+            .action("柔化或突出", systemImage: "camera.metering.spot") { addMosaicAtPlayhead() },
+            .action("导入贴图…", systemImage: "photo.badge.plus") { addStickerAtPlayhead() },
+            .action("粘贴图片", systemImage: "doc.on.clipboard", isEnabled: canPasteOverlayImage) { addPastedSticker() }]
+        return items
+    }
+
     @ViewBuilder
     private var programmeBar: some View {
         ZStack {
             HStack(spacing: 2) {
                 previewControls
                 if !isCropping {
-                    EditorActionMenu(title: "添加到画面", items: [
-                        .action("对照卡", systemImage: "rectangle.split.2x1", isEnabled: hostActions.projectPackageURL() != nil) {
-                            playbackController.pause()
-                            editorStore.selection = nil
-                            comparisonInsertionTime = playbackController.outputTime
-                            showsInspector = true
-                        },
-                        .action("柔化或突出", systemImage: "camera.metering.spot") { addMosaicAtPlayhead() },
-                        .action("导入贴图…", systemImage: "photo.badge.plus") { addStickerAtPlayhead() },
-                        .action("粘贴图片", systemImage: "doc.on.clipboard", isEnabled: canPasteOverlayImage) { addPastedSticker() }
-                    ]) {
+                    EditorActionMenu(title: "添加到画面", items: overlayActions) {
                         EditorMonitorBarButtonSurface(accessibilityTitle: "添加到画面") {
                             HStack(spacing: 6) {
                                 AppLineIcon(kind: .plus, size: 16)
@@ -1503,6 +1543,23 @@ struct EditorView: View {
             _ = hostActions.renameProject(to: trimmed)
         } catch {
             hostActions.reportError(error.localizedDescription)
+        }
+    }
+
+    private func addTutorialOverlayAtPlayhead(_ preset: TutorialOverlayPreset) {
+        guard let package = hostActions.projectPackageURL() else { return }
+        let time = overlayInsertionTime
+        playbackController.seek(to: time, pausing: true)
+        do {
+            _ = try preset.insert(in: editorStore, package: package, at: time, outputDuration: mediaSession.outputDuration)
+            comparisonInsertionTime = nil
+            sceneInsertion = nil
+            teamInsertion = nil
+            showsInspector = true
+            timelineTrackVisibilityBinding.wrappedValue = timelineTrackVisibility.union(.overlays)
+            previewCanvasFocused = true
+        } catch {
+            hostActions.reportError(appErrorDescription(error))
         }
     }
 
@@ -2114,6 +2171,29 @@ struct EditorView: View {
         return EditorTextInputHitTesting.targetsTextInput(at: event.locationInWindow, in: window)
     }
 
+    private var selectedPackagingClip: VideoClip? {
+        guard case let .videoClip(id) = editorStore.selection, editorStore.groupSelection.count < 2 else { return nil }
+        return editorStore.project.timeline.videoClips.first { $0.id == id }
+    }
+
+    private var selectedScene: MotionSceneInspectorMode? {
+        guard let clip = selectedPackagingClip, MotionSceneEngine.kind(of: clip) != nil else { return nil }
+        return .edit(clip.id)
+    }
+
+    private var selectedTeamClip: TeamTemplateMode? {
+        guard let clip = selectedPackagingClip, TeamTemplateLibrary.isClip(clip) else { return nil }
+        return .edit(clip.id)
+    }
+
+    private func selectRenderedOverlay(_ id: UUID) {
+        sceneInsertion = nil
+        teamInsertion = nil
+        comparisonInsertionTime = nil
+        timelineTrackVisibilityBinding.wrappedValue = timelineTrackVisibility.union(.overlays)
+        editorStore.selection = .videoClip(id)
+    }
+
     private var selectedComparisonID: UUID? {
         guard case let .videoClip(id) = editorStore.selection,
               let clip = editorStore.project.timeline.videoClips.first(where: { $0.id == id }),
@@ -2122,14 +2202,23 @@ struct EditorView: View {
     }
 
     private var comparisonInspectorMode: SOPCCardInspectorMode? {
-        if let comparisonInsertionTime { return .create(anchor: comparisonInsertionTime) }
+        if hyperFramesEnabled, let comparisonInsertionTime { return .create(anchor: comparisonInsertionTime) }
         guard editorStore.groupSelection.count < 2 else { return nil }
         return selectedComparisonID.map { .edit($0) }
     }
 
     @ViewBuilder
     private func editorInspector(contentWidth: CGFloat, contentHeight: CGFloat) -> some View {
-        if !isCropping, let mode = comparisonInspectorMode, let package = hostActions.projectPackageURL() {
+        if !isCropping, let mode = (hyperFramesEnabled ? sceneInsertion : nil) ?? selectedScene, let package = hostActions.projectPackageURL() {
+            MotionScenePanel(store: editorStore, media: mediaSession, playback: playbackController,
+                             hostActions: hostActions, package: package, mode: mode, onInsert: selectRenderedOverlay,
+                             onCancel: { sceneInsertion = nil })
+                .id(mode).id(package)
+        } else if !isCropping, let mode = (teamTemplatesEnabled ? teamInsertion : nil) ?? selectedTeamClip, let package = hostActions.projectPackageURL() {
+            TeamTemplatePanel(store: editorStore, package: package, mode: mode, outputDuration: mediaSession.outputDuration,
+                              onInsert: selectRenderedOverlay, onCancel: { teamInsertion = nil })
+                .id(mode).id(package)
+        } else if !isCropping, let mode = comparisonInspectorMode, let package = hostActions.projectPackageURL() {
             SOPCPackagingPanel(store: editorStore, media: mediaSession, playback: playbackController,
                                hostActions: hostActions, package: package, canvas: comparisonCanvas, mode: mode, onInsert: { id in
                 comparisonInsertionTime = nil

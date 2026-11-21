@@ -7,6 +7,7 @@ import SwiftUI
 struct EditorAnimationInspector: View {
     @ObservedObject var editorStore: EditorStore
     let clipID: UUID
+    let outputDuration: TimeInterval
     @State private var declared: [AnimationFrames.DeclaredProperty] = []
 
     private var clip: AnimationClip? {
@@ -20,11 +21,25 @@ struct EditorAnimationInspector: View {
                     .task(id: clip.sourcePath) {
                         declared = await AnimationFrames.declaredProperties(sourcePath: clip.sourcePath)
                     }
-                Text(URL(fileURLWithPath: clip.sourcePath).lastPathComponent)
-                    .font(EditorTypography.helper)
-                    .foregroundStyle(EditorTheme.tertiaryText)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                if let preset = TutorialOverlayPreset.preset(for: clip.sourcePath) {
+                    EditorInspectorSection(preset.rawValue) {
+                        ForEach(declared) { property in propertyControl(property, clip: clip) }
+                        EditorCommittingTextField(title: appLocalized("时长（秒）"),
+                            text: clip.timing.duration.formatted(.number.precision(.fractionLength(0...2)))) { input in
+                                guard let seconds = try? Double(input, format: .number), seconds > 0 else { return }
+                                do {
+                                    try TutorialOverlayPreset.setDuration(seconds, of: clipID, in: editorStore,
+                                                                          outputDuration: outputDuration)
+                                } catch { editorStore.reportError?(appErrorDescription(error)) }
+                            }.accessibilityIdentifier("packaging.native.duration")
+                    }
+                } else {
+                    Text(URL(fileURLWithPath: clip.sourcePath).lastPathComponent)
+                        .font(EditorTypography.helper)
+                        .foregroundStyle(EditorTheme.tertiaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
                 EditorInspectorSection("布局") {
                     EditorTransactionalPositionPad(
                         editorStore: editorStore,
@@ -53,7 +68,7 @@ struct EditorAnimationInspector: View {
                 if HTMLMotion.isHTMLMotion(clip.sourcePath) {
                     EditorMotionElementsSection(editorStore: editorStore, target: .overlay(clipID))
                 }
-                if !declared.isEmpty {
+                if TutorialOverlayPreset.preset(for: clip.sourcePath) == nil, !declared.isEmpty {
                     EditorInspectorSection("动效参数") {
                         ForEach(declared) { property in propertyControl(property, clip: clip) }
                     }

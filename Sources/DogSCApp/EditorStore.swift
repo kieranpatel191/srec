@@ -1271,6 +1271,7 @@ final class EditorStore: ObservableObject {
         at time: TimeInterval,
         outputDuration: TimeInterval,
         sourceRange: ClosedRange<TimeInterval>? = nil,
+        width: Double = 0.5,
         actionName: String = "添加动效"
     ) throws -> UUID {
         let safeStart = min(max(time, 0), max(outputDuration - min(0.25, max(outputDuration, 0)), 0))
@@ -1282,6 +1283,7 @@ final class EditorStore: ObservableObject {
         var clip = AnimationClip(
             timing: timing,
             sourcePath: sourcePath,
+            width: width,
             layerIndex: project.timeline.visualLayer(for: timing)
         )
         // The marked in point is where the motion starts playing from.
@@ -1606,9 +1608,18 @@ final class EditorStore: ObservableObject {
 
     func replaceTimeline(
         with timeline: ProjectTimeline,
-        actionName: String? = nil
+        actionName: String? = nil,
+        discreteUndo: Bool = false
     ) throws {
         guard let command = ProjectCommand.replacingTimeline(in: project, with: timeline) else { return }
+        if discreteUndo, undoBatchStart == nil {
+            // Async renders and a cached restore may finish during the same
+            // AppKit event. Each represents a separate user decision.
+            beginUndoBatch()
+            defer { endUndoBatch(actionName: actionName ?? command.defaultActionName) }
+            try perform(command, actionName: actionName)
+            return
+        }
         try perform(command, actionName: actionName)
     }
 

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>章节过场</title>
+<script src="assets/gsap.min.js"></script>
+<style>
+*{box-sizing:border-box}html,body{margin:0;background:#1e211f;color:#faf9f6;font-family:"PingFang SC","Helvetica Neue",sans-serif}
+#main{position:relative;width:1280px;height:720px;overflow:hidden;background:#1e211f}
+#scene{height:100%;width:100%;position:relative;overflow:hidden}
+.copy{position:relative;z-index:1;display:flex;flex-direction:column;justify-content:center;width:100%;height:100%;padding:62px 330px 64px 84px}
+.byline{display:flex;align-items:center;gap:13px;color:#fbf6ef;font:600 25px Menlo,"PingFang SC",sans-serif;letter-spacing:.04em}
+.byline img{width:38px;height:38px;object-fit:contain;background:#faf9f6;border-radius:6px;padding:3px}
+h1{margin:35px 0 22px;font-size:68px;line-height:1.16;font-weight:650;letter-spacing:-.04em;overflow-wrap:anywhere}
+p{margin:0;color:#c9ccc5;font-size:30px;line-height:1.43;white-space:pre-wrap;overflow-wrap:anywhere}
+.focus{position:absolute;right:72px;top:146px;width:180px;height:410px;border:2px solid #626a60;border-radius:88px;transform:rotate(28deg)}
+.focus:before{content:"";position:absolute;inset:24px;border:1px solid #475047;border-radius:80px}
+.focus:after{content:"";position:absolute;width:46px;height:46px;top:36px;right:2px;background:#f26145;border-radius:50%}
+</style></head><body>
+<div id="main" data-composition-id="main" data-width="1280" data-height="720" data-fps="30" data-start="0" data-duration="3">
+<div id="scene" class="clip" data-start="0" data-duration="3" data-track-index="0">
+<div class="focus" aria-hidden="true"></div><div class="copy"><div class="byline"><img src="assets/brand.png" alt=""><span id="brand">SOPC</span></div><h1 id="scene-title">章节标题</h1><p id="scene-detail">本节要讲的内容</p></div>
+</div></div><script>
+const tl=gsap.timeline({paused:true});
+tl.from(".focus",{rotation:12,x:36,duration:.8,ease:"power2.out"},0)
+  .from(".byline",{opacity:0,duration:.24},0)
+  .from("#scene-title",{y:28,opacity:0,duration:.48,ease:"power3.out"},.08)
+  .from("#scene-detail",{y:12,opacity:0,duration:.4,ease:"power2.out"},.25);
+window.__timelines=window.__timelines||{};window.__timelines.main=tl;
+</script></body></html>

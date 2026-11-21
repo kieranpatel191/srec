@@ -715,7 +715,7 @@ struct EditorInspectorView: View {
         } else if case .sticker = editorStore.selection {
             overlayInspector
         } else if case let .animation(id) = editorStore.selection {
-            EditorAnimationInspector(editorStore: editorStore, clipID: id)
+            EditorAnimationInspector(editorStore: editorStore, clipID: id, outputDuration: timelineDuration)
         } else if case let .audioClip(id) = editorStore.selection {
             EditorAudioClipInspector(editorStore: editorStore, clipID: id)
         } else if case let .subtitle(id) = editorStore.selection {

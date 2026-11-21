@@ -75,7 +75,7 @@ async function cardRevision(store, directory) {
 function cardEditorPage(id) {
   return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>编辑动效</title>
   <style>html,body,iframe{background:#1b1b1b;width:100%;height:100%;margin:0;border:0;display:block}</style>
-  <iframe id="studio" title="对照卡动效" sandbox="allow-scripts allow-same-origin" src="/?embed=1&amp;hostChrome=1&amp;sidebar=0&amp;project=project#project/project"></iframe>
+  <iframe id="studio" title="片段动效" sandbox="allow-scripts allow-same-origin" src="/?embed=1&amp;hostChrome=1&amp;sidebar=0&amp;project=project#project/project"></iframe>
   <script>
     const frame=document.getElementById('studio');
     const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -145,7 +145,7 @@ function cardEditorPage(id) {
           }
           await delay(150);
         }
-        throw new Error('无法载入单卡时间线，请重试。');
+        throw new Error('无法载入片段时间线，请重试。');
       }catch(error){ native?.postMessage({error:String(error.message||error)}); }
     });
   </script></html>`;
@@ -164,13 +164,13 @@ const fadeScript = `<script id="srec-card-entry-fade">
 async function setCardFade(store, enabled) {
   const current=await store.get();
   const html=current.project?.html;
-  if (!html || !/<\/body>/i.test(html)) throw new Error('找不到可编辑的卡片画面。');
+  if (!html || !/<\/body>/i.test(html)) throw new Error('找不到可编辑的片段画面。');
   const clean=html.replace(fadeTag,'');
   const result=enabled?clean.replace(/<\/body>/i,fadeScript+'</body>'):clean;
   if (result!==html) await store.writeFiles(current.revision,[{path:'index.html',content:result}]);
 }
 
-async function serve(session, owner, sourceRevision) {
+async function serve(session, owner, sourceRevision, name) {
   process.env.MOTION_DATA_DIR = join(session, 'workspace');
   const { WorkspaceStore } = await projectModule('workspace.ts');
   const { startServer } = await projectModule('server.ts');
@@ -186,7 +186,7 @@ async function serve(session, owner, sourceRevision) {
   const entryPreference = join(session,'srec-card-entry.json');
   const preferredFade = async () => (await exists(entryPreference)) ? JSON.parse(await readFile(entryPreference,'utf8')) : null;
   if (!await exists(join(store.directory, 'projects.json'))) {
-    await store.renameProject('project', 'SOPC 教程对照卡');
+    await store.renameProject('project', name || 'SOPC 教程对照卡');
   }
   server = await startServer(store, 0, {editor:true, privateHandler: async (req,res) => {
     if (!req.url?.startsWith('/srec/')) return false;
@@ -236,7 +236,7 @@ async function serve(session, owner, sourceRevision) {
   },3000).unref();
 }
 
-async function edit(source, session) {
+async function edit(source, session, name) {
   await mkdir(session, {recursive:true,mode:0o700});
   let info = await activeSession(session);
   if (info) return reply({url:info.url});
@@ -248,7 +248,7 @@ async function edit(source, session) {
   const sourceRevision = await cardRevision(catalog,source);
   const log = await open(join(session,'studio.log'), 'a', 0o600);
   let exited = false;
-  const child = spawn(process.execPath,['--no-warnings','--experimental-strip-types',here,root,'serve',session,String(process.ppid),sourceRevision],{
+  const child = spawn(process.execPath,['--no-warnings','--experimental-strip-types',here,root,'serve',session,String(process.ppid),sourceRevision,name || 'SOPC 教程对照卡'],{
     cwd:app, detached:true, stdio:['ignore',log.fd,log.fd],env:{...process.env,MOTION_DATA_DIR:workspace}
   });
   child.once('exit',()=>{exited=true;}); child.once('error',()=>{exited=true;});
@@ -283,10 +283,10 @@ try {
     case 'edit': {
       const session = absolute(args[1]);
       const { withProcessLock } = await projectModule('shared/process-lock.ts');
-      await withProcessLock(join(session,'studio-start.lock'), () => edit(absolute(args[0]), session), 90000);
+      await withProcessLock(join(session,'studio-start.lock'), () => edit(absolute(args[0]), session, args[2]), 90000);
       break;
     }
-    case 'serve': await serve(absolute(args[0]),args[1],args[2]); break;
+    case 'serve': await serve(absolute(args[0]),args[1],args[2],args[3]); break;
     case 'pull': await copySource(join(absolute(args[0]),'workspace','project'),absolute(args[1])); reply({output:args[1]}); break;
     case 'close': {
       const info = await activeSession(absolute(args[0]));

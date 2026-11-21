@@ -211,8 +211,9 @@ final class ImmutablePreviewAsset: @unchecked Sendable {
 final class PausedPreviewFrameRequest: @unchecked Sendable {
     private let generator: AVAssetImageGenerator
 
-    init(_ asset: AVAsset, videoComposition: AVVideoComposition? = nil) {
+    init(_ asset: AVAsset, videoComposition: AVVideoComposition? = nil, maximumSize: CGSize = .zero) {
         generator = AVAssetImageGenerator(asset: asset)
+        generator.maximumSize = maximumSize
         generator.videoComposition = videoComposition
         // Multi-source instructions already orient every layer into the
         // canonical render size. Applying a track transform a second time can

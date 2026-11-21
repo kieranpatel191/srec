@@ -375,24 +375,25 @@ enum SOPCComparisonEngine {
     }
 
     @MainActor
-    private static func replaceSource(of clip: VideoClip, with revision: URL, size: (seconds: Double, aspect: Double),
+    static func replaceSource(of clip: VideoClip, with revision: URL, size: (seconds: Double, aspect: Double),
                                       in store: EditorStore, action: String) throws {
         var timeline = store.project.timeline
         guard let index = timeline.videoClips.firstIndex(where: { $0.id == clip.id && $0.sourcePath == clip.sourcePath }) else {
-            throw SOPCComparisonError("对照卡在渲染期间已被移除或替换。")
+            throw SOPCComparisonError(appLocalized("动效片段在渲染期间已被移除或替换。"))
         }
         // Read the current occurrence at commit time, preserving a concurrent
         // trim, move, visibility change, layer edit or changes to other clips.
         var revised = timeline.videoClips[index]
         guard size.seconds > revised.sourceStart else { throw SOPCComparisonError("新包装的时长不足以覆盖当前剪辑。") }
-        revised.sourcePath = cardFolder + "/" + revision.lastPathComponent + "/render.mp4"
+        let parent = clip.sourcePath.split(separator: "/").dropLast(2).joined(separator: "/")
+        revised.sourcePath = parent + "/" + revision.lastPathComponent + "/render.mp4"
         revised.aspect = size.aspect
         revised.timing.duration = min(revised.timing.duration, (size.seconds - revised.sourceStart) / max(revised.playbackRate, 0.01))
         timeline.videoClips[index] = revised
-        try store.replaceTimeline(with: timeline, actionName: action)
+        try store.replaceTimeline(with: timeline, actionName: action, discreteUndo: true)
     }
 
-    private static func render(source: URL, to output: URL, runtime: SOPCComparisonRuntime) async throws -> (seconds: Double, aspect: Double) {
+    static func render(source: URL, to output: URL, runtime: SOPCComparisonRuntime) async throws -> (seconds: Double, aspect: Double) {
         _ = try await runtime.run(["render", source.path, output.path, "30"])
         let asset = AVURLAsset(url: output)
         let seconds = try await asset.load(.duration).seconds
@@ -476,7 +477,10 @@ enum SOPCComparisonEngine {
 
     /// Preserve the edited design (including native OpenMotion edit metadata),
     /// but never carry the two bound tutorial screenshots into another project.
-    private static func copyDesign(from source: URL, to destination: URL, excluding: Set<String>, prefix: String = "") throws {
+    static func copyDesign(from source: URL, to destination: URL, excluding: Set<String>, prefix: String = "") throws {
+        guard try source.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+            throw SOPCComparisonError("配方中包含指向工程外部的链接，请先将资源复制进设计。")
+        }
         try fm.createDirectory(at: destination, withIntermediateDirectories: false)
         for file in try fm.contentsOfDirectory(at: source, includingPropertiesForKeys: [.isSymbolicLinkKey, .isDirectoryKey]) {
             let path = prefix + file.lastPathComponent
@@ -518,8 +522,12 @@ enum SOPCComparisonEngine {
         return (draft, receipt)
     }
 
+    private static func studioRoot(for path: String, package: URL) -> URL? {
+        root(for: path, package: package) ?? MotionSceneEngine.root(for: path, package: package)
+    }
+
     static func studioSession(clip: VideoClip, package: URL) -> SOPCStudioSession? {
-        guard let card = root(for: clip.sourcePath, package: package),
+        guard let card = studioRoot(for: clip.sourcePath, package: package),
               let location = try? studioLocation(card: card, clipID: clip.id, sourcePath: clip.sourcePath),
               let session = try? read(SOPCStudioSession.self, at: location.receipt),
               session.sourcePath == clip.sourcePath, session.clipID == clip.id else { return nil }
@@ -527,9 +535,14 @@ enum SOPCComparisonEngine {
     }
 
     static func openInStudio(clip: VideoClip, package: URL, runtime: SOPCComparisonRuntime = .bundled) async throws -> SOPCStudioSession {
-        guard let card = root(for: clip.sourcePath, package: package) else { throw SOPCComparisonError("请选择 SOPC 对照卡。") }
+        guard let card = studioRoot(for: clip.sourcePath, package: package) else { throw SOPCComparisonError(appLocalized("请选择动效片段。")) }
+        let source = card.appendingPathComponent("source")
+        guard try source.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+            throw SOPCComparisonError("配方中包含指向工程外部的链接，请先将资源复制进设计。")
+        }
         let location = try studioLocation(card: card, clipID: clip.id, sourcePath: clip.sourcePath)
-        let result = try await runtime.run(["edit", card.appendingPathComponent("source").path, location.draft.path])
+        let name = MotionSceneEngine.kind(of: clip)?.title ?? appLocalized("SOPC 教程对照卡")
+        let result = try await runtime.run(["edit", source.path, location.draft.path, name])
         struct Response: Decodable { let url: URL }
         let url = try JSONDecoder().decode(Response.self, from: result).url
         guard url.scheme == "http", ["127.0.0.1", "localhost", "::1"].contains(url.host) else {
@@ -541,10 +554,23 @@ enum SOPCComparisonEngine {
     }
 
     static func closeStudio(_ session: SOPCStudioSession, package: URL, runtime: SOPCComparisonRuntime = .bundled) async {
-        guard let card = root(for: session.sourcePath, package: package),
+        guard let card = studioRoot(for: session.sourcePath, package: package),
               let location = try? studioLocation(card: card, clipID: session.clipID, sourcePath: session.sourcePath),
               (try? read(SOPCStudioSession.self, at: location.receipt)) == session else { return }
-        _ = try? await runtime.run(["close", location.draft.path])
+        // A cancelled native sheet still owns its local Studio child.
+        await Task.detached { _ = try? await runtime.run(["close", location.draft.path]) }.value
+    }
+
+    static func pullStudio(_ session: SOPCStudioSession, package: URL, to destination: URL,
+                           runtime: SOPCComparisonRuntime) async throws {
+        guard let directory = studioRoot(for: session.sourcePath, package: package) else {
+            throw SOPCComparisonError(appLocalized("请选择动效片段。"))
+        }
+        let location = try studioLocation(card: directory, clipID: session.clipID, sourcePath: session.sourcePath)
+        guard (try? read(SOPCStudioSession.self, at: location.receipt)) == session else {
+            throw SOPCComparisonError(appLocalized("动效编辑会话已更新，请重新应用。"))
+        }
+        _ = try await runtime.run(["pull", location.draft.path, destination.path])
     }
 
     @MainActor
@@ -555,12 +581,11 @@ enum SOPCComparisonEngine {
         guard let current = store.project.timeline.videoClips.first(where: { $0.id == session.clipID && $0.sourcePath == session.sourcePath }),
               let card = root(for: current.sourcePath, package: package),
               studioSession(clip: current, package: package) == session else { throw SOPCComparisonError("这张对照卡已更新，请从最新版本重新打开。") }
-        let location = try studioLocation(card: card, clipID: current.id, sourcePath: current.sourcePath)
         let revision = try newRevision(in: package)
         var attached = false
         defer { if !attached { try? fm.removeItem(at: revision) } }
         let source = revision.appendingPathComponent("source")
-        _ = try await runtime.run(["pull", location.draft.path, source.path])
+        try await pullStudio(session, package: package, to: source, runtime: runtime)
         let size = try await render(source: source, to: revision.appendingPathComponent("render.mp4"), runtime: runtime)
         try Task.checkCancellation()
         try validateSession()

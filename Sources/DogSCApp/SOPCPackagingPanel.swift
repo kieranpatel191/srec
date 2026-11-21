@@ -5,6 +5,8 @@ import SwiftUI
 /// The inspector is scoped to one insertion point or one selected timeline
 /// object. The programme playhead stays free for choosing the two frames.
 struct SOPCPackagingPanel: View {
+    @AppStorage("srec.plugins.hyperFrames") private var renderEnabled = true
+    @AppStorage("srec.plugins.openMotion") private var depthEnabled = true
     @ObservedObject var store: EditorStore
     @ObservedObject var media: EditorMediaSession
     let playback: EditorPlaybackController
@@ -77,7 +79,7 @@ struct SOPCPackagingPanel: View {
     }
 
     private var canApply: Bool {
-        guard changed, !promptNeedsReview, media.outputDuration > 0,
+        guard renderEnabled, changed, !promptNeedsReview, media.outputDuration > 0,
               !design.leftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !design.rightTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         return !creating || (anchor >= 0 && anchor <= media.outputDuration - 0.25)
@@ -192,7 +194,7 @@ struct SOPCPackagingPanel: View {
                             Spacer()
                             Button(String(format: appLocalized("插入所选（%d）"), checkedCandidates.count), action: commitBatch)
                                 .buttonStyle(.borderedProminent)
-                                .disabled(checkedCandidates.isEmpty || batchIssue != nil || promptNeedsReview || suggestionID != nil)
+                                .disabled(!renderEnabled || checkedCandidates.isEmpty || batchIssue != nil || promptNeedsReview || suggestionID != nil)
                                 .accessibilityIdentifier("packaging.batch.insert")
                         }
                     } else if (creating && creationStage != .request) || (!creating && changed) {
@@ -221,8 +223,8 @@ struct SOPCPackagingPanel: View {
                         Divider()
                         if savingRecipe { recipeFields(clip) } else {
                             ViewThatFits(in: .horizontal) {
-                                HStack { advancedButton(clip); saveRecipeButton }
-                                VStack(alignment: .leading) { advancedButton(clip); saveRecipeButton }
+                                HStack { if depthEnabled && renderEnabled { advancedButton(clip) }; saveRecipeButton }
+                                VStack(alignment: .leading) { if depthEnabled && renderEnabled { advancedButton(clip) }; saveRecipeButton }
                             }
                         }
                         Toggle(appLocalized("在成片中显示这张卡"), isOn: visibility(clip))
@@ -577,7 +579,7 @@ struct SOPCPackagingPanel: View {
 
     private func commitBatch() {
         let cards = selectedCards, recipe = design, style = recipeID
-        guard !cards.isEmpty, batchIssue == nil, !promptNeedsReview,
+        guard renderEnabled, !cards.isEmpty, batchIssue == nil, !promptNeedsReview,
               suggestionID == nil, canvas.progress == nil else { return }
         titleField = nil
         let key = analysisKey

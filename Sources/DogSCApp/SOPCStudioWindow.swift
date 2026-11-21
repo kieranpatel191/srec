@@ -103,7 +103,7 @@ final class SOPCStudioWindow: NSWindowController, NSWindowDelegate, WKNavigation
             bar.heightAnchor.constraint(equalToConstant: 52)
         ])
         bar.addArrangedSubview(NSTextField(labelWithString: appLocalized("入场")))
-        fadeControl.addItems(withTitles: [appLocalized("沿用卡片动效"), appLocalized("淡入")])
+        fadeControl.addItems(withTitles: [appLocalized("沿用片段动效"), appLocalized("淡入")])
         fadeControl.target = self
         fadeControl.action = #selector(changeFade)
         fadeControl.setAccessibilityLabel(appLocalized("入场"))

@@ -628,6 +628,7 @@ struct EditorTextLibrary: View {
     let playback: EditorPlaybackController
     let isVisible: Bool
     let onAskAI: () -> Void
+    @AppStorage("srec.plugins.whisper") private var offlineCaptions = false
     @AppStorage("editor.subtitles.styleExpanded") private var showsStyle = false
 
     init(editorStore: EditorStore, playback: EditorPlaybackController, isVisible: Bool, onAskAI: @escaping () -> Void) {
@@ -638,11 +639,16 @@ struct EditorTextLibrary: View {
         _timelinePreview = ObservedObject(wrappedValue: editorStore.timelinePreview)
     }
 
+    private static var supportsSystemCaptions: Bool {
+        if #available(macOS 26, *) { return true }
+        return false
+    }
+
     private var cues: [SubtitleCue] { editorStore.previewProject.timeline.subtitleCues }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if #available(macOS 26, *) {
+            if offlineCaptions || Self.supportsSystemCaptions {
                 LocalCaptionPanel(store: editorStore, playback: playback, isVisible: isVisible)
                     .id(editorStore.sessionID)
             } else {
@@ -650,6 +656,8 @@ struct EditorTextLibrary: View {
                     .font(EditorTypography.helper)
                 Button(appLocalized("导入 SRT…")) { editorStore.importSRT() }
             }
+            NarrationPausePanel(store: editorStore, playback: playback, isVisible: isVisible)
+                .id(editorStore.sessionID)
             HStack(spacing: 6) {
                 Button { editorStore.addSubtitleAtPlayhead() } label: {
                     HStack(spacing: 5) {

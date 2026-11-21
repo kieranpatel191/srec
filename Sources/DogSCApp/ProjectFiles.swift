@@ -29,7 +29,8 @@ enum ProjectFiles {
 
     /// Resolve against the package captured by an editor or export job.
     static func url(_ path: String, in packageURL: URL?) -> URL {
-        URL(fileURLWithPath: path, relativeTo: packageURL).standardizedFileURL
+        guard !path.hasPrefix("/"), let packageURL else { return URL(fileURLWithPath: path).standardizedFileURL }
+        return packageURL.appendingPathComponent(path).standardizedFileURL
     }
 
     static func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: resolve(path)) }

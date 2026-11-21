@@ -1,0 +1,4 @@
+Auto-Editor 31.9.0 · https://github.com/WyattBlue/auto-editor/tree/31.9.0
+Auto-Editor source is Unlicense. Its macOS release includes third-party libraries, including FFmpeg and whisper.cpp 1.9.5 (MIT). The upstream versioned build recipe, dependency source URLs and patches are available at https://github.com/WyattBlue/auto-editor/blob/31.9.0/ae.nimble.
+Whisper base multilingual GGML Q5_1 model is optional. Whisper weights and code: https://github.com/openai/whisper (MIT). Model conversion: https://huggingface.co/ggerganov/whisper.cpp.
+Remotion 4.0.545 and its compositor are provided under the Remotion license. See the included Remotion-LICENSE.md and https://www.remotion.dev/docs/license. Team template assets retain their authors' licenses. The local evaluation does not determine commercial distribution rights.

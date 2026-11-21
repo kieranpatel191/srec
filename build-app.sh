@@ -44,6 +44,7 @@ cp "$binary_dir/srec-mcp" "$app/Contents/MacOS/srec-mcp"
 cp Resources/Info.plist "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier local.srec.app.dev' "$app/Contents/Info.plist"
 python3 scripts/packaging-runtime.py "$app/Contents/Resources/PackagingRuntime"
+python3 scripts/editing-plugins.py "$app" "$signing_identity"
 cp LICENSE "$app/Contents/Resources/LICENSE"
 cp Resources/AppIcon.icns "$app/Contents/Resources/"
 for resource in en.lproj zh-Hans.lproj Fonts Onboarding Support Agent; do

@@ -16,12 +16,13 @@ struct RecorderAudioEvidence: Equatable, Sendable {
         case disabledDenied = "已关闭（未授权）"
         case connecting = "正在连接，若系统询问请允许"
         case noData = "暂无采样"
-        case silent = "静音"
+        case silent = "未检测到声音"
         case signal = "检测到声音"
         case received = "收到采样"
         case waitingWriter = "等待写入"
-        case writing = "正在写入"
-        case writingQuiet = "正在写入（静音）"
+        case writing = "正在录入声音"
+        case writingQuiet = "当前未检测到声音"
+        case writingUnmeasured = "正在写入，音量未知"
         case paused = "已暂停"
         case interrupted = "已中断"
         case denied = "未授权"
@@ -37,9 +38,10 @@ struct RecorderAudioEvidence: Equatable, Sendable {
         guard let receivedAt, now - receivedAt < 1.5 else { return .noData }
         if recording {
             guard let writtenAt, now - writtenAt < 1.5 else { return .waitingWriter }
-            return level == 0 ? .writingQuiet : .writing
+            guard let level, level.isFinite else { return .writingUnmeasured }
+            return level > 0 ? .writing : .writingQuiet
         }
-        guard let level else { return .received }
+        guard let level, level.isFinite else { return .received }
         return level > 0 ? .signal : .silent
     }
 }

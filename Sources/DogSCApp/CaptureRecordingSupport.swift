@@ -42,12 +42,21 @@ enum MovieCaptureRole: Sendable {
 
 enum MicrophoneRecorderError: LocalizedError, Sendable {
     case permissionDenied
+    case inputUnavailable
     case recordingFailed(String)
+
+    static func setupError(requested: Bool, hasInput: Bool, permission: AVAuthorizationStatus) -> Self? {
+        guard requested else { return nil }
+        if permission == .denied || permission == .restricted { return .permissionDenied }
+        return hasInput ? nil : .inputUnavailable
+    }
 
     var errorDescription: String? {
         switch self {
         case .permissionDenied:
             return appLocalized("没有麦克风权限。")
+        case .inputUnavailable:
+            return appLocalized("麦克风尚未就绪。请检查输入设备后重试，或关闭麦克风录制。")
         case let .recordingFailed(reason):
             return String(format: appLocalized("麦克风录制失败：%@"), appLocalized(reason))
         }
@@ -60,6 +69,7 @@ enum RecorderSetupErrorRecovery: Equatable, Sendable {
     case projectFolder
     case camera
     case microphone
+    case missingMicrophone
     case none
 
     static func forMessage(_ message: String) -> Self {
@@ -74,6 +84,9 @@ enum RecorderSetupErrorRecovery: Equatable, Sendable {
         if message.hasPrefix("没有麦克风权限")
             || message == MicrophoneRecorderError.permissionDenied.localizedDescription {
             return .microphone
+        }
+        if message == MicrophoneRecorderError.inputUnavailable.localizedDescription {
+            return .missingMicrophone
         }
         return .none
     }

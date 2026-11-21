@@ -88,6 +88,13 @@ enum CaptureDeviceCatalog {
         deviceInfos(from: liveDevices(for: .microphone))
     }
 
+    static func preferredMicrophone(in devices: [CaptureDeviceInfo], preferredID: String?,
+                                    systemDefaultID: @autoclosure () -> String?) -> CaptureDeviceInfo? {
+        if let preferred = devices.first(where: { $0.id == preferredID }) { return preferred }
+        let defaultID = systemDefaultID()
+        return devices.first { $0.id == defaultID } ?? devices.first
+    }
+
     /// Enumerates resolutions the selected device actually advertises. Frame
     /// rate remains automatic and is measured from delivered sample PTS.
     static func cameraResolutions(deviceUniqueID: String?) -> [CameraCaptureResolution] {

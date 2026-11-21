@@ -71,8 +71,19 @@ struct WindowSoundCheck: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
-                Text(appLocalized("说句话或播放声音，检查两路输入。"))
-                    .font(.appUI(size: 11)).foregroundStyle(RecorderStyle.muted)
+                if selection.enabled {
+                    Text(appLocalized(selection.scope == .selectedApplication ? "请在所选 App 内播放声音。" : "请在 Mac 上播放声音。"))
+                        .font(.appUI(size: 11)).foregroundStyle(RecorderStyle.muted)
+                    if selection.scope == .selectedApplication {
+                        Button(appLocalized("本次改录全部系统声音")) {
+                            model.captureSetup.setSystemAudio(enabled: true, scope: .all)
+                        }
+                        .font(.appUI(size: 11)).buttonStyle(.link)
+                    }
+                } else if model.configuration.recordsMicrophone {
+                    Text(appLocalized("请说句话，检查麦克风。"))
+                        .font(.appUI(size: 11)).foregroundStyle(RecorderStyle.muted)
+                }
                 if failure != nil && selection.enabled {
                     Button(appLocalized("重新检测")) { attempt &+= 1 }
                         .font(.appUI(size: 11)).buttonStyle(.link)
@@ -86,7 +97,7 @@ struct WindowSoundCheck: View {
                 VStack(alignment: .leading, spacing: 3) {
                     AudioTrackStatusLine(name: appLocalized("麦克风"),
                         status: microphoneStatus(evidence: mic, now: now), level: mic.level)
-                    AudioTrackStatusLine(name: appLocalized(selection.scope == .selectedApplication ? "所选窗口 App" : "全部系统声音"),
+                    AudioTrackStatusLine(name: model.configuration.localizedSystemAudioSourceName,
                         status: systemStatus, level: system.level)
                 }
             }
@@ -125,7 +136,7 @@ struct WindowSoundCheck: View {
                 return
             }
             let sink = PreviewAudioReceiver()
-            if #available(macOS 15, *) {
+            if #available(macOS 15, *), selected.scope == .all {
                 let tap = SystemAudioTapSession()
                 stop = { try? await tap.stop() }
                 try await tap.start(scope: selected.scope, bundleIdentifier: selected.bundleIdentifier) {
@@ -134,9 +145,7 @@ struct WindowSoundCheck: View {
             } else {
                 let filter: SCContentFilter
                 if selected.scope == .selectedApplication {
-                    guard let app = window.owningApplication,
-                          app.bundleIdentifier == selected.bundleIdentifier else { failure = .unavailable; return }
-                    filter = SCContentFilter(display: display, including: [app], exceptingWindows: [])
+                    filter = SCContentFilter(desktopIndependentWindow: window)
                 } else {
                     filter = SCContentFilter(display: display, excludingWindows: [])
                 }
@@ -149,9 +158,17 @@ struct WindowSoundCheck: View {
                 configuration.sampleRate = 48_000
                 configuration.channelCount = 2
                 let check = SCStream(filter: filter, configuration: configuration, delegate: sink)
-                stop = { try? await check.stopCapture() }
+                stop = {
+                    try? await ScreenCaptureOperation.wait("stop-window-sound-check", timeout: 3,
+                        timeoutMessage: appLocalized("试音结束确认超时")) {
+                        check.stopCapture(completionHandler: $0)
+                    }
+                }
                 try check.addStreamOutput(sink, type: .audio, sampleHandlerQueue: DispatchQueue(label: "local.srec.app.sound-check"))
-                try await check.startCapture()
+                try await ScreenCaptureOperation.wait("start-window-sound-check", timeout: 5,
+                    timeoutMessage: appLocalized("系统声音未能启动，请重新检测。")) {
+                    check.startCapture(completionHandler: $0)
+                }
             }
             try Task.checkCancellation()
             receiver = sink
@@ -175,6 +192,16 @@ struct WindowSoundCheck: View {
     }
 }
 
+extension CaptureConfiguration {
+    var localizedSystemAudioSourceName: String {
+        if source == .device { return appLocalized("设备声音") }
+        if systemAudioScope == .selectedApplication, let selectedApplicationName {
+            return String(format: appLocalized("仅录 %@"), selectedApplicationName)
+        }
+        return appLocalized(systemAudioScope.rawValue)
+    }
+}
+
 struct AudioTrackStatusLine: View {
     let name: String
     let status: RecorderAudioEvidence.Status
@@ -183,6 +210,8 @@ struct AudioTrackStatusLine: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(name)
+                .lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: 150, alignment: .leading)
             Text(appLocalized(status.rawValue))
                 .foregroundStyle(status == .interrupted || status == .denied || status == .waitingWriter ? Color.orange : RecorderStyle.muted)
             if status == .signal || status == .writing, let level {

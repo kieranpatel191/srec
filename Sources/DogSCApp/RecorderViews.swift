@@ -172,8 +172,15 @@ struct SetupView: View {
             ]
         } else if recovery == .microphone {
             actions = [
-                .init(id: "cancel", title: "暂不使用麦克风", role: .cancel) { _ in model.selectMicrophone(nil) },
+                .init(id: "cancel", title: "取消", role: .cancel),
+                .init(id: "disable", title: "关闭麦克风录制") { _ in model.setDefaultMicrophoneRecordingEnabled(false) },
                 .init(id: "settings", title: "打开系统设置", role: .primary) { _ in model.openMicrophonePrivacySettings() }
+            ]
+        } else if recovery == .missingMicrophone {
+            actions = [
+                .init(id: "cancel", title: "取消", role: .cancel),
+                .init(id: "disable", title: "关闭麦克风录制") { _ in model.setDefaultMicrophoneRecordingEnabled(false) },
+                .init(id: "retry", title: "重新检测麦克风", role: .primary) { _ in model.retryMicrophoneInput() }
             ]
         } else {
             actions = [.init(id: "acknowledge", title: "知道了", role: .primary)]
@@ -273,7 +280,7 @@ struct RecordingBar: View {
                         AudioTrackStatusLine(name: appLocalized("麦克风"),
                             status: mic.status(at: now, enabled: config.recordsMicrophone, recording: true,
                                                paused: model.isRecordingPaused, interrupted: model.microphoneInterruptionWarning != nil), level: mic.level)
-                        AudioTrackStatusLine(name: appLocalized(config.source == .device ? "设备声音" : "系统声音"),
+                        AudioTrackStatusLine(name: config.localizedSystemAudioSourceName,
                             status: deviceAudio ? (model.isRecordingPaused ? .paused : .unavailable) :
                                 system.status(at: now, enabled: config.recordsSystemAudio, recording: true,
                                               paused: model.isRecordingPaused, interrupted: model.recorder.systemAudioWasInterrupted), level: system.level)

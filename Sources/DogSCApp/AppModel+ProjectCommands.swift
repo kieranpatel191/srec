@@ -1108,16 +1108,16 @@ extension AppModel {
     }
 
     func selectMicrophone(_ device: CaptureDeviceInfo?) {
-        selectMicrophone(device, clearingError: true)
+        saveMicrophonePreference(device)
+        configureMicrophone(device, clearingError: true)
     }
 
-    private func selectMicrophone(_ device: CaptureDeviceInfo?, clearingError: Bool) {
+    private func configureMicrophone(_ device: CaptureDeviceInfo?, clearingError: Bool) {
         let operation = captureDeviceLifecycle.begin(.microphone)
         microphoneMeterTask?.cancel()
         microphoneMeterTask = nil
         microphoneInputLevel.update(0)
         captureSetup.setMicrophone(device)
-        saveMicrophonePreference(device)
         if clearingError { errorMessage = nil }
         if let device {
             startMicrophoneMeter(device, operation: operation)
@@ -1138,7 +1138,38 @@ extension AppModel {
             forKey: CaptureDevicePreferenceKey.microphoneEnabled
         )
         guard phase == .setup else { return }
+        if enabled {
+            let status = AVCaptureDevice.authorizationStatus(for: .audio)
+            if status == .denied || status == .restricted {
+                errorMessage = MicrophoneRecorderError.permissionDenied.localizedDescription
+                return
+            }
+        }
         applySavedMicrophonePreferenceForSetup()
+    }
+
+    func enableSystemAndMicrophoneRecording() {
+        guard phase == .setup else { return }
+        if captureSetup.windowForSoundCheck != nil, configuration.systemAudioScope == .selectedApplication,
+           configuration.selectedApplicationBundleIdentifier == nil {
+            errorMessage = appLocalized("无法识别此窗口的 App。请重新选择窗口，或在扬声器菜单中选择全部系统声音。")
+            return
+        }
+        setDefaultSystemAudioRecordingEnabled(true)
+        setDefaultMicrophoneRecordingEnabled(true)
+        if availableMicrophones.isEmpty, errorMessage == nil { retryMicrophoneInput() }
+    }
+
+    func retryMicrophoneInput() {
+        captureCatalogTask?.cancel()
+        captureCatalogTask = Task { @MainActor [weak self] in
+            let snapshot = await CaptureDeviceCatalog.snapshotForUI()
+            guard !Task.isCancelled, let self, phase == .setup, AppPreferences.isDefaultMicrophoneRecordingEnabled else { return }
+            applyCaptureDeviceCatalog(snapshot)
+            if snapshot.microphones.isEmpty {
+                errorMessage = MicrophoneRecorderError.inputUnavailable.localizedDescription
+            }
+        }
     }
 
     func setDefaultSystemAudioRecordingEnabled(
@@ -1178,23 +1209,17 @@ extension AppModel {
         let enabled = AppPreferences.isDefaultMicrophoneRecordingEnabled
         guard enabled else {
             if configuration.recordsMicrophone {
-                selectMicrophone(nil, clearingError: clearingError)
+                configureMicrophone(nil, clearingError: clearingError)
             }
-            return
-        }
-        if configuration.recordsMicrophone,
-           let selectedID = configuration.microphoneDeviceID,
-           availableMicrophones.contains(where: { $0.id == selectedID }) {
             return
         }
         let preferredID = UserDefaults.standard.string(
             forKey: CaptureDevicePreferenceKey.microphoneID
         )
-        let device = preferredID.flatMap { preferredID in
-            availableMicrophones.first(where: { $0.id == preferredID })
-        } ?? availableMicrophones.first
-        guard let device else { return }
-        selectMicrophone(device, clearingError: clearingError)
+        guard let device = CaptureDeviceCatalog.preferredMicrophone(in: availableMicrophones, preferredID: preferredID,
+                  systemDefaultID: AVCaptureDevice.default(for: .audio)?.uniqueID),
+              !configuration.recordsMicrophone || configuration.microphoneDeviceID != device.id else { return }
+        configureMicrophone(device, clearingError: clearingError)
     }
 
     func restorePreferredCaptureDevicesIfAvailable() {
@@ -1208,15 +1233,11 @@ extension AppModel {
            let device = availableCameras.first(where: { $0.id == preferredID }) {
             selectCamera(device, clearingError: false)
         }
-        if !configuration.recordsMicrophone,
-           defaults.bool(forKey: CaptureDevicePreferenceKey.microphoneEnabled) {
-            let preferredID = defaults.string(
-                forKey: CaptureDevicePreferenceKey.microphoneID
-            )
-            let device = preferredID.flatMap { preferredID in
-                availableMicrophones.first(where: { $0.id == preferredID })
-            } ?? availableMicrophones.first
-            if let device { selectMicrophone(device, clearingError: false) }
+        if defaults.bool(forKey: CaptureDevicePreferenceKey.microphoneEnabled) {
+            let status = AVCaptureDevice.authorizationStatus(for: .audio)
+            if status != .denied, status != .restricted {
+                applySavedMicrophonePreferenceForSetup(clearingError: false)
+            }
         }
     }
 

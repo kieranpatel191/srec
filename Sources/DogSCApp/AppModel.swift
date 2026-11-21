@@ -433,6 +433,14 @@ final class AppModel: ObservableObject {
             return
         }
         if selectedTarget.source == .device { refreshCaptureDevices() }
+        if let error = MicrophoneRecorderError.setupError(
+            requested: AppPreferences.isDefaultMicrophoneRecordingEnabled,
+            hasInput: configuration.recordsMicrophone && configuration.microphoneDeviceID != nil,
+            permission: AVCaptureDevice.authorizationStatus(for: .audio)
+        ) {
+            errorMessage = error.localizedDescription
+            return
+        }
         refreshCaptureReadiness()
         let plan: RecordingPlan
         do {

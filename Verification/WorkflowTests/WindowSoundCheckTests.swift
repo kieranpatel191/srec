@@ -28,6 +28,10 @@ final class WindowSoundCheckTests: XCTestCase {
         XCTAssertEqual(snapshot.status(at: now, enabled: false, recording: true, interrupted: true), .interrupted)
         meter.reset()
         XCTAssertEqual(state(true), .noData)
+        meter.received(level: nil)
+        meter.wrote()
+        XCTAssertEqual(state(false), .received)
+        XCTAssertEqual(state(true), .writingUnmeasured)
     }
 
     func testMissingWindowNeverExpandsVideoOrAudioScope() throws {

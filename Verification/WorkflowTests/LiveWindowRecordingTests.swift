@@ -37,6 +37,14 @@ final class LiveWindowRecordingTests: XCTestCase {
         selector.onWindowSelect?(window, try XCTUnwrap(setup.selectionToken))
         XCTAssertEqual(setup.windowForSoundCheck?.id, window.id)
         XCTAssertEqual(model.phase, .setup)
+        if includeAudio {
+            // This combination normally uses SCRecordingOutput for video
+            // alone. Window-scoped sound instead requires the joint A/V writer.
+            var configuration = setup.configuration
+            configuration.captureFrameRate = .fps30
+            configuration.captureCodec = .h264
+            setup.replaceConfiguration(configuration)
+        }
         setup.setSystemAudio(enabled: includeAudio, scope: .selectedApplication)
         model.recordingTitleDraft = "SREC-QA-" + String(UUID().uuidString.prefix(8))
         guard !model.configuration.recordsCamera, !model.configuration.recordsMicrophone else {
@@ -111,16 +119,27 @@ final class LiveWindowRecordingTests: XCTestCase {
         let frameGenerator = AVAssetImageGenerator(asset: asset)
         let frame = try await frameGenerator.image(at: CMTime(seconds: 1, preferredTimescale: 600)).image
         XCTAssertGreaterThan(frame.width, 300)
-        let result = ["project": package.path, "source": try XCTUnwrap(opened.recordingURL).path,
+        let source = try XCTUnwrap(opened.recordingURL)
+        var result = ["project": package.path, "source": source.path,
                       "mp4": output.path, "seconds": String(duration.seconds),
                       "audioTracks": String(audio.count), "heardAudio": String(heardAudio),
                       "requestedClicks": String(includeClicks), "fixtureAcknowledgements": String(acknowledgedClicks),
                       "recordedClicks": String(clicks.count), "automaticZooms": String(zooms.count)]
-        try JSONEncoder().encode(result).write(to: evidence.appendingPathComponent(includeAudio ? "window-with-audio.json" : "window.json"))
         if includeAudio {
             XCTAssertTrue(heardAudio, "没有同时观察到非静音信号和成功写盘")
-            XCTAssertFalse(audio.isEmpty)
+            XCTAssertEqual(audio.count, 1)
+            for (name, url) in [("source", source), ("mp4", output)] {
+                // The 440 Hz fixture fades in and out once a second. Inspect
+                // two half-period-spaced windows to include one loud portion.
+                let peak = try [1.0, 1.5].map { start in
+                    let samples = try AudioToneFixture.samples(in: url, startingAt: start)
+                    return AudioToneFixture.amplitude(at: 440, in: samples)
+                }.max() ?? 0
+                XCTAssertGreaterThan(peak, 0.001, "\(name) 没有录到测试窗口播放的 440 Hz 声音")
+                result[name + "440HzAmplitude"] = String(peak)
+            }
         }
+        try JSONEncoder().encode(result).write(to: evidence.appendingPathComponent(includeAudio ? "window-with-audio.json" : "window.json"))
     }
 
     @MainActor private func activateFixture(_ window: CaptureWindowInfo) async throws {

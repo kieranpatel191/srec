@@ -189,17 +189,55 @@ final class CompletionWorkflowTests: XCTestCase {
         XCTAssertGreaterThan(Int(pixel[0]) - Int(pixel[2]), 100, "Expected the red overlay from A while B is active")
     }
 
-    private func writeMovie(at url: URL, color: String) throws {
-        let candidates = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"]
-        guard let ffmpeg = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
-            throw XCTSkip("ffmpeg generates the synthetic video inputs")
+    @MainActor
+    func testEditorAndQuickExportMixEmbeddedSystemAudioWithMicrophone() async throws {
+        let dir = try folder()
+        let screen = dir.appendingPathComponent("screen.mp4")
+        let microphone = dir.appendingPathComponent("microphone.m4a")
+        let id = EditorSessionID()
+        let manifest = ProjectMediaManifest(screen: .init(relativePath: screen.lastPathComponent),
+                                            microphone: .init(relativePath: microphone.lastPathComponent))
+        let project = RecorderProject(title: "Mixed tones", media: manifest)
+        let systemTone = "sine=frequency=440:sample_rate=48000:duration=1"
+        let micTone = "sine=frequency=1600:sample_rate=48000:duration=1"
+        try AudioToneFixture.runFFmpeg([
+            "-f", "lavfi", "-i", "color=c=gray:s=320x180:r=30:d=1", "-f", "lavfi", "-i", systemTone,
+            "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-c:a", "aac", "-ac", "2", screen.path,
+        ])
+        try AudioToneFixture.runFFmpeg(["-f", "lavfi", "-i", micTone, "-c:a", "aac", microphone.path])
+        var input = EditorMediaRequest(editorSessionID: id, source: EditorMediaInput(screen),
+                                       camera: nil, microphone: EditorMediaInput(microphone),
+                                       sourceSequence: .fullRecording, mediaManifest: manifest, pointerEvents: [])
+        input.packageURL = dir
+        let session = EditorMediaSession()
+        await session.prepare(input)
+        let prepared = try XCTUnwrap(session.prepared, session.errorMessage ?? "")
+        let quick = EditorExportRequestBuilder.quickExportProject(project, sourceSize: prepared.primarySourceDisplaySize)
+        for (name, settings) in [("editor", project), ("quick", quick)] {
+            let output = dir.appendingPathComponent(name + ".mp4")
+            let request = try EditorExportRequestBuilder.make(editorSessionID: id, project: settings, prepared: prepared,
+                wallpaper: { _ in nil }, projectAsset: { _ in nil }, outputURL: output, outputKind: .video,
+                range: nil, allowsReplacingOutput: false)
+            let exporter = VideoExporter()
+            let job = try XCTUnwrap(exporter.export(request: request))
+            await job.value
+            XCTAssertNil(exporter.errorMessage)
+            XCTAssertEqual(exporter.lastExportURL, output)
+
+            let samples = try AudioToneFixture.samples(in: output)
+            let floor = max(0.001, AudioToneFixture.amplitude(at: 2_400, in: samples))
+            for frequency in [440, 1_600] {
+                let peak = AudioToneFixture.amplitude(at: frequency, in: samples)
+                print("\(name) export, \(frequency) Hz: \(20 * log10(peak)) dBFS")
+                XCTAssertGreaterThan(peak, 10 * floor, "\(name) export lost \(frequency) Hz (amplitude \(peak))")
+            }
         }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: ffmpeg)
-        process.arguments = ["-hide_banner", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
-                             "color=c=\(color):s=320x180:r=30:d=0.4", "-c:v", "libx264", "-pix_fmt", "yuv420p", url.path]
-        try process.run()
-        process.waitUntilExit()
-        XCTAssertEqual(process.terminationStatus, 0)
+    }
+
+    private func writeMovie(at url: URL, color: String) throws {
+        try AudioToneFixture.runFFmpeg([
+            "-f", "lavfi", "-i", "color=c=\(color):s=320x180:r=30:d=0.4",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", url.path,
+        ])
     }
 }

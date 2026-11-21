@@ -182,8 +182,13 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
             throw ScreenRecorderError.unsupportedSource
         }
 
+        // ScreenCaptureKit attributes an independent window's audio to its
+        // owning application, including helpers that start after recording.
+        // Keep audio and video in a single stream with a single A/V writer.
+        let capturesWindowAppAudio = configuration.recordsSystemAudio
+            && configuration.source == .window && configuration.systemAudioScope == .selectedApplication
         let useNativeRecordingOutput: Bool
-        if #available(macOS 15.0, *) {
+        if #available(macOS 15.0, *), !capturesWindowAppAudio {
             useNativeRecordingOutput = NativeScreenRecordingBackendPolicy
                 .canUseNativeWriter(
                     source: configuration.source,
@@ -261,7 +266,11 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
         // Never attach audio to the native recording stream. On this macOS
         // runtime SCRecordingOutput writes bytes but can leave startCapture()
         // suspended forever when same-stream audio is enabled.
-        streamConfiguration.capturesAudio = false
+        streamConfiguration.capturesAudio = capturesWindowAppAudio
+        if capturesWindowAppAudio {
+            streamConfiguration.sampleRate = 48_000
+            streamConfiguration.channelCount = 2
+        }
         let stream = SCStream(filter: filter, configuration: streamConfiguration, delegate: self)
 
         var captureOutput: CaptureOutput?
@@ -269,7 +278,7 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
         var nativeSystemAudioOutput: NativeSystemAudioCaptureOutput?
         var coreAudioSystemAudioTap: SystemAudioTapSession?
         var needsScreenCaptureKitAudioFallback = false
-        if configuration.recordsSystemAudio {
+        if configuration.recordsSystemAudio && !capturesWindowAppAudio {
             if #available(macOS 15.0, *) {
                 let audioURL = outputURL.deletingLastPathComponent().appendingPathComponent(
                     ".independent-system-audio-\(UUID().uuidString).m4a"
@@ -317,9 +326,7 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
             }
         } else {
             // REC-001/REC-004/NAT-001: the 60 fps path owns the single video
-            // stream and writer. Core Audio records system sound independently,
-            // so no second ScreenCaptureKit display compositor competes with
-            // WindowServer or the 4K VideoToolbox encoder.
+            // stream and writer. Window-scoped sound uses that stream's filter.
             let created = try CaptureOutput(
                 run: run,
                 outputURL: outputURL,
@@ -327,7 +334,7 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
                 height: encodedDimensions.height,
                 frameRate: configuration.captureFrameRate,
                 codec: configuration.captureCodec,
-                recordsSystemAudio: needsScreenCaptureKitAudioFallback,
+                recordsSystemAudio: capturesWindowAppAudio || needsScreenCaptureKitAudioFallback,
                 onTerminalFailure: { [weak self] event in
                     Task { @MainActor [weak self] in
                         self?.handleCaptureOutputTerminal(event)
@@ -335,6 +342,9 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
                 }
             )
             try stream.addStreamOutput(created, type: .screen, sampleHandlerQueue: sampleQueue)
+            if capturesWindowAppAudio {
+                try stream.addStreamOutput(created, type: .audio, sampleHandlerQueue: sampleQueue)
+            }
             captureOutput = created
         }
 

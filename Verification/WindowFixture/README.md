@@ -34,7 +34,7 @@ xcrun xctest -XCTest SRECWorkflowTests.LiveWindowRecordingTests/testRecordOnlyFi
 | 开关 | 开启方式 | 检查内容 |
 |---|---|---|
 | 录制 | `SREC_WORKFLOW_LIVE_DIR` 为已创建的目录 | 指定窗口 → 试音页开始按钮 → 停止 → 保存工程 → 导出 MP4，验证编码视频可解码。 |
-| 系统音 | 样例程序加 `--audio`，测试设 `SREC_WORKFLOW_SAMPLE_AUDIO=1` | 仅采集所选应用声音，断言录制中确实收到非静音音频并写盘，导出文件存在音轨。 |
+| 系统音 | 样例程序加 `--audio`，测试设 `SREC_WORKFLOW_SAMPLE_AUDIO=1` | 按 H.264、30 帧录制所选窗口及其应用声音。检查录制时有信号且写盘，再独立解码工程原片和导出的 MP4，分别验证 440 Hz 测试音。需要本机安装 ffmpeg。 |
 | 点击与运镜 | 测试设 `SREC_WORKFLOW_SAMPLE_CLICKS=1` | 点击 A、B，核对样例回执、归档中的两个坐标、自动镜头的时间与焦点。 |
 
 测试使用蓝色样例窗口，麦克风、摄像头均关闭。点击校验会先激活指定测试进程，再逐次核对前台 PID、窗口 ID 和点位命中。无法确认时用例停止发送点击。执行期间请让测试窗口保持可见，避免操作鼠标。报告位于 `$qa_dir/window.json` 或 `$qa_dir/window-with-audio.json`，其中记录工程和 MP4 的实际路径；该目录和样例构建目录都予以保留。

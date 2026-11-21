@@ -13,6 +13,10 @@ struct RecorderSetupSurface: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if mode != .device {
+                combinedAudioRow
+                    .padding(.horizontal, 16).padding(.top, 8)
+            }
             if let window = model.captureSetup.windowForSoundCheck {
                 HStack {
                     Text(String(format: appLocalized("确认声音 · %@"), window.name))
@@ -66,6 +70,32 @@ struct RecorderSetupSurface: View {
         .disabled(model.isStartingAfterSoundCheck)
         .foregroundStyle(RecorderStyle.ink)
         .firstUseTour(.recorder, enabled: model.phase == .setup && model.captureSetup.windowForSoundCheck == nil && !model.showsRequiredPermissionGate)
+    }
+
+    @ViewBuilder private var combinedAudioRow: some View {
+        let config = model.configuration
+        if config.recordsSystemAudio && config.recordsMicrophone {
+            Label {
+                Text(verbatim: "\(config.localizedSystemAudioSourceName) + \(config.microphoneDeviceName ?? appLocalized("麦克风"))")
+                    .lineLimit(1).truncationMode(.middle)
+            } icon: {
+                Image(systemName: "checkmark")
+            }
+            .accessibilityIdentifier("recorder.audio.both-enabled")
+            .font(.appUI(size: 11)).foregroundStyle(RecorderStyle.muted)
+        } else {
+            HStack(spacing: 10) {
+                Text(appLocalized(!config.recordsSystemAudio && !config.recordsMicrophone ? "两路声音均已关闭" :
+                                  (config.recordsMicrophone ? "系统声音已关闭" : "麦克风已关闭")))
+                    .foregroundStyle(RecorderStyle.muted)
+                Button(appLocalized("开启系统声音 + 麦克风")) {
+                    model.enableSystemAndMicrophoneRecording()
+                }
+                .buttonStyle(.link)
+                .accessibilityIdentifier("recorder.audio.enable-both")
+            }
+            .font(.appUI(size: 11))
+        }
     }
 
     private var sourcePicker: some View {

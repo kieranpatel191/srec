@@ -1,4 +1,5 @@
 import AVFoundation
+import Darwin
 import Foundation
 import ImageIO
 import RecorderCore
@@ -116,11 +117,16 @@ enum SOPCComparisonEngine {
                      leftSourceTime: record.left.sourceTime, rightSourceTime: record.right.sourceTime)
     }
 
-    private static func newRevision(in package: URL) throws -> URL {
+    private static func revisionsDirectory(in package: URL) throws -> URL {
         let parent = package.appendingPathComponent(cardFolder, isDirectory: true)
         guard parent.resolvingSymlinksInPath().path.hasPrefix(package.resolvingSymlinksInPath().path + "/") else {
             throw SOPCComparisonError("包装素材目录位于工程之外。")
         }
+        return parent
+    }
+
+    private static func newRevision(in package: URL) throws -> URL {
+        let parent = try revisionsDirectory(in: package)
         try fm.createDirectory(at: parent, withIntermediateDirectories: true)
         let revision = parent.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: revision, withIntermediateDirectories: false)
@@ -139,7 +145,7 @@ enum SOPCComparisonEngine {
         return position
     }
 
-    private static func capture(_ position: RecordingSourcePosition, project: RecorderProject,
+    private static func capture(_ position: ComparisonAnchor, project: RecorderProject,
                                 package: URL, to destination: URL) async throws {
         guard let path = project.source(position.sourceID)?.media.screen.relativePath,
               let url = ProjectStore.resolveMediaPath(path, session: RecordingSession(packageURL: package)) else {
@@ -150,7 +156,7 @@ enum SOPCComparisonEngine {
             throw SOPCComparisonError("这段录制没有画面。")
         }
         let range = try await track.load(.timeRange)
-        let time = CMTimeAdd(range.start, CMTime(seconds: position.time, preferredTimescale: 60_000))
+        let time = CMTimeAdd(range.start, CMTime(seconds: position.sourceTime, preferredTimescale: 60_000))
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 1920, height: 1080)
@@ -164,47 +170,146 @@ enum SOPCComparisonEngine {
         guard CGImageDestinationFinalize(encoder) else { throw SOPCComparisonError("对照卡截图未保存。") }
     }
 
+    static func cardTiming(at anchor: Double, duration: Double) -> OverlayTiming {
+        OverlayTiming(startTime: anchor, duration: max(0, min(4, duration - anchor)))
+    }
+
+    static func overlaps(_ first: OverlayTiming, _ second: OverlayTiming) -> Bool {
+        min(first.endTime, second.endTime) - max(first.startTime, second.startTime) > 0.000_001
+    }
+
+    private struct Insertion {
+        let recipe: SOPCComparisonRecipe
+        let leftTime: Double
+        let rightTime: Double
+        let anchorTime: Double
+    }
+
     @MainActor
     static func apply(recipe: SOPCComparisonRecipe, savedRecipe: UUID?, leftTime: Double, rightTime: Double,
                       anchorTime: Double, store: EditorStore, package: URL, durations: [UUID: Double],
                       runtime: SOPCComparisonRuntime = .bundled, library: URL = libraryURL,
                       validateSession: @MainActor () throws -> Void = {}) async throws -> UUID {
-        try validateSession()
-        let project = store.project
-        let sequence = project.timeline.sourceSequence
-        let map = try TimelineMap(sourceSequence: sequence, sourceDurations: durations)
-        let left = try sourcePosition(leftTime, map: map)
-        let right = try sourcePosition(rightTime, map: map)
-        let anchor = try sourcePosition(anchorTime, map: map)
-        guard map.outputDuration - anchorTime >= 0.25 else {
-            throw SOPCComparisonError("请为对照卡在片尾前留出至少 0.25 秒。")
+        let item = Insertion(recipe: recipe, leftTime: leftTime, rightTime: rightTime, anchorTime: anchorTime)
+        let ids = try await insert([item], batch: false, savedRecipe: savedRecipe, store: store, package: package,
+                                   durations: durations, runtime: runtime, library: library,
+                                   onProgress: { _, _ in }, validateSession: validateSession)
+        return ids[0]
+    }
+
+    @MainActor
+    static func applyBatch(cards: [SOPCCardSuggestion], recipe: SOPCComparisonRecipe, savedRecipe: UUID?,
+                           store: EditorStore, package: URL, durations: [UUID: Double],
+                           runtime: SOPCComparisonRuntime = .bundled, library: URL = libraryURL,
+                           onProgress: @MainActor (Int, Int) -> Void = { _, _ in },
+                           validateSession: @MainActor () throws -> Void = {}) async throws -> [UUID] {
+        guard !cards.isEmpty else { return [] }
+        let items = cards.map { card in
+            var design = recipe
+            design.leftTitle = card.leftTitle
+            design.rightTitle = card.rightTitle
+            return Insertion(recipe: design, leftTime: card.leftTime, rightTime: card.rightTime,
+                             anchorTime: card.anchorTime)
         }
-        let revision = try newRevision(in: package)
-        var attached = false
-        defer { if !attached { try? fm.removeItem(at: revision) } }
-        let source = revision.appendingPathComponent("source")
-        try await prepareSource(recipe: recipe, savedRecipe: savedRecipe, source: source, library: library,
-                                runtime: runtime)
-        async let leftFrame: Void = capture(left, project: project, package: package, to: source.appendingPathComponent("assets/left.jpg"))
-        async let rightFrame: Void = capture(right, project: project, package: package, to: source.appendingPathComponent("assets/right.jpg"))
-        _ = try await (leftFrame, rightFrame)
-        let rendered = revision.appendingPathComponent("render.mp4")
-        let size = try await render(source: source, to: rendered, runtime: runtime)
+        return try await insert(items, batch: true, savedRecipe: savedRecipe, store: store, package: package,
+                                durations: durations, runtime: runtime, library: library,
+                                onProgress: onProgress, validateSession: validateSession)
+    }
+
+    private static func validatePlacement(_ spans: [OverlayTiming], against timeline: ProjectTimeline) throws {
+        var occupied = timeline.videoClips.filter(isCard).map(\.timing)
+        for span in spans {
+            guard !occupied.contains(where: { overlaps($0, span) }) else {
+                throw SOPCComparisonError(appLocalized("所选对照卡的位置有重叠，请调整位置或取消勾选后再插入。"))
+            }
+            occupied.append(span)
+        }
+    }
+
+    @MainActor
+    private static func insert(_ items: [Insertion], batch: Bool, savedRecipe: UUID?, store: EditorStore,
+                               package: URL, durations: [UUID: Double], runtime: SOPCComparisonRuntime,
+                               library: URL, onProgress: @MainActor (Int, Int) -> Void,
+                               validateSession: @MainActor () throws -> Void) async throws -> [UUID] {
         try Task.checkCancellation()
         try validateSession()
-        guard store.project.timeline.sourceSequence == sequence,
-              store.project.sources == project.sources else { throw SOPCComparisonError("录制时间线已改变，请重新选择讲解位置。") }
-        let timing = OverlayTiming(startTime: anchorTime, duration: min(size.seconds, map.outputDuration - anchorTime))
-        let record = ComparisonCardRecord(recipe: recipe, anchor: .init(anchor), left: .init(left), right: .init(right))
-        try write(record, to: revision.appendingPathComponent("card.json"))
-        let clip = VideoClip(timing: timing, sourcePath: cardFolder + "/" + revision.lastPathComponent + "/render.mp4",
-                             width: 1, aspect: size.aspect, volume: 0, layerIndex: store.project.timeline.visualLayer(for: timing))
+        let project = store.project
+        let map = try TimelineMap(sourceSequence: project.timeline.sourceSequence, sourceDurations: durations)
+        func checkCurrent() throws {
+            try Task.checkCancellation()
+            try validateSession()
+            guard store.project.timeline.sourceSequence == project.timeline.sourceSequence,
+                  store.project.sources == project.sources, store.project.media == project.media else {
+                throw SOPCComparisonError("录制时间线已改变，请重新选择讲解位置。")
+            }
+        }
+        let records = try items.map { item in
+            if batch, [item.recipe.leftTitle, item.recipe.rightTitle].contains(where: {
+                $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }) { throw SOPCComparisonError(appLocalized("请填写两侧标题。")) }
+            let anchor = try sourcePosition(item.anchorTime, map: map)
+            guard map.outputDuration - item.anchorTime >= 0.25 else {
+                throw SOPCComparisonError("请为对照卡在片尾前留出至少 0.25 秒。")
+            }
+            return ComparisonCardRecord(recipe: item.recipe, anchor: .init(anchor),
+                                        left: .init(try sourcePosition(item.leftTime, map: map)),
+                                        right: .init(try sourcePosition(item.rightTime, map: map)))
+        }
+        if batch { try validatePlacement(items.map { cardTiming(at: $0.anchorTime, duration: map.outputDuration) },
+                                         against: project.timeline) }
+        // Render on the project's volume. Neither autosave nor another insert can
+        // see an unfinished card, and publishing the finished files uses renames.
+        let scratch = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: package, create: true)
+        defer { try? fm.removeItem(at: scratch) }
+        var clips: [VideoClip] = []
+        for (index, item) in items.enumerated() {
+            try checkCurrent()
+            onProgress(index + 1, items.count)
+            let record = records[index]
+            let folder = UUID().uuidString
+            let revision = scratch.appendingPathComponent(folder, isDirectory: true)
+            try fm.createDirectory(at: revision, withIntermediateDirectories: false)
+            let source = revision.appendingPathComponent("source")
+            try await prepareSource(recipe: item.recipe, savedRecipe: savedRecipe, source: source,
+                                    library: library, runtime: runtime)
+            async let left: Void = capture(record.left, project: project, package: package,
+                                           to: source.appendingPathComponent("assets/left.jpg"))
+            async let right: Void = capture(record.right, project: project, package: package,
+                                            to: source.appendingPathComponent("assets/right.jpg"))
+            _ = try await (left, right)
+            try Task.checkCancellation()
+            let size = try await render(source: source, to: revision.appendingPathComponent("render.mp4"), runtime: runtime)
+            try write(record, to: revision.appendingPathComponent("card.json"))
+            let timing = OverlayTiming(startTime: item.anchorTime, duration: min(size.seconds, map.outputDuration - item.anchorTime))
+            clips.append(VideoClip(timing: timing, sourcePath: cardFolder + "/" + folder + "/render.mp4",
+                                   width: 1, aspect: size.aspect, volume: 0))
+        }
+
+        try checkCurrent()
         var timeline = store.project.timeline
-        timeline.videoClips.append(clip)
-        try store.replaceTimeline(with: timeline, actionName: "添加 SOPC 对照卡")
-        attached = true
-        store.selection = .videoClip(clip.id)
-        return clip.id
+        if batch { try validatePlacement(clips.map(\.timing), against: timeline) }
+        let parent = try revisionsDirectory(in: package)
+        let createdParent = !fm.fileExists(atPath: parent.path)
+        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+        var installed: [URL] = []
+        do {
+            for var clip in clips {
+                let destination = package.appendingPathComponent(clip.sourcePath).deletingLastPathComponent()
+                try fm.moveItem(at: scratch.appendingPathComponent(destination.lastPathComponent), to: destination)
+                installed.append(destination)
+                clip.layerIndex = timeline.visualLayer(for: clip.timing)
+                timeline.videoClips.append(clip)
+            }
+            try Task.checkCancellation()
+            try store.replaceTimeline(with: timeline, actionName: batch ? appLocalized("批量插入对照卡") : "添加 SOPC 对照卡")
+        } catch {
+            for directory in installed { try? fm.removeItem(at: directory) }
+            if createdParent { _ = rmdir(parent.path) } // Only removes an empty directory.
+            throw error
+        }
+        let ids = clips.map(\.id)
+        store.selection = .videoClip(ids[0])
+        return ids
     }
 
     /// Build a new immutable revision and replace only this occurrence's source.
@@ -254,7 +359,7 @@ enum SOPCComparisonEngine {
         }.value
         try Task.checkCancellation()
         for (path, position) in replacements {
-            try await capture(position, project: project, package: package, to: source.appendingPathComponent(path))
+            try await capture(.init(position), project: project, package: package, to: source.appendingPathComponent(path))
         }
         try writeTitles(in: source.appendingPathComponent("index.html"), previous: previous, updated: record.recipe)
         let size = try await render(source: source, to: revision.appendingPathComponent("render.mp4"), runtime: runtime)

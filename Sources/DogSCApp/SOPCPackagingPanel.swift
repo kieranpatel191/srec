@@ -26,6 +26,11 @@ struct SOPCPackagingPanel: View {
     @State private var analysisStatus = ""
     @State private var suggestionReason = ""
     @State private var suggestedPrompt: String?
+    @State private var wholeTutorial = false
+    @State private var candidates: [SOPCCardSuggestion] = []
+    @State private var focusedCandidate: Int?
+    @State private var checkedCandidates = Set<Int>()
+    @State private var batchProgress = ""
     @AppStorage("srec.captions.language") private var language = Locale.preferredLanguages.first ?? "zh-CN"
     @State private var previous: SOPCComparisonRecipe?
     @State private var left: SOPCCardFrameSource = .playhead(0)
@@ -82,8 +87,48 @@ struct SOPCPackagingPanel: View {
         creationStage == .suggested && design.prompt != suggestedPrompt
     }
 
+    // The focused row shares the existing frame/title controls. Snapshot those
+    // edits when changing rows and when passing the reviewed cards to the engine.
+    private var reviewedCandidates: [SOPCCardSuggestion] {
+        var rows = candidates
+        if let index = focusedCandidate, rows.indices.contains(index) {
+            rows[index] = .init(anchorTime: anchor, leftTime: left.time, rightTime: right.time,
+                                leftTitle: design.leftTitle, rightTitle: design.rightTitle,
+                                evidence: suggestionReason)
+        }
+        return rows
+    }
+
+    private var selectedCards: [SOPCCardSuggestion] {
+        reviewedCandidates.enumerated().compactMap { checkedCandidates.contains($0.offset) ? $0.element : nil }
+    }
+
+    private var occupied: [OverlayTiming] {
+        store.project.timeline.videoClips.filter(SOPCComparisonEngine.isCard).map(\.timing)
+    }
+
+    private var batchIssue: String? {
+        var intervals = occupied
+        for card in selectedCards {
+            guard !card.leftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !card.rightTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return appLocalized("请补全已勾选卡片的左右标题。")
+            }
+            let timing = SOPCComparisonEngine.cardTiming(at: card.anchorTime, duration: media.outputDuration)
+            if intervals.contains(where: { SOPCComparisonEngine.overlaps($0, timing) }) {
+                return String(format: appLocalized("%@ 的卡片位置重叠，请移动位置或取消勾选。"), Self.clock(card.anchorTime))
+            }
+            intervals.append(timing)
+        }
+        return nil
+    }
+
     private var overlapsCard: Bool {
         guard creating else { return false }
+        if wholeTutorial {
+            let timing = SOPCComparisonEngine.cardTiming(at: anchor, duration: media.outputDuration)
+            return occupied.contains { SOPCComparisonEngine.overlaps($0, timing) }
+        }
         let end = min(anchor + 4, media.outputDuration)
         return store.project.timeline.videoClips.contains {
             $0.opacity > 0 && SOPCComparisonEngine.isCard($0)
@@ -101,8 +146,17 @@ struct SOPCPackagingPanel: View {
                 Divider()
                 if creating || previous != nil {
                     if creating {
+                        Picker(appLocalized("推荐范围"), selection: Binding(get: { wholeTutorial }, set: { changeScope($0) })) {
+                            Text(appLocalized("单张")).tag(false)
+                            Text(appLocalized("整段教程")).tag(true)
+                        }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("packaging.scope")
                         recipePicker
                         suggestionControls
+                        if wholeTutorial, !candidates.isEmpty {
+                            SOPCCardCandidateList(cards: reviewedCandidates, focused: focusedCandidate,
+                                                  checked: $checkedCandidates, onPreview: { focusCandidate($0) })
+                                .disabled(suggestionID != nil)
+                        }
                     }
                     if !creating || creationStage != .request {
                         if creating {
@@ -128,7 +182,20 @@ struct SOPCPackagingPanel: View {
                         frameRow(.left).disabled(suggestionID != nil)
                         frameRow(.right).disabled(suggestionID != nil)
                     }
-                    if (creating && creationStage != .request) || (!creating && changed) {
+                    if wholeTutorial, creating, !candidates.isEmpty {
+                        if let batchIssue {
+                            Text(batchIssue).font(.caption).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("packaging.batch.issue")
+                        }
+                        HStack {
+                            Button(appLocalized("取消"), action: onCancel)
+                            Spacer()
+                            Button(String(format: appLocalized("插入所选（%d）"), checkedCandidates.count), action: commitBatch)
+                                .buttonStyle(.borderedProminent)
+                                .disabled(checkedCandidates.isEmpty || batchIssue != nil || promptNeedsReview || suggestionID != nil)
+                                .accessibilityIdentifier("packaging.batch.insert")
+                        }
+                    } else if (creating && creationStage != .request) || (!creating && changed) {
                         HStack {
                             if creating { Button(appLocalized("取消"), action: onCancel) }
                             Spacer()
@@ -140,12 +207,14 @@ struct SOPCPackagingPanel: View {
                         HStack {
                             Button(appLocalized("取消"), action: onCancel)
                             Spacer()
-                            Button(appLocalized("手动选帧")) {
-                                stopSuggestion()
-                                message = ""
-                                creationStage = .manual
-                                refreshPreview()
-                            }.accessibilityIdentifier("packaging.manual")
+                            if !wholeTutorial {
+                                Button(appLocalized("手动选帧")) {
+                                    stopSuggestion()
+                                    message = ""
+                                    creationStage = .manual
+                                    refreshPreview()
+                                }.accessibilityIdentifier("packaging.manual")
+                            }
                         }
                     }
                     if let clip {
@@ -168,7 +237,7 @@ struct SOPCPackagingPanel: View {
                 if let progress = canvas.progress {
                     HStack {
                         ProgressView().controlSize(.small)
-                        Text(appLocalized(progress)).font(.callout)
+                        Text(batchProgress.isEmpty ? appLocalized(progress) : batchProgress).font(.callout)
                         Spacer()
                         Button(appLocalized("取消操作")) { canvas.cancel() }
                             .controlSize(.small).accessibilityIdentifier("packaging.operation.cancel")
@@ -233,8 +302,8 @@ struct SOPCPackagingPanel: View {
 
     private var suggestionControls: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(appLocalized("想对照什么？")).font(.caption.bold())
-            TextField(appLocalized("用一句话描述两侧画面"), text: Binding(get: { design.prompt }, set: {
+            Text(appLocalized(wholeTutorial ? "整段教程有哪些内容值得对照？" : "想对照什么？")).font(.caption.bold())
+            TextField(appLocalized(wholeTutorial ? "写一句整段教程的对照要求" : "用一句话描述两侧画面"), text: Binding(get: { design.prompt }, set: {
                 guard design.prompt != $0 else { return }
                 stopSuggestion()
                 message = ""
@@ -251,7 +320,7 @@ struct SOPCPackagingPanel: View {
                     Button(appLocalized("取消分析"), action: stopSuggestion)
                         .accessibilityIdentifier("packaging.suggestion.cancel")
                 } else {
-                    Button(appLocalized(creationStage == .suggested ? "重新生成建议" : "生成建议")) {
+                    Button(appLocalized(creationStage == .suggested ? "重新生成建议" : (wholeTutorial ? "推荐整段教程" : "生成建议"))) {
                         message = ""
                         analysisStatus = appLocalized("正在分析讲解…")
                         suggestionID = UUID()
@@ -280,6 +349,9 @@ struct SOPCPackagingPanel: View {
     private func resetSuggestion() {
         stopSuggestion()
         suggestionReason = ""
+        candidates = []
+        checkedCandidates = []
+        focusedCandidate = nil
         suggestedPrompt = nil
         message = ""
         if creationStage == .suggested {
@@ -290,6 +362,37 @@ struct SOPCPackagingPanel: View {
             design.rightTitle = recipe.rightTitle
             loadCard()
         }
+    }
+
+    private func changeScope(_ whole: Bool) {
+        guard whole != wholeTutorial else { return }
+        resetSuggestion()
+        wholeTutorial = whole
+        creationStage = .request
+        insertionTime = nil
+        let recipe = recipes.first(where: { $0.id == recipeID }) ?? .standard
+        design.leftTitle = recipe.leftTitle
+        design.rightTitle = recipe.rightTitle
+        loadCard()
+    }
+
+    private func focusCandidate(_ index: Int) {
+        guard candidates.indices.contains(index) else { return }
+        candidates = reviewedCandidates
+        focusedCandidate = index
+        titleField = nil
+        show(candidates[index])
+    }
+
+    private func show(_ card: SOPCCardSuggestion) {
+        insertionTime = card.anchorTime
+        left = .playhead(card.leftTime)
+        right = .playhead(card.rightTime)
+        design.leftTitle = card.leftTitle
+        design.rightTitle = card.rightTitle
+        suggestionReason = card.evidence
+        playback.seek(to: card.anchorTime, pausing: true)
+        refreshPreview(at: card.anchorTime)
     }
 
     private func generateSuggestion(_ id: UUID) async {
@@ -313,25 +416,39 @@ struct SOPCPackagingPanel: View {
             let recipe = recipes.first(where: { $0.id == recipeID }) ?? .standard
             let prompt = design.prompt, duration = media.outputDuration
             analysisStatus = appLocalized("正在匹配讲解与画面…")
+            let batch = wholeTutorial, existing = occupied
             let scorer = Task.detached(priority: .userInitiated) {
-                try SOPCCardSuggester.suggest(prompt: prompt, recipe: recipe, narration: evidence.narration,
-                                             observations: evidence.observations, duration: duration)
+                if batch {
+                    return try SOPCCardBatchSuggester.suggest(prompt: prompt, recipe: recipe, narration: evidence.narration,
+                        observations: evidence.observations, duration: duration, occupied: existing)
+                }
+                return [try SOPCCardSuggester.suggest(prompt: prompt, recipe: recipe, narration: evidence.narration,
+                                                     observations: evidence.observations, duration: duration)]
             }
-            let suggestion = try await withTaskCancellationHandler {
+            let results = try await withTaskCancellationHandler {
                 try await scorer.value
             } onCancel: { scorer.cancel() }
             try checkInsertion()
             guard suggestionID == id, analysisKey == key else { return }
+            guard !results.isEmpty else {
+                // A new prompt may have no matches. Keep the reviewed batch
+                // intact so the author can restore its original prompt.
+                message = appLocalized("没有找到新的对照位置。可以调整要求，或使用单张选帧。")
+                return
+            }
             creationStage = .suggested
             suggestedPrompt = prompt
-            insertionTime = suggestion.anchorTime
-            left = .playhead(suggestion.leftTime)
-            right = .playhead(suggestion.rightTime)
-            design.leftTitle = suggestion.leftTitle
-            design.rightTitle = suggestion.rightTitle
-            suggestionReason = [evidence.narrationSource, suggestion.evidence].filter { !$0.isEmpty }.joined(separator: "\n")
-            playback.seek(to: suggestion.anchorTime, pausing: true)
-            refreshPreview(at: suggestion.anchorTime)
+            let rows = results.map { suggestion in
+                SOPCCardSuggestion(anchorTime: suggestion.anchorTime, leftTime: suggestion.leftTime,
+                    rightTime: suggestion.rightTime, leftTitle: suggestion.leftTitle, rightTitle: suggestion.rightTitle,
+                    evidence: [evidence.narrationSource, suggestion.evidence].filter { !$0.isEmpty }.joined(separator: "\n"))
+            }
+            if batch {
+                candidates = rows
+                checkedCandidates = []
+                focusedCandidate = 0
+            }
+            show(rows[0])
         } catch {
             guard suggestionID == id, appears, !Task.isCancelled else { return }
             message = appErrorDescription(error)
@@ -458,6 +575,29 @@ struct SOPCPackagingPanel: View {
         }
     }
 
+    private func commitBatch() {
+        let cards = selectedCards, recipe = design, style = recipeID
+        guard !cards.isEmpty, batchIssue == nil, !promptNeedsReview,
+              suggestionID == nil, canvas.progress == nil else { return }
+        titleField = nil
+        let key = analysisKey
+        run("正在渲染对照卡…") {
+            defer { batchProgress = "" }
+            let ids = try await SOPCComparisonEngine.applyBatch(cards: cards, recipe: recipe, savedRecipe: style,
+                store: store, package: package, durations: media.sourceDurations, onProgress: { index, count in
+                    batchProgress = String(format: appLocalized("正在渲染第 %d/%d 张…"), index, count)
+                }, validateSession: {
+                    try checkInsertion()
+                    guard analysisKey == key else { throw SOPCComparisonError(appLocalized("讲解或时间线已更新，请重新生成建议。")) }
+                })
+            try checkProject()
+            if let id = ids.first {
+                playback.seek(to: cards[0].anchorTime, pausing: true)
+                onInsert(id)
+            }
+        }
+    }
+
     private func advancedButton(_ clip: VideoClip) -> some View {
         Button(appLocalized("编辑动效…")) { editMotion(clip) }
             .disabled(changed).accessibilityIdentifier("packaging.studio.open")
@@ -548,7 +688,7 @@ struct SOPCPackagingPanel: View {
         return nil
     }
 
-    private static func clock(_ seconds: Double) -> String {
+    static func clock(_ seconds: Double) -> String {
         let hundredths = Int((max(0, seconds) * 100).rounded())
         return String(format: "%02d:%02d.%02d", hundredths / 6000, hundredths / 100 % 60, hundredths % 100)
     }

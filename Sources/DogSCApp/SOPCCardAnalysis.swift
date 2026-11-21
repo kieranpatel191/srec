@@ -89,15 +89,33 @@ enum SOPCCardAnalysis {
         return .init(narration: narration, observations: frames, narrationSource: source)
     }
 
-    private static func sampleTimes(map: TimelineMap, narration: [SOPCCardNarration]) -> [Double] {
+    static func sampleTimes(map: TimelineMap, narration: [SOPCCardNarration]) -> [Double] {
         let duration = map.outputDuration, count = min(96, max(4, Int(ceil(min(duration, 300) / 1.8))))
         var times = (0..<count).map { (Double($0) + 0.5) * duration / Double(count) }
         // Fill short retained shots and gaps between grid points with views
         // sampled while the narrator is actually speaking.
-        let cues = narration.filter { $0.end - $0.start > 0.35 }
-        let stride = max(1, Int(ceil(Double(cues.count) / 48)))
-        for (i, cue) in cues.enumerated() where i.isMultiple(of: stride) {
-            times.append(cue.start + min(0.65, (cue.end - cue.start) * 0.5))
+        let cueTimes = narration.filter { $0.end - $0.start > 0.35 }.map {
+            $0.start + min(0.65, ($0.end - $0.start) * 0.5)
+        }
+        if duration > 240, cueTimes.count > 48 {
+            // Keep nearby before/after frames across the whole programme, even
+            // when the regular grid is tens of seconds apart in a long lesson.
+            let windows = min(48, max(24, Int(ceil(min(duration, 3600) / 60))))
+            let width = duration / Double(windows)
+            let indicesByWindow = Dictionary(grouping: cueTimes.indices) { min(windows - 1, Int(cueTimes[$0] / width)) }
+            for (window, indices) in indicesByWindow {
+                let centre = (Double(window) + 0.5) * width
+                let localPairs = indices.filter { i in
+                    i + 1 < cueTimes.count && (0.55...12).contains(cueTimes[i + 1] - cueTimes[i])
+                }
+                let choices = localPairs.isEmpty ? indices : localPairs
+                guard let i = choices.min(by: { abs(cueTimes[$0] - centre) < abs(cueTimes[$1] - centre) }) else { continue }
+                times.append(cueTimes[i])
+                if !localPairs.isEmpty { times.append(cueTimes[i + 1]) }
+            }
+        } else {
+            let step = max(1, Int(ceil(Double(cueTimes.count) / 48)))
+            for i in cueTimes.indices where i.isMultiple(of: step) { times.append(cueTimes[i]) }
         }
         let recordings = map.segments.filter { !$0.isInserted }
         let segmentStride = max(1, Int(ceil(Double(recordings.count) / 32)))

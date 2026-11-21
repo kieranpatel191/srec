@@ -245,7 +245,7 @@ enum SOPCCardSuggester {
         ["对比", "区别", "相比", "切换", "分别", "两种", "两套", "不同", "之前", "之后", "而是", "instead", "whereas", "compared"].contains { text.localizedCaseInsensitiveContains($0) }
     }
 
-    private static func compact(_ text: String) -> String {
+    static func compact(_ text: String) -> String {
         text.folding(options: [.diacriticInsensitive, .widthInsensitive, .caseInsensitive], locale: nil)
             .components(separatedBy: .alphanumerics.inverted).joined()
     }
@@ -284,7 +284,7 @@ enum SOPCCardSuggester {
         return s.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "「」『』“”\"，。？！？，,、；;：:")))
     }
 
-    private static func requestedPair(_ prompt: String) -> [String]? {
+    static func requestedPair(_ prompt: String) -> [String]? {
         let patterns = [
             #"左(?:边|侧|图|面|栏)?(?:是|用|放|展示|显示|为|选|取)?[：:\s]*(.+?)[，,、；;\s]*右(?:边|侧|图|面|栏)?(?:是|用|放|展示|显示|为|选|取)?[：:\s]*(.+)$"#,
             #"先(?:看|展示|放|选|讲|介绍)?(.+?)[，,、；;\s]*(?:再|然后)(?:看|展示|放|选|讲|介绍)(.+)$"#,
@@ -345,7 +345,7 @@ enum SOPCCardSuggester {
         }
     }
 
-    private static func visualChange(_ a: [UInt8], _ b: [UInt8]) -> Double? {
+    static func visualChange(_ a: [UInt8], _ b: [UInt8]) -> Double? {
         guard !a.isEmpty, a.count == b.count else { return nil }
         let imageEnd = a.count >= 256 ? a.count * 87 / 100 : a.count
         var delta = 0

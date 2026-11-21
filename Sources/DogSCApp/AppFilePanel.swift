@@ -11,9 +11,9 @@ enum AppFilePanel {
     private static var savePanel: NSSavePanel?
     private static var buildWasReplaced = false
     private static var buildMonitor: (any DispatchSourceFileSystemObject)?
-    private static let log = Logger(subsystem: "cn.laogou.dogsc", category: "file-panel")
-    private static let recordsTiming = Bundle.main.bundleIdentifier == "cn.laogou.dogsc.dev"
-        && ProcessInfo.processInfo.environment["DOGSC_FILE_PANEL_TIMING"] == "1"
+    private static let log = Logger(subsystem: "local.srec.app", category: "file-panel")
+    private static let recordsTiming = Bundle.main.bundleIdentifier == "local.srec.app.dev"
+        && ProcessInfo.processInfo.environment["SREC_FILE_PANEL_TIMING"] == "1"
     private static var requestCount = 0
 
     /// Construct the remote open panel once after launch, without showing it.
@@ -75,7 +75,7 @@ enum AppFilePanel {
     /// Development builds can be replaced while running. Watch their containing
     /// folder so picker clicks only consult a cached flag, never file metadata.
     static func monitorDevelopmentBuild() {
-        guard Bundle.main.bundleIdentifier == "cn.laogou.dogsc.dev", buildMonitor == nil,
+        guard Bundle.main.bundleIdentifier == "local.srec.app.dev", buildMonitor == nil,
               let path = Bundle.main.executableURL?.path,
               let identity = executableIdentity(at: path) else { return }
         let folder = Bundle.main.bundleURL.deletingLastPathComponent().path
@@ -155,7 +155,7 @@ enum AppFilePanel {
                     timing?.mark("build.replaced")
                     if !AppDialogPresenter.isPresenting {
                         AppDialogPresenter.present(AppDialog(
-                            title: "请重新打开 DogSC",
+                            title: "请重新打开 SREC",
                             message: "应用已更新，请先保存项目并重新打开，再选择文件或文件夹。",
                             actions: [.init(id: "ok", title: "知道了", role: .primary)]
                         ))
@@ -198,7 +198,7 @@ enum AppFilePanel {
                     if response == .abort {
                         AppDialogPresenter.present(AppDialog(
                             title: "无法打开文件选择器",
-                            message: "系统文件选择器连接失败，请保存项目并重新打开 DogSC 后再试。",
+                            message: "系统文件选择器连接失败，请保存项目并重新打开 SREC 后再试。",
                             actions: [.init(id: "ok", title: "知道了", role: .primary)]
                         ))
                     }

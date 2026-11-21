@@ -20,7 +20,7 @@ struct EditorTimelineFilmstrip: View {
     @State private var latestRevealDate: Date?
 
     private static let revealDuration: TimeInterval = 0.18
-    private static let logger = Logger(subsystem: "cn.laogou.dogsc", category: "timeline-filmstrip")
+    private static let logger = Logger(subsystem: "local.srec.app", category: "timeline-filmstrip")
 
     private struct FrameReveal {
         let previous: CGImage

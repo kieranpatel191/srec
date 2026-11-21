@@ -901,7 +901,7 @@ extension AppModel {
 
     func handleUnexpectedCaptureStop(runID: RecordingRunID, error: any Error) {
         guard recordingRuns.isCurrent(runID) else { return }
-        Logger(subsystem: "cn.laogou.dogsc", category: "recording-stop").error(
+        Logger(subsystem: "local.srec.app", category: "recording-stop").error(
             "unexpected stop source=\(self.configuration.source.rawValue, privacy: .public) phase=\(String(describing: self.phase), privacy: .public) error=\(self.detailedErrorDescription(error), privacy: .public)"
         )
         if phase == .preparing {

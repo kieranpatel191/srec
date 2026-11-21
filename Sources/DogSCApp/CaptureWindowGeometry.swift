@@ -23,7 +23,7 @@ enum CaptureWindowSelectionPolicy {
 
 enum CaptureWindowGeometryLookup {
     private static let queue = DispatchQueue(
-        label: "cn.laogou.dogsc.window-geometry",
+        label: "local.srec.app.window-geometry",
         qos: .utility
     )
 

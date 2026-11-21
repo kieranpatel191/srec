@@ -10,8 +10,8 @@ final class AgentConversationPersistence: @unchecked Sendable {
         var scheduled = false
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
-    private let queue = DispatchQueue(label: "cn.laogou.dogsc.chat-persistence", qos: .utility)
-    private let historyQueue = DispatchQueue(label: "cn.laogou.dogsc.chat-history", qos: .utility)
+    private let queue = DispatchQueue(label: "local.srec.app.chat-persistence", qos: .utility)
+    private let historyQueue = DispatchQueue(label: "local.srec.app.chat-history", qos: .utility)
     private var terminationObserver: NSObjectProtocol?
 
     init() {

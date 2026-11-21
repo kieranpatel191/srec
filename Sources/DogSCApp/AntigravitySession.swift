@@ -9,7 +9,7 @@ final class AntigravitySession {
     let process = Process()
     private let input = Pipe()
     private let reader = Reader()
-    private let writes = DispatchQueue(label: "cn.laogou.dogsc.antigravity-input")
+    private let writes = DispatchQueue(label: "local.srec.app.antigravity-input")
     private var updateHandler: ((AntigravityCLI.StreamUpdate) -> Void)?
     private var completionHandler: ((String?, String) -> Void)?
     private(set) var isStopping = false
@@ -143,7 +143,7 @@ struct AntigravityCheckpoint: Codable {
     }
 
     private static func file(in workspace: URL) -> URL {
-        workspace.appendingPathComponent(".agents/dogsc-sessions.json")
+        workspace.appendingPathComponent(".agents/srec-sessions.json")
     }
 
     private static func all(in workspace: URL) -> [String: Self] {

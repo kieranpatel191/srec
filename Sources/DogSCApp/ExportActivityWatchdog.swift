@@ -18,7 +18,7 @@ final class ExportActivityWatchdog: @unchecked Sendable {
         self.timeout = timeout
         self.onStall = onStall
         timer = DispatchSource.makeTimerSource(
-            queue: DispatchQueue(label: "cn.laogou.dogsc.export.watchdog", qos: .utility)
+            queue: DispatchQueue(label: "local.srec.app.export.watchdog", qos: .utility)
         )
         timer.schedule(deadline: .now() + timeout, repeating: min(timeout / 2, 2))
         timer.setEventHandler { [weak self] in self?.checkProgress() }

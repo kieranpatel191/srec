@@ -9,7 +9,7 @@ struct AudioSourceDiskCache: Sendable {
     static let formatVersion = 1
 
     static var applicationDirectory: URL? {
-        guard let id = Bundle.main.bundleIdentifier, ["cn.laogou.dogsc", "cn.laogou.dogsc.dev"].contains(id),
+        guard let id = Bundle.main.bundleIdentifier, ["local.srec.app", "local.srec.app.dev"].contains(id),
               let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
         return caches.appendingPathComponent(id).appendingPathComponent("AudioSources-v\(formatVersion)")
     }

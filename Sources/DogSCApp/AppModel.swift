@@ -7,7 +7,7 @@ import RecorderCore
 import UniformTypeIdentifiers
 
 let preparationLogger = Logger(
-    subsystem: "cn.laogou.dogsc",
+    subsystem: "local.srec.app",
     category: "recording-preparation"
 )
 

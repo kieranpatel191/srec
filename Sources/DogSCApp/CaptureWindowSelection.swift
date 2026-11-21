@@ -59,7 +59,7 @@ struct CaptureWindowInfo: Identifiable, Equatable, Sendable {
 }
 
 let windowSelectionOverlayIdentifier = NSUserInterfaceItemIdentifier(
-    "cn.laogou.dogsc.window-selection-overlay"
+    "local.srec.app.window-selection-overlay"
 )
 
 @MainActor

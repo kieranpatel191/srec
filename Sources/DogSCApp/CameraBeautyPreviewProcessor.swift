@@ -7,7 +7,7 @@ import RecorderCore
 final class CameraBeautyPreviewProcessor: @unchecked Sendable {
     private let sinks: [ImmediateCameraPreviewFrameSink]
     private let lock = NSLock()
-    private let queue = DispatchQueue(label: "cn.laogou.dogsc.camera-beauty", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "local.srec.app.camera-beauty", qos: .userInteractive)
     private var settings: CameraBeautySettings
     private var revision: UInt64 = 0
     private var pending: CMSampleBuffer?

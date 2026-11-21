@@ -45,7 +45,7 @@ enum AgentCLICommand {
                       consume: @escaping @Sendable (Data) -> Void,
                       consumeError: (@Sendable (Data) -> Void)? = nil,
                       finished: @escaping @Sendable (Process) -> Void) throws {
-        let queue = DispatchQueue(label: "cn.laogou.dogsc.cli-output", qos: .userInitiated)
+        let queue = DispatchQueue(label: "local.srec.app.cli-output", qos: .userInitiated)
         let output = try Reader(queue: queue, consume: consume)
         let errors = try consumeError.map { try Reader(queue: queue, consume: $0) }
         process.standardOutput = output.pipe

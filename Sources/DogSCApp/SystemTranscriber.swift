@@ -4,7 +4,7 @@ import Foundation
 import Speech
 
 /// EDT-054/057: speech-to-text with the recognizer that ships with macOS
-/// (SpeechAnalyzer, macOS 26+). No model is bundled with DogSC; the system
+/// (SpeechAnalyzer, macOS 26+). No model is bundled with SREC; the system
 /// downloads its own language assets on first use.
 ///
 /// Timing comes from the recognizer per word (not per phrase), so subtitle

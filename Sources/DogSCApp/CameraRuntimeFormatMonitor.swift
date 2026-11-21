@@ -46,7 +46,7 @@ struct RollingHostTimeWindow {
 /// capture session responsible for orchestration rather than telemetry math.
 final class CameraRuntimeFormatMonitor {
     private static let logger = Logger(
-        subsystem: "cn.laogou.dogsc",
+        subsystem: "local.srec.app",
         category: "camera-runtime-format"
     )
 

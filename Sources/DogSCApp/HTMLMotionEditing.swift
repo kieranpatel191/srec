@@ -62,7 +62,7 @@ enum HTMLMotionEditing {
     }
 
     private static func failure(_ message: String) -> NSError {
-        NSError(domain: "DogSC.HTMLMotionEditing", code: 1,
+        NSError(domain: "SREC.HTMLMotionEditing", code: 1,
             userInfo: [NSLocalizedDescriptionKey: message])
     }
 

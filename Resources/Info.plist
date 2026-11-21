@@ -10,27 +10,23 @@
         <string>en</string>
     </array>
     <key>CFBundleDisplayName</key>
-    <string>DogSC</string>
+    <string>SREC</string>
     <key>CFBundleExecutable</key>
-    <string>DogSC</string>
+    <string>SREC</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>cn.laogou.dogsc</string>
+    <string>local.srec.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>DogSC</string>
+    <string>SREC</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
     <string>0.2.0</string>
     <key>CFBundleVersion</key>
     <string>20</string>
-    <key>SUFeedURL</key>
-    <string>https://github.com/laogou717/dogsc/releases/latest/download/appcast.xml</string>
-    <key>SUPublicEDKey</key>
-    <string>LqNJ1F91KtaIFru6eJ62fL9QnGrXt0gOCUEe1bAd9OQ=</string>
     <key>SUEnableAutomaticChecks</key>
     <true/>
     <key>SUAllowsAutomaticUpdates</key>
@@ -43,11 +39,11 @@
     <array>
         <dict>
             <key>CFBundleTypeName</key>
-            <string>DogSC 项目</string>
+            <string>SREC 项目</string>
             <key>CFBundleTypeRole</key>
             <string>Editor</string>
             <key>LSHandlerRank</key>
-            <string>Owner</string>
+            <string>Alternate</string>
             <key>LSItemContentTypes</key>
             <array>
                 <string>cn.laogou.dogsc-project</string>
@@ -72,16 +68,19 @@
     <array>
         <dict>
             <key>UTTypeIdentifier</key>
-            <string>cn.laogou.dogsc.media-drag</string>
+            <string>local.srec.app.media-drag</string>
             <key>UTTypeConformsTo</key>
             <array><string>public.data</string></array>
         </dict>
         <dict>
             <key>UTTypeIdentifier</key>
-            <string>cn.laogou.dogsc.recording-drag</string>
+            <string>local.srec.app.recording-drag</string>
             <key>UTTypeConformsTo</key>
             <array><string>public.data</string></array>
         </dict>
+    </array>
+    <key>UTImportedTypeDeclarations</key>
+    <array>
         <dict>
             <key>UTTypeConformsTo</key>
             <array>
@@ -102,6 +101,6 @@
         </dict>
     </array>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>DogSC uses the built-in macOS recognizer to turn your narration into subtitles.</string>
+	<string>SREC uses the built-in macOS recognizer to turn your narration into subtitles.</string>
 </dict>
 </plist>

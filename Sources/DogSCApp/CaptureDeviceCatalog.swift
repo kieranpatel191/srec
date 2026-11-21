@@ -35,7 +35,7 @@ enum CaptureDeviceCatalog {
     // UI refreshes must not wait for device discovery/driver format queries.
     // Serialize them so connection bursts do not enumerate devices in parallel.
     private static let discoveryQueue = DispatchQueue(
-        label: "cn.laogou.dogsc.device-catalog", qos: .userInitiated
+        label: "local.srec.app.device-catalog", qos: .userInitiated
     )
 
     static func snapshotForUI() async -> Snapshot {

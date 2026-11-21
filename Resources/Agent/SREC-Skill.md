@@ -1,15 +1,15 @@
 ---
-name: dogsc-editor
-description: Edit the project open in DogSC (macOS screen recorder/editor) through the "dogsc" MCP tools — subtitles, background music and sound effects, HTML motion graphics, and the media bin.
+name: srec-editor
+description: Edit the project open in SREC (macOS screen recorder/editor) through the "srec" MCP tools — subtitles, background music and sound effects, HTML motion graphics, and the media bin.
 ---
 
-# DogSC editing skill
+# SREC editing skill
 
-DogSC must be running with a project open in the editor. Every change you make
+SREC must be running with a project open in the editor. Every change you make
 is a normal edit: it appears on the timeline immediately and the user can undo it.
 
 ## Where to save files
-- Reusable results — motion graphics, images, music, video — go into the DogSC library:
+- Reusable results — motion graphics, images, music, video — go into the SREC library:
   `project_summary.libraryFolders` gives one folder per kind (animation, image, audio, video). The
   library is shared by all projects and survives when a project is deleted. `html_create` already
   saves there.
@@ -80,7 +80,7 @@ Decide from the request where a motion goes:
   background in the page. Full screen by default; `framed: true` only when the user wants it inside the
   recording's frame styling. "开场 / 片头 / 全屏标题 / 转场卡" mean main track; "字幕条 / 标注 / 角标" mean overlay.
   When unsure which the user wants, ask before inserting.
-  A main-track motion is not rendered to video: DogSC plays the page live, so inserting is instant
+  A main-track motion is not rendered to video: SREC plays the page live, so inserting is instant
   and the user can edit its `dogsc-params` fields in the inspector afterwards. `html_create` returns
   as soon as the clip is in place. Existing motion properties, element edits and audio can be read with `timeline_inspect` and
   patched with `timeline_update`. Main-clip patches target `source`, `media`, `sceneStyle` or `audio`; overlay
@@ -108,28 +108,28 @@ the content and requested style, varying composition, scale, placement and motio
 changes. Full-screen moments, explanatory graphics, interface emphasis and sound can serve the
 narrative; each visual should add explanation or emphasis beyond repeating the subtitles.
 
-What DogSC needs from the page (technical only; everything else is your design):
+What SREC needs from the page (technical only; everything else is your design):
 - **Size and background.** The page is laid out on a viewport with the project canvas's own aspect,
   1080 CSS px on its short side: 1920×1080 for 16:9, 1080×1920 for 9:16, 1440×1080 for 4:3, and so
-  on (`project_summary.canvas.htmlViewport` gives the exact size). DogSC renders it at the real
+  on (`project_summary.canvas.htmlViewport` gives the exact size). SREC renders it at the real
   output resolution — 4K, 5K — so lay out in CSS px against that viewport (or use vw/vh/%) and it
   stays sharp at any size. Do not hard-code 1920/1080 when the canvas is not 16:9. For
   `placement: "overlay"` the page background must be transparent (the recording shows through); for
   `placement: "main"` paint whatever full-frame background you want.
-- **Time is controlled by DogSC.** DogSC renders frames by pausing every CSS animation, CSS
+- **Time is controlled by SREC.** SREC renders frames by pausing every CSS animation, CSS
   transition and Web Animation and setting it to the frame time. So drive motion with those. Script
   that changes things over time must not rely on `requestAnimationFrame`, timers or the clock;
-  instead define `window.dogsc = { seek(t) { /* draw the state at t seconds */ } }` and DogSC calls
+  instead define `window.dogsc = { seek(t) { /* draw the state at t seconds */ } }` and SREC calls
   it before each frame (good for canvas, particles, counters, SVG path maths).
 - **Length.** `<meta name="dogsc-duration" content="SECONDS">` in the head.
 - **Editable fields.** Declare what the user may change, in their language:
   `<script type="application/json" id="dogsc-params">{"标题": "…", "主色": "#7B5CFF"}</script>`.
-  DogSC shows them in its inspector and, on every change, sets each as a CSS variable `--name` on
+  SREC shows them in its inspector and, on every change, sets each as a CSS variable `--name` on
   `:root` and as the text of any element with `data-param="name"`; your `dogsc.params(p)` is called
   too if you define it. Expose the things a user would plausibly tweak: words, colours, maybe a
   number — not every internal value.
 - **Per-letter / per-word motion.** Put `data-split="chars"` or `data-split="words"` on the element
-  instead of splitting it yourself; DogSC wraps each unit in `<span class="dogsc-unit">` with `--i`
+  instead of splitting it yourself; SREC wraps each unit in `<span class="dogsc-unit">` with `--i`
   (index) and `--n` (count), and does it again after the user edits the text. Use them in CSS, e.g.
   `animation-delay: calc(var(--i) * 40ms)`.
 - **Self-contained.** No network: no web fonts, CDNs or remote images. System fonts are available
@@ -139,7 +139,7 @@ What DogSC needs from the page (technical only; everything else is your design):
   export. Large blurs (`filter: blur()` or `backdrop-filter` over most of the frame), many stacked
   glows, and canvas redraws of thousands of particles make playback stutter and export slow. Use them
   where they matter, at the size they need to be.
-- **Pictures and colours.** DogSC lists every element of the page for the user to edit (text,
+- **Pictures and colours.** SREC lists every element of the page for the user to edit (text,
   colours, size, position, pictures, background) — you do not need to structure the page for it.
   Two things help: a picture the user should supply goes in as `<img data-name="产品图">` with a
   neutral placeholder, and the colours and words they are most likely to change go first in

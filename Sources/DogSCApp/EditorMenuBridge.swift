@@ -13,19 +13,19 @@ final class EditorMenuBridge: NSObject, NSMenuItemValidation {
     static let shared = EditorMenuBridge()
 
     private let fileMenuIdentifier = NSUserInterfaceItemIdentifier(
-        "cn.laogou.dogsc.file-menu"
+        "local.srec.app.file-menu"
     )
     private let editMenuIdentifier = NSUserInterfaceItemIdentifier(
-        "cn.laogou.dogsc.edit-menu"
+        "local.srec.app.edit-menu"
     )
     private let projectMediaSeparatorIdentifier = NSUserInterfaceItemIdentifier(
-        "cn.laogou.dogsc.file-menu.project-media-separator"
+        "local.srec.app.file-menu.project-media-separator"
     )
     private let exportProjectMediaItemIdentifier = NSUserInterfaceItemIdentifier(
-        "cn.laogou.dogsc.file-menu.export-project-media"
+        "local.srec.app.file-menu.export-project-media"
     )
     private let replaceCameraMediaItemIdentifier = NSUserInterfaceItemIdentifier(
-        "cn.laogou.dogsc.file-menu.replace-camera-media"
+        "local.srec.app.file-menu.replace-camera-media"
     )
 
     /// The current editor generation's undo manager, attached by EditorView

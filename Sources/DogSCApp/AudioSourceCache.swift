@@ -7,9 +7,9 @@ import RecorderCore
 /// also reclaims workspaces left by a crash without touching a running app.
 private enum AudioSourceProcessDirectory {
     static func make() -> URL {
-        let base = FileManager.default.temporaryDirectory.appendingPathComponent("dogsc-audio-sources", isDirectory: true)
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("srec-audio-sources", isDirectory: true)
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        let legacy = FileManager.default.temporaryDirectory.appendingPathComponent("dogsc-program-audio", isDirectory: true)
+        let legacy = FileManager.default.temporaryDirectory.appendingPathComponent("srec-program-audio", isDirectory: true)
         for workspace in [base, legacy] {
             for url in (try? FileManager.default.contentsOfDirectory(at: workspace, includingPropertiesForKeys: nil)) ?? [] {
                 if let pid = url.lastPathComponent.split(separator: "-").first.flatMap({ Int32($0) }),

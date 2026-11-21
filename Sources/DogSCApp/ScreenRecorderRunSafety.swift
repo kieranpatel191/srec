@@ -237,7 +237,7 @@ struct CaptureOutputTerminalFailure: LocalizedError, CustomNSError, @unchecked S
     let stage: CaptureOutputTerminalStage
     let underlyingError: any Error
 
-    static let errorDomain = "cn.laogou.dogsc.capture-output"
+    static let errorDomain = "local.srec.app.capture-output"
 
     var errorCode: Int {
         switch stage {

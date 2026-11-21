@@ -4,7 +4,7 @@ import SwiftUI
 // MARK: - Design Tokens (Soft Silver / Graphite)
 
 public enum EditorTheme {
-    // Warm neutral palette (DogSC redesign, 2026-10-31). The ground the
+    // Warm neutral palette (SREC redesign, 2026-10-31). The ground the
     // canvas stands on is the deepest layer, panels sit one step above it and
     // raised things (popovers, segmented thumbs) are lightest. One accent:
     // export, the playhead and keyboard focus.

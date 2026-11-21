@@ -14,7 +14,7 @@ extension EditorView {
     }
 
     var editorWindow: NSWindow? {
-        NSApp.windows.first { $0.identifier?.rawValue == "cn.laogou.dogsc.editor-window" }
+        NSApp.windows.first { $0.identifier?.rawValue == "local.srec.app.editor-window" }
     }
 
     func beginCrop(sourceID requestedSourceID: UUID? = nil) {

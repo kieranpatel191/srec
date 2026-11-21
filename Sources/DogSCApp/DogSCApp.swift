@@ -5,7 +5,7 @@ import CoreGraphics
 import SwiftUI
 
 let recorderMainWindowIdentifier = NSUserInterfaceItemIdentifier(
-    "cn.laogou.dogsc.main-window"
+    "local.srec.app.main-window"
 )
 
 /// FOC-001: an inactive SwiftUI hosting view normally consumes the activation
@@ -17,7 +17,7 @@ private final class EditorFirstMouseHostingView<Content: View>: NSHostingView<Co
 }
 
 @main
-enum DogSCApplication {
+enum SRECApplication {
     @MainActor
     static func main() {
         // Resolve the saved language before constructing any presentation.
@@ -25,27 +25,27 @@ enum DogSCApplication {
         // SceneBuilder cannot conditionally apply newer scene modifiers.
         // Choose the host before creating the one application delegate.
         if #available(macOS 15.0, *) {
-            DogSCModernApp.main()
+            SRECModernApp.main()
         } else {
-            DogSCApp.main()
+            SRECApp.main()
         }
     }
 }
 
-private struct DogSCApp: App {
-    @NSApplicationDelegateAdaptor(DogSCApplicationDelegate.self)
+private struct SRECApp: App {
+    @NSApplicationDelegateAdaptor(SRECApplicationDelegate.self)
     private var applicationDelegate
 
-    var body: some Scene { DogSCSettingsScene() }
+    var body: some Scene { SRECSettingsScene() }
 }
 
 @available(macOS 15.0, *)
-private struct DogSCModernApp: App {
-    @NSApplicationDelegateAdaptor(DogSCApplicationDelegate.self)
+private struct SRECModernApp: App {
+    @NSApplicationDelegateAdaptor(SRECApplicationDelegate.self)
     private var applicationDelegate
 
     var body: some Scene {
-        DogSCSettingsScene()
+        SRECSettingsScene()
             // AppKit owns launch and Dock reopening. Settings is never a
             // default or restored main window, even with old saved state.
             .defaultLaunchBehavior(.suppressed)
@@ -53,7 +53,7 @@ private struct DogSCModernApp: App {
     }
 }
 
-private struct DogSCSettingsScene: Scene {
+private struct SRECSettingsScene: Scene {
     @ObservedObject private var guideAccess = FirstLaunchGuideAccess.shared
     @AppStorage(RecordingSourceCanvasBadge.visibilityKey) private var showsRecordingName = false
 

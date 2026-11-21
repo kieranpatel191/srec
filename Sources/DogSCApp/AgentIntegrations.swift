@@ -1,13 +1,13 @@
 import AppKit
 import Foundation
 
-/// Lets AIs outside DogSC (Claude Code, Codex, Antigravity CLI, Kimi Code,
+/// Lets AIs outside SREC (Claude Code, Codex, Antigravity CLI, Kimi Code,
 /// OpenCode, DeepSeek Harness) edit the open project: one click registers
-/// the "dogsc" MCP server in that tool's own user config and installs the
-/// dogsc-editor skill where the tool looks for skills.
+/// the "srec" MCP server in that tool's own user config and installs the
+/// srec-editor skill where the tool looks for skills.
 ///
 /// Everything points at stable files under Application Support, refreshed
-/// on every launch, so moving or updating DogSC never breaks a connection
+/// on every launch, so moving or updating SREC never breaks a connection
 /// and an installed skill never goes stale.
 @MainActor
 final class AgentIntegrations: ObservableObject {
@@ -44,11 +44,11 @@ final class AgentIntegrations: ObservableObject {
         var skillFolder: URL? {
             let home = FileManager.default.homeDirectoryForCurrentUser
             switch self {
-            case .claude: return home.appendingPathComponent(".claude/skills/dogsc-editor", isDirectory: true)
-            case .codex: return home.appendingPathComponent(".codex/skills/dogsc-editor", isDirectory: true)
+            case .claude: return home.appendingPathComponent(".claude/skills/srec-editor", isDirectory: true)
+            case .codex: return home.appendingPathComponent(".codex/skills/srec-editor", isDirectory: true)
             // DeepSeek Harness scans ~/.agents/skills (shared with other agents).
-            case .deepseek: return home.appendingPathComponent(".agents/skills/dogsc-editor", isDirectory: true)
-            case .gemini: return home.appendingPathComponent(".gemini/antigravity-cli/skills/dogsc-editor", isDirectory: true)
+            case .deepseek: return home.appendingPathComponent(".agents/skills/srec-editor", isDirectory: true)
+            case .gemini: return home.appendingPathComponent(".gemini/antigravity-cli/skills/srec-editor", isDirectory: true)
             case .kimi, .opencode: return nil
             }
         }
@@ -73,28 +73,28 @@ final class AgentIntegrations: ObservableObject {
 
     nonisolated static var supportFolder: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("DogSC", isDirectory: true)
+            .appendingPathComponent("SREC", isDirectory: true)
     }
 
-    /// A launcher that always runs the dogsc-mcp of the DogSC opened last.
-    nonisolated static var mcpLauncher: URL { supportFolder.appendingPathComponent("bin/dogsc-mcp") }
+    /// A launcher that always runs the srec-mcp of the SREC opened last.
+    nonisolated static var mcpLauncher: URL { supportFolder.appendingPathComponent("bin/srec-mcp") }
 
     private static var bundledMCP: String {
-        Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/dogsc-mcp").path
+        Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/srec-mcp").path
     }
 
     nonisolated static var bundledSkill: URL? {
-        Bundle.main.url(forResource: "DogSC-Skill", withExtension: "md", subdirectory: "Agent")
+        Bundle.main.url(forResource: "SREC-Skill", withExtension: "md", subdirectory: "Agent")
     }
 
-    /// Call once at launch: rewrite the launcher for this copy of DogSC and
+    /// Call once at launch: rewrite the launcher for this copy of SREC and
     /// bring every installed skill up to date.
     func refreshStableFiles() {
         let fm = FileManager.default
         let launcher = Self.mcpLauncher
         try? fm.createDirectory(at: launcher.deletingLastPathComponent(), withIntermediateDirectories: true)
         let quoted = Self.bundledMCP.replacingOccurrences(of: "'", with: "'\\''")
-        let script = "#!/bin/sh\n# Written by DogSC at launch; runs the DogSC opened most recently.\nexec '\(quoted)' \"$@\"\n"
+        let script = "#!/bin/sh\n# Written by SREC at launch; runs the SREC opened most recently.\nexec '\(quoted)' \"$@\"\n"
         if (try? String(contentsOf: launcher, encoding: .utf8)) != script {
             try? script.write(to: launcher, atomically: true, encoding: .utf8)
         }
@@ -131,7 +131,7 @@ final class AgentIntegrations: ObservableObject {
         return command == Self.mcpLauncher.path && skillOK ? .connected : .outdated
     }
 
-    /// The command the tool will start for "dogsc", read from its config.
+    /// The command the tool will start for "srec", read from its config.
     private func registeredCommand(_ target: Target) -> String? {
         let home = FileManager.default.homeDirectoryForCurrentUser
         func json(_ path: String) -> [String: Any]? {
@@ -140,17 +140,17 @@ final class AgentIntegrations: ObservableObject {
         }
         switch target {
         case .claude:
-            return ((json(".claude.json")?["mcpServers"] as? [String: Any])?["dogsc"] as? [String: Any])?["command"] as? String
+            return ((json(".claude.json")?["mcpServers"] as? [String: Any])?["srec"] as? [String: Any])?["command"] as? String
         case .gemini:
-            return ((json(".gemini/config/mcp_config.json")?["mcpServers"] as? [String: Any])?["dogsc"] as? [String: Any])?["command"] as? String
+            return ((json(".gemini/config/mcp_config.json")?["mcpServers"] as? [String: Any])?["srec"] as? [String: Any])?["command"] as? String
         case .kimi:
-            return ((json(".kimi-code/mcp.json")?["mcpServers"] as? [String: Any])?["dogsc"] as? [String: Any])?["command"] as? String
+            return ((json(".kimi-code/mcp.json")?["mcpServers"] as? [String: Any])?["srec"] as? [String: Any])?["command"] as? String
         case .opencode:
-            let entry = (json(".config/opencode/opencode.json")?["mcp"] as? [String: Any])?["dogsc"] as? [String: Any]
+            let entry = (json(".config/opencode/opencode.json")?["mcp"] as? [String: Any])?["srec"] as? [String: Any]
             return (entry?["command"] as? [String])?.first
         case .codex:
             guard let text = try? String(contentsOf: home.appendingPathComponent(".codex/config.toml"), encoding: .utf8),
-                  let header = text.range(of: "[mcp_servers.dogsc]") else { return nil }
+                  let header = text.range(of: "[mcp_servers.srec]") else { return nil }
             let rest = text[header.upperBound...]
             let table = rest.range(of: "\n[").map { rest[..<$0.lowerBound] } ?? rest
             for line in table.split(separator: "\n") {
@@ -207,15 +207,15 @@ final class AgentIntegrations: ObservableObject {
     nonisolated private static func register(_ target: Target, command: String) -> String? {
         switch target {
         case .claude:
-            _ = runCLI("claude", ["mcp", "remove", "-s", "user", "dogsc"])
-            return runCLI("claude", ["mcp", "add", "-s", "user", "dogsc", "--", command])
+            _ = runCLI("claude", ["mcp", "remove", "-s", "user", "srec"])
+            return runCLI("claude", ["mcp", "add", "-s", "user", "srec", "--", command])
         case .codex:
-            _ = runCLI("codex", ["mcp", "remove", "dogsc"])
-            if let error = runCLI("codex", ["mcp", "add", "dogsc", "--", command]) { return error }
+            _ = runCLI("codex", ["mcp", "remove", "srec"])
+            if let error = runCLI("codex", ["mcp", "add", "srec", "--", command]) { return error }
             // Rendering a motion or transcribing can outlast Codex's 60 s default.
             let config = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex/config.toml")
             if var text = try? String(contentsOf: config, encoding: .utf8),
-               let header = text.range(of: "[mcp_servers.dogsc]\n"),
+               let header = text.range(of: "[mcp_servers.srec]\n"),
                !text[header.upperBound...].prefix(400).contains("tool_timeout_sec") {
                 text.insert(contentsOf: "tool_timeout_sec = 900\n", at: header.upperBound)
                 try? text.write(to: config, atomically: true, encoding: .utf8)
@@ -224,19 +224,19 @@ final class AgentIntegrations: ObservableObject {
         case .gemini:
             return editJSON(".gemini/config/mcp_config.json") { root in
                 var servers = root["mcpServers"] as? [String: Any] ?? [:]
-                servers["dogsc"] = ["command": command, "args": [] as [String], "timeoutSeconds": 900] as [String: Any]
+                servers["srec"] = ["command": command, "args": [] as [String], "timeoutSeconds": 900] as [String: Any]
                 root["mcpServers"] = servers
             }
         case .kimi:
             return editJSON(".kimi-code/mcp.json") { root in
                 var servers = root["mcpServers"] as? [String: Any] ?? [:]
-                servers["dogsc"] = ["command": command, "args": [] as [String]]
+                servers["srec"] = ["command": command, "args": [] as [String]]
                 root["mcpServers"] = servers
             }
         case .opencode:
             return editJSON(".config/opencode/opencode.json") { root in
                 var servers = root["mcp"] as? [String: Any] ?? [:]
-                servers["dogsc"] = ["type": "local", "command": [command], "enabled": true, "timeout": 900_000] as [String: Any]
+                servers["srec"] = ["type": "local", "command": [command], "enabled": true, "timeout": 900_000] as [String: Any]
                 root["mcp"] = servers
             }
         case .deepseek:
@@ -246,24 +246,24 @@ final class AgentIntegrations: ObservableObject {
 
     nonisolated private static func unregister(_ target: Target) {
         switch target {
-        case .claude: _ = runCLI("claude", ["mcp", "remove", "-s", "user", "dogsc"])
-        case .codex: _ = runCLI("codex", ["mcp", "remove", "dogsc"])
+        case .claude: _ = runCLI("claude", ["mcp", "remove", "-s", "user", "srec"])
+        case .codex: _ = runCLI("codex", ["mcp", "remove", "srec"])
         case .gemini:
             _ = editJSON(".gemini/config/mcp_config.json") { root in
                 var servers = root["mcpServers"] as? [String: Any] ?? [:]
-                servers["dogsc"] = nil
+                servers["srec"] = nil
                 root["mcpServers"] = servers
             }
         case .kimi:
             _ = editJSON(".kimi-code/mcp.json") { root in
                 var servers = root["mcpServers"] as? [String: Any] ?? [:]
-                servers["dogsc"] = nil
+                servers["srec"] = nil
                 root["mcpServers"] = servers
             }
         case .opencode:
             _ = editJSON(".config/opencode/opencode.json") { root in
                 var servers = root["mcp"] as? [String: Any] ?? [:]
-                servers["dogsc"] = nil
+                servers["srec"] = nil
                 root["mcp"] = servers
             }
         case .deepseek: _ = editDSHPatch(command: nil)
@@ -278,25 +278,25 @@ final class AgentIntegrations: ObservableObject {
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".dsh")
         return home.appendingPathComponent("cordis.patch.yml")
     }
-    nonisolated static let dshBegin = "# >>> DogSC (managed by DogSC; edit in DogSC Settings › AI)"
-    nonisolated static let dshEnd = "# <<< DogSC"
+    nonisolated static let dshBegin = "# >>> SREC (managed by SREC; edit in SREC Settings › AI)"
+    nonisolated static let dshEnd = "# <<< SREC"
 
     /// The MCP client entry, as a Harness patch `insert` item.
     nonisolated static func dshEntry(command: String) -> String {
         let escaped = command.replacingOccurrences(of: "'", with: "''")
         return """
         - insert:
-            - id: mcp-dogsc
+            - id: mcp-srec
               name: '@deepseek-ai/dsh-mcp-client'
               config:
-                serverName: dogsc
+                serverName: srec
                 transport: stdio
                 command: '\(escaped)'
                 toolCallTimeoutMs: 900000
         """
     }
 
-    /// Adds (or with nil removes) DogSC's block in the home patch layer,
+    /// Adds (or with nil removes) SREC's block in the home patch layer,
     /// leaving everything else the user wrote untouched.
     nonisolated private static func editDSHPatch(command: String?) -> String? {
         let file = dshPatchFile

@@ -21,7 +21,7 @@ enum ExportFileTransaction {
         let base = finalURL.deletingPathExtension().lastPathComponent
         let fileExtension = finalURL.pathExtension.isEmpty ? "mp4" : finalURL.pathExtension
         return folder.appendingPathComponent(
-            ".\(base).dogsc-export-\(UUID().uuidString.lowercased()).tmp.\(fileExtension)"
+            ".\(base).srec-export-\(UUID().uuidString.lowercased()).tmp.\(fileExtension)"
         )
     }
 

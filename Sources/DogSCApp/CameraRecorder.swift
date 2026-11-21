@@ -10,7 +10,7 @@ final class CameraRecorder: NSObject,
     AVCaptureAudioDataOutputSampleBufferDelegate,
     @unchecked Sendable {
     private static let logger = Logger(
-        subsystem: "cn.laogou.dogsc",
+        subsystem: "local.srec.app",
         category: "camera-recorder"
     )
     private let session = AVCaptureSession()
@@ -21,7 +21,7 @@ final class CameraRecorder: NSObject,
     private var deviceLastAudioTime: TimeInterval?
     private var deviceLastVideoSize: (width: Int, height: Int)?
     private var captureCodec: CaptureCodec = .h264
-    private let sessionQueue = DispatchQueue(label: "cn.laogou.dogsc.camera")
+    private let sessionQueue = DispatchQueue(label: "local.srec.app.camera")
     private let sessionQueueKey = DispatchSpecificKey<UInt8>()
     private let role: MovieCaptureRole
     private var sessionEventMonitor: CameraCaptureSessionEventMonitor?

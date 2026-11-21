@@ -4,7 +4,7 @@ import RecorderCore
 import UniformTypeIdentifiers
 import WebKit
 
-/// EDT-069 (trial): DogSC HTML Motion — a web page the AI writes, rendered
+/// EDT-069 (trial): SREC HTML Motion — a web page the AI writes, rendered
 /// frame by frame. Frames are a pure function of time: every CSS/Web
 /// animation is paused and set to the clip time before each snapshot, and
 /// pages that animate in script implement `window.dogsc.seek(t)`.
@@ -17,7 +17,7 @@ import WebKit
 ///
 /// and used through CSS variables `--标题`/`--主色` (each param becomes
 /// `--name` on :root) or `data-param="标题"` on an element (its text). The
-/// DogSC inspector shows them; edits re-render immediately.
+/// SREC inspector shows them; edits re-render immediately.
 enum HTMLMotion {
     static func isHTMLMotion(_ path: String) -> Bool {
         let lower = path.lowercased()
@@ -659,7 +659,7 @@ final class HTMLMotionRenderer: NSObject, WKNavigationDelegate {
               document.documentElement.style.setProperty('--' + k, v);
               document.querySelectorAll('[data-param="' + k + '"]').forEach(e => { e.textContent = v; e.removeAttribute('data-split-done'); });
             }
-            // data-split="chars|words": DogSC wraps each letter (or word) in a
+            // data-split="chars|words": SREC wraps each letter (or word) in a
             // span with --i (its index) and --n (the count), after every text
             // change, so per-letter CSS keeps working when the user edits it.
             // WebKit clips an animating unit's blur and shadow to the unit's
@@ -695,7 +695,7 @@ final class HTMLMotionRenderer: NSObject, WKNavigationDelegate {
     }
 }
 
-/// A field a motion file declares (DogSC HTML Motion `dogsc-params`).
+/// A field a motion file declares (SREC HTML Motion `dogsc-params`).
 enum MotionParam: Equatable {
     case string(String)
     case number(Double)
@@ -744,7 +744,7 @@ enum AnimationFrames {
     }
 
     /// One frame on the project frame grid. Files of retired formats (Rive,
-    /// DogSC Motion JSON) draw nothing.
+    /// SREC Motion JSON) draw nothing.
     @MainActor
     static func image(for scene: FrameAnimationScene, frameRate: Int, pixelSize: CGSize, projectURL: URL?) async -> CIImage? {
         guard HTMLMotion.isHTMLMotion(scene.sourcePath) else { return nil }

@@ -6,12 +6,12 @@ import Sparkle
 ///
 /// Local development deliberately uses a different bundle identifier. It may
 /// render the update controls for visual review, but it must never replace
-/// `DogSC Dev.app` with a formal `DogSC.app` release.
+/// the local SREC app with a formal release.
 @MainActor
 final class AppUpdateController: ObservableObject {
     static let shared = AppUpdateController()
 
-    static let formalBundleIdentifier = "cn.laogou.dogsc"
+    static let formalBundleIdentifier = "local.srec.app"
 
     @Published private(set) var isReady = false
     @Published private(set) var automaticallyChecksForUpdates = false
@@ -23,6 +23,8 @@ final class AppUpdateController: ObservableObject {
 
     var isFormalRelease: Bool {
         Bundle.main.bundleIdentifier == Self.formalBundleIdentifier
+            && Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil
+            && Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") != nil
     }
 
     var currentVersionDescription: String {
@@ -41,7 +43,7 @@ final class AppUpdateController: ObservableObject {
                 ? "每天自动检查 GitHub Release；发现新版后可直接下载、替换并重新打开。"
                 : "自动检查已关闭；仍可随时手动检查并直接安装新版。"
         }
-        return "开发版不会替换正式版；发布后的 DogSC 才会连接 GitHub 更新源。"
+        return "开发版不会替换正式版；发布后的 SREC 才会连接 GitHub 更新源。"
     }
 
     func startIfEligible() {

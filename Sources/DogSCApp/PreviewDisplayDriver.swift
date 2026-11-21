@@ -25,7 +25,7 @@ final class PreviewDisplayDriver: NSObject, CAMetalDisplayLinkDelegate, @uncheck
         self.receive = receive
         super.init()
         let thread = Thread { [weak self] in self?.run() }
-        thread.name = "cn.laogou.dogsc.preview-display"
+        thread.name = "local.srec.app.preview-display"
         thread.qualityOfService = .userInteractive
         self.thread = thread
         thread.start()

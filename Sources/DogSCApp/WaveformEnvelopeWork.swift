@@ -16,7 +16,7 @@ final class WaveformEnvelopeWork: @unchecked Sendable {
         var scheduled = false
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
-    private let queue = DispatchQueue(label: "cn.laogou.dogsc.waveform-envelope", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "local.srec.app.waveform-envelope", qos: .userInitiated)
     private let receive: @Sendable (WaveformEnvelopeResult) -> Void
 
     init(receive: @escaping @Sendable (WaveformEnvelopeResult) -> Void) { self.receive = receive }

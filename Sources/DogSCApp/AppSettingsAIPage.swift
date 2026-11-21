@@ -60,7 +60,7 @@ struct AppSettingsAIPage: View {
                     .buttonStyle(.appSheet)
             }
         }
-        SettingsGroup("在其他 AI 里编辑 DogSC") {
+        SettingsGroup("在其他 AI 里编辑 SREC") {
             ForEach(AgentIntegrations.Target.allCases) { target in
                 integrationRow(target)
             }
@@ -174,7 +174,7 @@ struct AppSettingsAIPage: View {
         case .notInstalled: nil
         case .disconnected: "连接后，在它里面就能直接编辑打开的项目"
         case .outdated: "连接信息过期了，点“更新”"
-        case .connected: target.skillFolder == nil ? "已添加 DogSC 工具，使用说明随工具一起提供" : "已添加 DogSC 工具和技能"
+        case .connected: target.skillFolder == nil ? "已添加 SREC 工具，使用说明随工具一起提供" : "已添加 SREC 工具和技能"
         case .working: "正在处理…"
         case .failed(let message): message
         }
@@ -193,7 +193,7 @@ struct AppSettingsAIPage: View {
                 ProgressView().controlSize(.small)
             }
         }
-        .help(appLocalized("在它自己的用户配置里添加名为 dogsc 的 MCP 服务器，并安装 dogsc-editor 技能；使用时 DogSC 需要保持打开。"))
+        .help(appLocalized("在它自己的用户配置里添加名为 srec 的 MCP 服务器，并安装 srec-editor 技能；使用时 SREC 需要保持打开。"))
     }
 
     private func connectionDetail(installed: Bool, account: AgentChatModel.CodexAccount) -> String? {

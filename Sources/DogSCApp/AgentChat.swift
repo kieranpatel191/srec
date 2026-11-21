@@ -4,8 +4,8 @@ import ImageIO
 import Security
 
 /// EDT-054: the in-app AI conversation. A provider is either a coding agent
-/// already installed on this Mac (Codex / Claude Code, reaching DogSC through
-/// the bundled `dogsc-mcp`) or any OpenAI-compatible API key (DogSC runs the
+/// already installed on this Mac (Codex / Claude Code, reaching SREC through
+/// the bundled `srec-mcp`) or any OpenAI-compatible API key (SREC runs the
 /// tool loop itself). Every edit flows through AgentBridgeServer, which
 /// reports progress into this conversation.
 @MainActor
@@ -13,7 +13,7 @@ final class AgentChatModel: ObservableObject {
     static let shared = AgentChatModel()
 
     /// In-app providers: a coding-agent CLI the user installed and signed in
-    /// to themselves (DogSC only launches it; it never sees credentials), or
+    /// to themselves (SREC only launches it; it never sees credentials), or
     /// an OpenAI-compatible API key.
     enum Provider: String, CaseIterable, Identifiable {
         case codex, claude, gemini, kimi, api
@@ -46,7 +46,7 @@ final class AgentChatModel: ObservableObject {
             case .api: nil
             }
         }
-        /// CLIs whose model and effort DogSC keeps per provider.
+        /// CLIs whose model and effort SREC keeps per provider.
         var isCLI: Bool { executable != nil }
     }
 
@@ -135,7 +135,7 @@ final class AgentChatModel: ObservableObject {
         var title: String
         /// The tail of the model's live thinking, when the CLI streams it.
         var thought: String = ""
-        /// 0…1 for long DogSC work (rendering a clip, transcribing).
+        /// 0…1 for long SREC work (rendering a clip, transcribing).
         var progress: Double? = nil
         var detail: String? = nil
     }
@@ -277,7 +277,7 @@ final class AgentChatModel: ObservableObject {
     @Published var apiBaseURL: String
     @Published var apiModel: String
     @Published private(set) var codexAccount: CodexAccount = .unknown
-    /// Empty uses Codex's default model for the signed-in account. DogSC runs
+    /// Empty uses Codex's default model for the signed-in account. SREC runs
     /// Codex with its own settings, so a broken global config cannot break it.
     @Published var codexModel: String {
         didSet { UserDefaults.standard.set(codexModel, forKey: "agent.codex.model") }
@@ -616,7 +616,7 @@ final class AgentChatModel: ObservableObject {
         }
     }
 
-    /// Claude Code signs in inside its own terminal; DogSC opens Terminal
+    /// Claude Code signs in inside its own terminal; SREC opens Terminal
     /// with `claude auth login` and checks again when the user returns.
     func signInToClaude() {
         guard let executable = AgentCLI.path(for: "claude") else { return }
@@ -667,7 +667,7 @@ final class AgentChatModel: ObservableObject {
         a.compare(b, options: .numeric) == .orderedDescending
     }
 
-    /// Starts Codex's own sign-in, which opens the browser. DogSC never sees
+    /// Starts Codex's own sign-in, which opens the browser. SREC never sees
     /// or stores the account credentials.
     func signInToCodex() {
         guard AgentCLI.isInstalled("codex") else { return }
@@ -714,7 +714,7 @@ final class AgentChatModel: ObservableObject {
         Provider.allCases.filter { $0 == .api ? hasStoredKey : isAvailable($0) }
     }
 
-    /// Hands the open conversation to another AI. DogSC keeps the history and
+    /// Hands the open conversation to another AI. SREC keeps the history and
     /// sends it with every turn, so the next message continues where this
     /// one left off — only the previous model's private reasoning stays behind.
     func switchProvider(to candidate: Provider) {
@@ -913,20 +913,20 @@ final class AgentChatModel: ObservableObject {
     /// One message for any other agent: install the skill and the MCP server.
     static var installInstructions: String {
         // Stable paths (refreshed at every launch), so moving or updating
-        // DogSC never breaks the connection.
+        // SREC never breaks the connection.
         let mcp = AgentIntegrations.mcpLauncher.path
         let skill = AgentIntegrations.bundledSkill?.path ?? ""
         let workspaceInstruction = AgentBridgeServer.shared.workspaceURL.map {
             "一次性的工作文件（字幕稿、预览图等）保存到：\(String(reflecting: $0.path))"
         } ?? "打开项目后，将一次性的工作文件（字幕稿、预览图等）保存到该项目的 AI 工作区。"
         return """
-        请帮我安装 DogSC 的编辑能力，之后你就可以直接编辑我在 DogSC 里打开的项目：
-        1. 添加一个名为 "dogsc" 的 MCP 服务器（stdio，用户级），启动命令：\(String(reflecting: mcp))，不需要参数。工具调用超时请设为 15 分钟（渲染动效、转写会比较久）。使用时 DogSC 需要保持打开。
-        2. 把这个 Skill 复制到你的技能目录，技能名 dogsc-editor（目录里放 SKILL.md）：\(String(reflecting: skill))
-           常见位置：Claude Code ~/.claude/skills/dogsc-editor/；Codex ~/.codex/skills/dogsc-editor/；Antigravity CLI ~/.gemini/antigravity-cli/skills/dogsc-editor/；其他支持 Agent Skills 的工具 ~/.agents/skills/dogsc-editor/。不支持技能的工具可跳过，MCP 服务器连接时会自带使用说明。
-        3. 装好后调用 dogsc 的 project_summary 工具，确认已连接并告诉我项目名称。
+        请帮我安装 SREC 的编辑能力，之后你就可以直接编辑我在 SREC 里打开的项目：
+        1. 添加一个名为 "srec" 的 MCP 服务器（stdio，用户级），启动命令：\(String(reflecting: mcp))，不需要参数。工具调用超时请设为 15 分钟（渲染动效、转写会比较久）。使用时 SREC 需要保持打开。
+        2. 把这个 Skill 复制到你的技能目录，技能名 srec-editor（目录里放 SKILL.md）：\(String(reflecting: skill))
+           常见位置：Claude Code ~/.claude/skills/srec-editor/；Codex ~/.codex/skills/srec-editor/；Antigravity CLI ~/.gemini/antigravity-cli/skills/srec-editor/；其他支持 Agent Skills 的工具 ~/.agents/skills/srec-editor/。不支持技能的工具可跳过，MCP 服务器连接时会自带使用说明。
+        3. 装好后调用 srec 的 project_summary 工具，确认已连接并告诉我项目名称。
         4. \(workspaceInstruction)
-        5. 可复用的成品（动效、图片、音乐、视频）保存到 DogSC 素材库：\(AssetLibrary.shared.folder.path)（按类型放进 动效／图片／音频／视频 子文件夹），删除项目也不会丢失。
+        5. 可复用的成品（动效、图片、音乐、视频）保存到 SREC 素材库：\(AssetLibrary.shared.folder.path)（按类型放进 动效／图片／音频／视频 子文件夹），删除项目也不会丢失。
         """
     }
 
@@ -953,7 +953,7 @@ final class AgentChatModel: ObservableObject {
                 // Earlier edits, so a follow-up (or a turn after an
                 // interruption) knows what is already in the project.
                 let titles = (message.steps ?? []).map(\.title).joined(separator: "; ")
-                return titles.isEmpty ? nil : Message(role: .assistant, text: "[Done in DogSC: \(titles)]")
+                return titles.isEmpty ? nil : Message(role: .assistant, text: "[Done in SREC: \(titles)]")
             case .activity where message.text.hasPrefix(appLocalized("已切换到")):
                 return Message(role: .assistant, text: "[The conversation moved to another AI here; continue it.]")
             default: return nil
@@ -1092,7 +1092,7 @@ final class AgentChatModel: ObservableObject {
     /// Live progress from a CLI's stream (thinking text, tool in use).
     func setLiveActivity(_ update: Activity) {
         guard isRunning, !isStopping else { return }
-        // A DogSC render in progress keeps its own row.
+        // A SREC render in progress keeps its own row.
         if activity?.kind == .rendering, update.kind != .rendering { return }
         activity = update
     }
@@ -1175,8 +1175,8 @@ final class AgentChatModel: ObservableObject {
 
     /// What the model is doing, from the tool it called.
     nonisolated static func toolTitle(_ raw: String) -> String {
-        let name = raw.replacingOccurrences(of: "mcp__dogsc__", with: "").replacingOccurrences(of: "dogsc.", with: "")
-            .replacingOccurrences(of: "dogsc__", with: "")
+        let name = raw.replacingOccurrences(of: "mcp__srec__", with: "").replacingOccurrences(of: "srec.", with: "")
+            .replacingOccurrences(of: "srec__", with: "")
         switch name {
         case "project_summary": return appLocalized("正在读取项目信息")
         case "canvas_snapshot": return appLocalized("正在看当前画面")
@@ -1247,14 +1247,14 @@ final class AgentChatModel: ObservableObject {
     }
 
     private static var skillText: String {
-        Bundle.main.url(forResource: "DogSC-Skill", withExtension: "md", subdirectory: "Agent")
+        Bundle.main.url(forResource: "SREC-Skill", withExtension: "md", subdirectory: "Agent")
             .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
     }
 
     private static func briefing(history: [Message]) -> String {
         var text = """
-        You are the editing assistant inside DogSC, a macOS screen-recording editor. Act on the project \
-        that is open right now using the DogSC tools; do not ask the user to do steps you can do with tools. \
+        You are the editing assistant inside SREC, a macOS screen-recording editor. Act on the project \
+        that is open right now using the SREC tools; do not ask the user to do steps you can do with tools. \
         Reply briefly in the user's language and say what you changed.
 
         \(skillText)
@@ -1279,20 +1279,20 @@ final class AgentChatModel: ObservableObject {
             finish(reply: nil, error: appLocalized("项目还没有准备好，请稍后再试。"))
             return
         }
-        let mcp = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/dogsc-mcp").path
+        let mcp = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/srec-mcp").path
         let prompt = Self.briefing(history: history)
             + "\n\nYour working folder is this project's AI workspace: \(workspace.path). Keep one-off working files there (transcripts, previews)."
-            + " Save reusable results — motion graphics, images, music, video — into the DogSC library instead: \(AssetLibrary.shared.folder.path) (subfolders 动效, 图片, 音频, 视频); they survive even if the project is deleted."
+            + " Save reusable results — motion graphics, images, music, video — into the SREC library instead: \(AssetLibrary.shared.folder.path) (subfolders 动效, 图片, 音频, 视频); they survive even if the project is deleted."
             + "\n\nUser request: " + request + Self.attachmentNote(attachments)
-        let replyURL = FileManager.default.temporaryDirectory.appendingPathComponent("dogsc-agent-\(UUID().uuidString).txt")
+        let replyURL = FileManager.default.temporaryDirectory.appendingPathComponent("srec-agent-\(UUID().uuidString).txt")
         var arguments = [
             "exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--ephemeral",
             "--cd", workspace.path, "--sandbox", "workspace-write",
             // The library lives outside the project, so it must be writable too.
             "-c", "sandbox_workspace_write.writable_roots=[\"\(AssetLibrary.shared.folder.path)\"]",
-            "-c", "mcp_servers.dogsc.command=\"\(mcp)\"",
-            "-c", "mcp_servers.dogsc.default_tools_approval_mode=\"approve\"",
-            "-c", "mcp_servers.dogsc.tool_timeout_sec=900",
+            "-c", "mcp_servers.srec.command=\"\(mcp)\"",
+            "-c", "mcp_servers.srec.default_tools_approval_mode=\"approve\"",
+            "-c", "mcp_servers.srec.tool_timeout_sec=900",
             "--output-last-message", replyURL.path,
         ]
         let model = codexModel.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1404,13 +1404,13 @@ final class AgentChatModel: ObservableObject {
             finish(reply: nil, error: appLocalized("项目还没有准备好，请稍后再试。"))
             return
         }
-        let mcp = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/dogsc-mcp").path
-        let config = workspace.appendingPathComponent(".dogsc-mcp.json")
-        let configJSON: [String: Any] = ["mcpServers": ["dogsc": ["type": "stdio", "command": mcp, "args": [] as [String]]]]
+        let mcp = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/srec-mcp").path
+        let config = workspace.appendingPathComponent(".srec-mcp.json")
+        let configJSON: [String: Any] = ["mcpServers": ["srec": ["type": "stdio", "command": mcp, "args": [] as [String]]]]
         if let data = try? JSONSerialization.data(withJSONObject: configJSON) { try? data.write(to: config, options: .atomic) }
         let system = Self.briefing(history: history)
             + "\n\nYour working folder is this project's AI workspace: \(workspace.path). Keep one-off working files there (transcripts, previews)."
-            + " Save reusable results — motion graphics, images, music, video — into the DogSC library instead: \(AssetLibrary.shared.folder.path) (subfolders 动效, 图片, 音频, 视频); they survive even if the project is deleted."
+            + " Save reusable results — motion graphics, images, music, video — into the SREC library instead: \(AssetLibrary.shared.folder.path) (subfolders 动效, 图片, 音频, 视频); they survive even if the project is deleted."
         // Claude Code reads images itself from a path in the prompt.
         let images = attachments.filter { $0.kind == .image }.map { "\n- Look at this reference image: \($0.path)" }.joined()
         let prompt = request + Self.attachmentNote(attachments.filter { $0.kind == .text }) + images
@@ -1419,9 +1419,9 @@ final class AgentChatModel: ObservableObject {
             "--no-session-persistence",
             "--strict-mcp-config", "--mcp-config", config.path,
             "--append-system-prompt", system,
-            // DogSC's own tools, plus file access in the workspace and library.
+            // SREC's own tools, plus file access in the workspace and library.
             "--permission-mode", "acceptEdits",
-            "--allowedTools", "mcp__dogsc", "Read", "Write", "Edit", "Glob", "Grep",
+            "--allowedTools", "mcp__srec", "Read", "Write", "Edit", "Glob", "Grep",
             "--add-dir", AssetLibrary.shared.folder.path,
             "--model", selectedClaudeModel.slug,
         ]
@@ -1435,7 +1435,7 @@ final class AgentChatModel: ObservableObject {
         task.currentDirectoryURL = workspace
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = AgentCLI.searchPath
-        // DogSC tools can run for minutes (transcribing a long recording);
+        // SREC tools can run for minutes (transcribing a long recording);
         // the default per-tool timeout would give up and make it retry.
         environment["MCP_TOOL_TIMEOUT"] = "900000"
         task.environment = environment
@@ -1547,14 +1547,14 @@ final class AgentChatModel: ObservableObject {
             var settings = (try? Data(contentsOf: config))
                 .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
             var servers = settings["mcpServers"] as? [String: Any] ?? [:]
-            servers["dogsc"] = ["command": Self.mcpPath, "args": [] as [String], "timeoutSeconds": 900] as [String: Any]
+            servers["srec"] = ["command": Self.mcpPath, "args": [] as [String], "timeoutSeconds": 900] as [String: Any]
             settings["mcpServers"] = servers
             try JSONSerialization.data(withJSONObject: settings).write(to: config, options: .atomic)
             // Remove only the briefing generated by the former adapter. User
             // instruction files must survive both a turn and a provider switch.
             let legacy = workspace.appendingPathComponent("GEMINI.md")
             if let text = try? String(contentsOf: legacy, encoding: .utf8),
-               text.hasPrefix("You are the editing assistant inside DogSC, a macOS screen-recording editor.") {
+               text.hasPrefix("You are the editing assistant inside SREC, a macOS screen-recording editor.") {
                 try fm.removeItem(at: legacy)
             }
         } catch {
@@ -1577,7 +1577,7 @@ final class AgentChatModel: ObservableObject {
                 switch message.role {
                 case .user, .assistant: return message
                 case .steps:
-                    return Message(role: .assistant, text: "[Done in DogSC: \((message.steps ?? []).map(\.title).joined(separator: "; "))]")
+                    return Message(role: .assistant, text: "[Done in SREC: \((message.steps ?? []).map(\.title).joined(separator: "; "))]")
                 default: return nil
                 }
             }
@@ -1585,7 +1585,7 @@ final class AgentChatModel: ObservableObject {
         let needsBriefing = checkpoint == nil || checkpoint?.briefingDigest != digest
         var prompt = needsBriefing ? Self.systemBriefing(history: context, workspace: workspace) + "\n\n" : ""
         if !needsBriefing, !context.isEmpty {
-            prompt += "Context added in DogSC since your previous turn (already happened):\n"
+            prompt += "Context added in SREC since your previous turn (already happened):\n"
                 + context.map { ($0.role == .user ? "User: " : "Assistant: ") + $0.text }.joined(separator: "\n") + "\n\n"
         }
         prompt += "Current user request:\n" + request + Self.attachmentNote(attachments.filter { $0.kind == .text }) + images
@@ -1681,7 +1681,7 @@ final class AgentChatModel: ObservableObject {
         // Kimi reads a project-level MCP file from <cwd>/.kimi-code/mcp.json.
         let dir = workspace.appendingPathComponent(".kimi-code", isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        let mcp: [String: Any] = ["mcpServers": ["dogsc": ["command": Self.mcpPath, "args": [] as [String]]]]
+        let mcp: [String: Any] = ["mcpServers": ["srec": ["command": Self.mcpPath, "args": [] as [String]]]]
         if let data = try? JSONSerialization.data(withJSONObject: mcp) {
             try? data.write(to: dir.appendingPathComponent("mcp.json"), options: .atomic)
         }
@@ -1695,13 +1695,13 @@ final class AgentChatModel: ObservableObject {
     }
 
     private static var mcpPath: String {
-        Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/dogsc-mcp").path
+        Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/srec-mcp").path
     }
 
     private static func systemBriefing(history: [Message], workspace: URL) -> String {
         briefing(history: history)
             + "\n\nYour working folder is this project's AI workspace: \(workspace.path). Keep one-off working files there (transcripts, previews)."
-            + " Save reusable results — motion graphics, images, music, video — into the DogSC library instead: \(AssetLibrary.shared.folder.path) (subfolders 动效, 图片, 音频, 视频); they survive even if the project is deleted."
+            + " Save reusable results — motion graphics, images, music, video — into the SREC library instead: \(AssetLibrary.shared.folder.path) (subfolders 动效, 图片, 音频, 视频); they survive even if the project is deleted."
     }
 
     /// Kimi's independent `role` / `content` headless stream.
@@ -1915,7 +1915,7 @@ final class AgentChatModel: ObservableObject {
             fn("highlight_add", "Highlight a box on the recording: 'spotlight' dims everything else to draw the eye, 'blur' hides the box (passwords, private data). Box is 0-1 of the recording, top-left origin.", ["start": ["type": "number"], "end": ["type": "number"], "x": ["type": "number"], "y": ["type": "number"], "width": ["type": "number"], "height": ["type": "number"], "style": ["type": "string", "enum": ["spotlight", "blur"]], "dim": ["type": "number"]], ["start", "end", "x", "y", "width", "height"]),
             fn("settings_get", "The whole-video settings as JSON: canvas (background, padding, corners, device frame), camera bubble, audio levels, cursor, motion defaults, export settings.", [:], [] as [String]),
             fn("settings_set", "Change whole-video settings with a JSON patch in the same shape as settings_get (merged, one undoable step). Invalid values are refused with the reason — read settings_get first.", ["patch": ["type": "object"]], ["patch"]),
-            fn("app_help", "How DogSC itself is used: where each setting lives, shortcuts and step-by-step paths. Use it to answer the user's 'how do I…' questions accurately.", ["topic": ["type": "string"]], [] as [String]),
+            fn("app_help", "How SREC itself is used: where each setting lives, shortcuts and step-by-step paths. Use it to answer the user's 'how do I…' questions accurately.", ["topic": ["type": "string"]], [] as [String]),
             fn("timeline_insert_black", "Insert a black clip into the main track at start (default 2 s).", ["start": number, "duration": number], ["start"]),
             fn("html_create", "Create and place an HTML motion (see skill). placement overlay|main. Identical retries reuse the placement; revisions use html_update. copy:true creates an independent asset.",
                ["name": string, "html": string, "start": number, "duration": number, "placement": string, "x": number, "y": number,
@@ -1980,7 +1980,7 @@ final class AgentChatModel: ObservableObject {
         }
         apiTask = Task { [weak self] in
             do {
-                // The same tools as the MCP server; DogSC runs the agent loop itself.
+                // The same tools as the MCP server; SREC runs the agent loop itself.
                 var seesImages = true
                 var pendingImages: [String] = []
                 for _ in 0..<40 {
@@ -2109,7 +2109,7 @@ final class AgentChatModel: ObservableObject {
 enum Keychain {
     private static var query: [String: Any] { [
         kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "cn.laogou.dogsc.agent",
+        kSecAttrService as String: "local.srec.app.agent",
         kSecAttrAccount as String: "api-key",
     ] }
 

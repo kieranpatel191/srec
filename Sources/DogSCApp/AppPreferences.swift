@@ -301,7 +301,7 @@ struct EditorTimelineTrackVisibility: OptionSet, Equatable, Sendable {
 
 extension Notification.Name {
     static let recordingCameraPreviewShapeDidChange = Notification.Name(
-        "cn.laogou.dogsc.recording-camera-preview-shape-did-change"
+        "local.srec.app.recording-camera-preview-shape-did-change"
     )
 }
 
@@ -309,9 +309,9 @@ enum AppPreferences {
     private static let applicationLanguagesKey = "AppleLanguages"
     static let appearancePreferenceKey = "app.appearance"
     static let exportCompletionSoundEnabledKey =
-        "cn.laogou.dogsc.export-completion-sound-enabled"
+        "local.srec.app.export-completion-sound-enabled"
     static let audioLoudnessNormalizationEnabledKey =
-        "cn.laogou.dogsc.audio-loudness-normalization-enabled"
+        "local.srec.app.audio-loudness-normalization-enabled"
     static let previewResolutionModeKey = "editor.previewResolutionMode"
     static let editorTimelineHoverPreviewEnabledKey =
         "editor.timeline.hover-preview-enabled"
@@ -324,11 +324,11 @@ enum AppPreferences {
     static let recordingCameraPreviewShapeKey =
         "recording.cameraPreviewShape"
     static let editorWindowFrameAutosaveName =
-        "cn.laogou.dogsc.editor-window-frame"
+        "local.srec.app.editor-window-frame"
     static let editorWindowFullScreenKey =
-        "cn.laogou.dogsc.editor-window-full-screen"
+        "local.srec.app.editor-window-full-screen"
     static let exportDirectoryKey =
-        "cn.laogou.dogsc.export-directory"
+        "local.srec.app.export-directory"
     private static let stickerCreationDefaultsKey =
         "editor.sticker.last-used-creation-defaults.v1"
     private static let zoomCreationScaleKey =
@@ -338,7 +338,7 @@ enum AppPreferences {
     /// Settings-only preferences. Their consumers are not wired yet: the
     /// export sheet still follows each project's own resolution, capture is
     /// normalized to 60 fps, the camera preview window always shows, and
-    /// DogSC does not hide desktop icons or the Dock while recording.
+    /// SREC does not hide desktop icons or the Dock while recording.
     static let exportDefaultResolutionKey = "export.defaultResolution"
     static let recordingFrameRateKey = "recording.frameRate"
     static let recordingCameraPreviewVisibleKey = "recording.cameraPreviewVisible"
@@ -374,7 +374,7 @@ enum AppPreferences {
         // A single preference governs existing and future windows. Inherit
         // NSApp for System so macOS changes continue to propagate naturally.
         let windows = NSApplication.shared.windows
-        for window in windows where window.identifier?.rawValue == "cn.laogou.dogsc.editor-window" {
+        for window in windows where window.identifier?.rawValue == "local.srec.app.editor-window" {
             WindowAppearanceTransition.apply(appearance, to: window)
         }
         NSApplication.shared.appearance = appearance
@@ -551,7 +551,7 @@ enum AppPreferences {
             in: .userDomainMask
         ).first ?? FileManager.default.temporaryDirectory
         return movies
-            .appendingPathComponent("DogSC", isDirectory: true)
+            .appendingPathComponent("SREC", isDirectory: true)
             .appendingPathComponent("导出", isDirectory: true)
     }
 

@@ -1,7 +1,7 @@
 import Foundation
 import OSLog
 
-let recordingFinalizationLogger = Logger(subsystem: "cn.laogou.dogsc", category: "recording-finalization")
+let recordingFinalizationLogger = Logger(subsystem: "local.srec.app", category: "recording-finalization")
 
 /// A missing framework callback must not strand the recording document. A
 /// late callback is ignored after the deadline has released its one waiter.

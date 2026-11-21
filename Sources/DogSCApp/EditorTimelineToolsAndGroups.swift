@@ -21,7 +21,7 @@ extension EditorTimelineView {
     func installTimelineToolKeyMonitor() {
         guard toolKeyMonitor == nil else { return }
         toolKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard event.window?.identifier?.rawValue == "cn.laogou.dogsc.editor-window",
+            guard event.window?.identifier?.rawValue == "local.srec.app.editor-window",
                   !event.targetsPresentedContent, !event.isARepeat,
                   !editorStore.mediaLibraryHasKeyboardFocus,
                   event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty

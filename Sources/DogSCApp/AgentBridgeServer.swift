@@ -6,7 +6,7 @@ import Network
 import RecorderCore
 
 /// EDT-054: a local JSON command endpoint so AI tools (through the bundled
-/// `dogsc-mcp` bridge, a CLI or curl) can read and edit the open project.
+/// `srec-mcp` bridge, a CLI or curl) can read and edit the open project.
 /// Listens on 127.0.0.1 only, requires a random bearer token, runs only while
 /// an editor is open, and applies every change through EditorStore so it is
 /// previewed and undoable like a manual edit.
@@ -178,10 +178,10 @@ final class AgentBridgeServer {
         activityHandler?(String(format: appLocalized("%lld 个新文件已放入素材箱"), Int64(fresh.count)))
     }
 
-    /// Where `dogsc-mcp` and scripts discover the endpoint.
+    /// Where `srec-mcp` and scripts discover the endpoint.
     static var infoURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("DogSC", isDirectory: true)
+            .appendingPathComponent("SREC", isDirectory: true)
             .appendingPathComponent("agent-bridge.json")
     }
 
@@ -354,7 +354,7 @@ final class AgentBridgeServer {
         ("highlight.add", "params: {start, end, x, y, width, height, style:'spotlight'|'blur', dim?} → spotlight dims everything outside the box (draw attention); blur hides the box (redact). Box is 0-1 of the recording, top-left origin."),
         ("settings.get", "The whole-video settings as JSON (background, layout padding/corners, device frame, cursor, camera bubble, audio levels, motion defaults, export settings)."),
         ("settings.set", "params: {patch:{...}} → merges a JSON patch into the whole-video settings (same shape as settings.get). One undoable step; invalid values are refused with the reason."),
-        ("app.help", "params: {topic?} → how DogSC itself is used: where each setting lives, shortcuts, and step-by-step paths. Use it to answer 'how do I…' questions."),
+        ("app.help", "params: {topic?} → how SREC itself is used: where each setting lives, shortcuts, and step-by-step paths. Use it to answer 'how do I…' questions."),
         ("canvas.snapshot", "Render a specified output time independently of the editor playhead. Returns PNG path, requested/rendered time, decoded source timestamp, source/clip IDs and coordinate geometry. view canvas (default) includes all effects; source shows the uncropped recording. maxDimension defaults to 1280 (64...8192)."),
         ("audio.transcribe", "params: {language?} → transcribes the edited program's voice with the macOS recognizer; returns phrases and numbered tokens with recognizer timing ranges (output seconds)."),
         ("audio.analyzeEdits", "params: {language?,from?,to?,includeWords?,includeWaveform?,refresh?} → Raw speech, independent local waveform evidence, suggested cut times, pause IDs, utterance context spanning pauses, nearby repeated phrases with surrounding takes, and existing edit joins in output seconds. Suggestions can fall inside recognizer ranges; none is an automatic deletion or sentence verdict. from/to select a window (default 180 s, pages up to 300 s). includeWords adds token boundaries; includeWaveform adds broad peak dBFS bins. Joins always include fine local waveform; utterance context is not split by silence. pauseGroups combines brief-noise-separated pauses with text context and optional acousticInterior cut ranges. Cached with audio_transcribe; refresh reanalyses. analysisId ties word IDs and pauses to this audio snapshot. Frame counts use the current export videoFrameRate, independently of the audio measurementStep. Existing joins expose leftQuietFrames/rightQuietFrames; cutReview exposes left/right quietFrames and total retainedQuietFrames. Short includeWaveform windows give finer local detail."),
@@ -544,7 +544,7 @@ final class AgentBridgeServer {
     // MARK: Editing tools (EDT-074)
 
     private func editingStore() throws -> EditorStore {
-        guard let store else { throw BridgeError(message: "No DogSC editor is open.") }
+        guard let store else { throw BridgeError(message: "No SREC editor is open.") }
         return store
     }
 
@@ -598,7 +598,7 @@ final class AgentBridgeServer {
                     start: segment.outputStart, end: segment.outputEnd, audible: !segment.isInserted && (system || microphone))
             }
             let task = Task { @MainActor in
-                let url = FileManager.default.temporaryDirectory.appendingPathComponent("dogsc-speech-\(UUID().uuidString).m4a")
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("srec-speech-\(UUID().uuidString).m4a")
                 defer { try? FileManager.default.removeItem(at: url) }
                 try await AudioOnlyExportPipeline(media: media, outputURL: url, project: project,
                                                    voiceOnly: true, progressHandler: nil).run()
@@ -1013,7 +1013,7 @@ final class AgentBridgeServer {
 
     /// The app's own manual, from the bundled guide.
     static func appHelp(topic: String?) -> [String: Any] {
-        let guide = Bundle.main.url(forResource: "DogSC-Guide", withExtension: "md", subdirectory: "Agent")
+        let guide = Bundle.main.url(forResource: "SREC-Guide", withExtension: "md", subdirectory: "Agent")
             .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
         guard let topic = topic?.trimmingCharacters(in: .whitespaces), !topic.isEmpty else { return ["guide": guide] }
         // Sections whose heading or text mention the topic, else the whole guide.
@@ -1172,14 +1172,14 @@ final class AgentBridgeServer {
 
     private var running: [UUID: () -> Void] = [:]
 
-    /// Cancels whatever DogSC is still doing for the stopped turn.
+    /// Cancels whatever SREC is still doing for the stopped turn.
     func cancelRunning() {
         running.values.forEach { $0() }
         running = [:]
     }
 
     private func execute(_ method: String, _ p: [String: Any]) async throws -> Any {
-        guard let store else { throw BridgeError(message: "No DogSC editor is open.") }
+        guard let store else { throw BridgeError(message: "No SREC editor is open.") }
         let duration = outputDuration()
         func num(_ key: String) -> Double? { (p[key] as? NSNumber)?.doubleValue }
         switch method {
@@ -1353,7 +1353,7 @@ final class AgentBridgeServer {
                 throw BridgeError(message: "The project media is not ready yet.")
             }
             let url = (p["path"] as? String).map { URL(fileURLWithPath: $0) }
-                ?? FileManager.default.temporaryDirectory.appendingPathComponent("dogsc-audio-\(UUID().uuidString).m4a")
+                ?? FileManager.default.temporaryDirectory.appendingPathComponent("srec-audio-\(UUID().uuidString).m4a")
             try? FileManager.default.removeItem(at: url)
             let pipeline = try AudioOnlyExportPipeline(
                 media: media, outputURL: url, project: store.project, progressHandler: nil)
@@ -1390,7 +1390,7 @@ final class AgentBridgeServer {
                     soundURL = local
                 } else if let raw = p["sound"], JSONSerialization.isValidJSONObject(raw) {
                     let events = try JSONDecoder().decode([SoundSynth.Event].self, from: JSONSerialization.data(withJSONObject: raw))
-                    let temp = FileManager.default.temporaryDirectory.appendingPathComponent("dogsc-sound-\(UUID().uuidString).m4a")
+                    let temp = FileManager.default.temporaryDirectory.appendingPathComponent("srec-sound-\(UUID().uuidString).m4a")
                     try SoundSynth.render(events, length: length, to: temp)
                     soundURL = temp
                     temporarySound = true
@@ -1698,7 +1698,7 @@ final class AgentBridgeServer {
             let media = prepared.composition
             let sequence = store.project.timeline.sourceSequence
             let originalCues = store.project.timeline.subtitleCues
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("dogsc-voice-\(UUID().uuidString).m4a")
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("srec-voice-\(UUID().uuidString).m4a")
             defer { try? FileManager.default.removeItem(at: url) }
             try await AudioOnlyExportPipeline(media: media, outputURL: url, project: store.project,
                                               voiceOnly: true, progressHandler: nil).run()

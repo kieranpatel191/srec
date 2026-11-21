@@ -870,7 +870,7 @@ struct ExportSheet: View {
                 Button { showsSupportSheet = true } label: {
                     HStack(spacing: 6) {
                         AppLineIcon(kind: .cup, size: 13)
-                        Text("喜欢 DogSC？请作者喝杯咖啡")
+                        Text("支持上游作者神烦老狗")
                     }
                     .font(.appUI(size: 12.5))
                 }

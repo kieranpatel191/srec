@@ -7,12 +7,12 @@ import OSLog
 final class MediaWaveformWork: @unchecked Sendable {
     private static let queue: OperationQueue = {
         let queue = OperationQueue()
-        queue.name = "cn.laogou.dogsc.media-waveform"
+        queue.name = "local.srec.app.media-waveform"
         queue.qualityOfService = .utility
         queue.maxConcurrentOperationCount = 2
         return queue
     }()
-    private static let logger = Logger(subsystem: "cn.laogou.dogsc", category: "media-waveform")
+    private static let logger = Logger(subsystem: "local.srec.app", category: "media-waveform")
     private let lock = NSLock()
     private var continuation: CheckedContinuation<[Double], any Error>?
     private var result: Result<[Double], any Error>?

@@ -187,5 +187,5 @@ enum RecorderCaptureSourceAnchorResolver {
 }
 
 let cameraPreviewWindowIdentifier = NSUserInterfaceItemIdentifier(
-    "cn.laogou.dogsc.camera-preview"
+    "local.srec.app.camera-preview"
 )

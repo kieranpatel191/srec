@@ -36,7 +36,7 @@ final class ExportPendingResult<Value>: @unchecked Sendable {
 final class ExportSampleReader: @unchecked Sendable {
     private let reader: AVAssetReader
     private let output: AVAssetReaderOutput
-    private let queue = DispatchQueue(label: "cn.laogou.dogsc.export.read", qos: .userInitiated,
+    private let queue = DispatchQueue(label: "local.srec.app.export.read", qos: .userInitiated,
                                       autoreleaseFrequency: .workItem)
 
     init(reader: AVAssetReader, output: AVAssetReaderOutput) {
@@ -77,7 +77,7 @@ final class ExportSampleReader: @unchecked Sendable {
 /// The media plan still owns all cut, speed and source-offset calculations.
 /// Mutable cursor state belongs exclusively to the export video queue.
 final class ExportTimelineVideoReader: @unchecked Sendable {
-    private static let logger = Logger(subsystem: "cn.laogou.dogsc", category: "export")
+    private static let logger = Logger(subsystem: "local.srec.app", category: "export")
     private let sources: [UUID: LoadedTimelineTrack]
     private let inserted: [String: LoadedTimelineTrack]
     private let offsets: [UUID: TimeInterval]

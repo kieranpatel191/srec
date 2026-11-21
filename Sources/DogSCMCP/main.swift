@@ -1,10 +1,10 @@
 import Foundation
 
-// dogsc-mcp: a stdio MCP server that forwards tool calls to the open DogSC
+// srec-mcp: a stdio MCP server that forwards tool calls to the open SREC
 // editor's local bridge (EDT-054). It holds no project state itself.
 
 let infoURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    .appendingPathComponent("DogSC/agent-bridge.json")
+    .appendingPathComponent("SREC/agent-bridge.json")
 
 struct Tool {
     let name: String
@@ -109,7 +109,7 @@ let tools: [Tool] = [
          description: "Change whole-video settings with a JSON patch in the same shape as settings_get (merged, one undoable step). Invalid values are refused with the reason — read settings_get first.",
          properties: ["patch": ["type": "object"]], required: ["patch"]),
     Tool(name: "app_help", method: "app.help",
-         description: "How DogSC itself is used: where each setting lives, shortcuts and step-by-step paths. Use it to answer the user's 'how do I…' questions accurately.",
+         description: "How SREC itself is used: where each setting lives, shortcuts and step-by-step paths. Use it to answer the user's 'how do I…' questions accurately.",
          properties: ["topic": ["type": "string"]], required: [] as [String]),
     Tool(name: "canvas_snapshot", method: "canvas.snapshot",
          description: "Render a specified output time independently of the editor playhead. Returns PNG path, requested/rendered time, decoded source timestamp, source/clip IDs and coordinate geometry. view canvas (default) includes all effects; source shows the uncropped recording. maxDimension defaults to 1280 (64...8192).",
@@ -137,7 +137,7 @@ func bridgeCall(_ method: String, _ params: [String: Any]) -> (Any?, String?) {
     guard let data = try? Data(contentsOf: infoURL),
           let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let port = info["port"] as? Int, let token = info["token"] as? String else {
-        return (nil, "DogSC is not running with an editor open.")
+        return (nil, "SREC is not running with an editor open.")
     }
     var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/rpc")!)
     request.httpMethod = "POST"
@@ -158,12 +158,12 @@ func bridgeCall(_ method: String, _ params: [String: Any]) -> (Any?, String?) {
     return box.value
 }
 
-/// The editing guide (the dogsc-editor skill) travels with the server, so
+/// The editing guide (the srec-editor skill) travels with the server, so
 /// clients without a skills folder still learn units, tools and file rules.
 let instructions: String? = {
     let executable = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
     let skill = executable.deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Resources/Agent/DogSC-Skill.md")
+        .appendingPathComponent("Resources/Agent/SREC-Skill.md")
     guard var text = try? String(contentsOf: skill, encoding: .utf8) else { return nil }
     if text.hasPrefix("---"), let end = text.range(of: "\n---", range: text.index(text.startIndex, offsetBy: 3)..<text.endIndex) {
         text = String(text[end.upperBound...])
@@ -188,7 +188,7 @@ while let line = readLine(strippingNewline: true) {
         var result: [String: Any] = [
             "protocolVersion": params["protocolVersion"] as? String ?? "2024-11-05",
             "capabilities": ["tools": [:]],
-            "serverInfo": ["name": "dogsc", "version": "1.0"],
+            "serverInfo": ["name": "srec", "version": "1.0"],
         ]
         if let instructions { result["instructions"] = instructions }
         send(["jsonrpc": "2.0", "id": id, "result": result])

@@ -480,7 +480,7 @@ final class EditorMediaSession: ObservableObject {
     typealias Preparation = (EditorMediaRequest) async throws -> EditorPreparedMediaPayload
 
     private static let logger = Logger(
-        subsystem: "cn.laogou.dogsc",
+        subsystem: "local.srec.app",
         category: "editor-media"
     )
 

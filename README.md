@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="Resources/AppIconMaster.png" width="128" alt="DogSC">
+  <img src="Resources/AppIconMaster.png" width="128" alt="SREC">
 </p>
 
-<h1 align="center">DogSC</h1>
+<h1 align="center">SREC</h1>
 
 <p align="center">
   <b>录得清楚，剪得轻松，运镜自然。</b><br>
@@ -16,16 +16,10 @@
   <img src="https://img.shields.io/badge/license-MIT-5aaeff?style=flat-square" alt="MIT License">
 </p>
 
-<p align="center">
-  <a href="https://github.com/laogou717/dogsc/releases/latest"><b>下载</b></a>
-  &nbsp;·&nbsp;
-  <a href="#从源码构建">从源码构建</a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/laogou717/dogsc/issues">反馈问题</a>
-</p>
+SREC 是基于 [DogSC](https://github.com/laogou717/dogsc) 的本地二次开发版本。上游作者为神烦老狗。下图展示上游编辑器与运镜界面。二次开发的优先级与验收条件见[四视角审查](docs/SREC-四视角审查.md)。
 
 <p align="center">
-  <img src="docs/images/editor.png" alt="DogSC 编辑器：画面预览、背景设置与多轨时间线">
+  <img src="docs/images/editor.png" alt="SREC 编辑器：画面预览、背景设置与多轨时间线">
 </p>
 
 ## 功能
@@ -68,19 +62,19 @@
     </td>
     <td valign="top">
       <b>字幕与动效</b><br>
-      双语字幕、多种字体与出场动画，导入导出 SRT；Rive 与 DogSC Motion 动效，参数可直接改。
+      双语字幕、多种字体与出场动画，导入导出 SRT；Rive 与 SREC Motion 动效，参数可直接改。
     </td>
   </tr>
   <tr>
     <td colspan="2" valign="top">
       <b>AI 助手</b><br>
-      连接你自己的 Codex 或 API Key，直接说要做什么：生成字幕、配音乐、原创动效。每次修改都能一步撤销；也可以在 Claude Code、Codex 里通过 MCP 编辑 DogSC 项目。
+      连接你自己的 Codex 或 API Key，直接说要做什么：生成字幕、配音乐、原创动效。每次修改都能一步撤销；也可以在 Claude Code、Codex 里通过 MCP 编辑 SREC 项目。
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <img src="docs/images/motion.png" alt="DogSC 运镜：缩放焦点、曲线与时间线片段">
+  <img src="docs/images/motion.png" alt="SREC 运镜：缩放焦点、曲线与时间线片段">
 </p>
 
 ## 小技巧
@@ -90,38 +84,19 @@
 - 在时间线上用 <kbd>⌘</kbd><kbd>C</kbd>／<kbd>⌘</kbd><kbd>V</kbd> 复制效果片段，<kbd>⌘</kbd><kbd>⇧</kbd><kbd>V</kbd> 只粘贴属性。
 - 完整快捷键见菜单栏「显示 → 快捷键速查」。
 
-## 开始使用
-
-1. 从 [Releases](https://github.com/laogou717/dogsc/releases/latest) 下载 DMG，把 DogSC 拖入「应用程序」。
-2. 按引导开启屏幕录制与辅助功能权限，麦克风和摄像头按需授权。
-3. 界面语言在「设置 → 通用」中切换，即时生效。
-
-> [!NOTE]
-> 当前测试版使用 Apple Development 签名，尚未经过 Apple 公证。首次打开如被拦截，请在「系统设置 → 隐私与安全性」中点「仍要打开」（[Apple 说明](https://support.apple.com/zh-cn/102445)）。请只从本仓库的 Releases 下载。
-
 ## 从源码构建
 
-<details>
-<summary>需要 Apple Silicon Mac、Xcode 26+ 和你自己的 Apple Development 证书</summary>
-
-<br>
+在本仓库根目录执行。需要 Apple Silicon Mac、Xcode 26+ 和本机的 Apple Development 签名证书。首次构建会下载 Sparkle。
 
 ```bash
-git clone https://github.com/laogou717/dogsc.git
-cd dogsc
-
-# 找到自己证书的 40 位 SHA-1 指纹
 security find-identity -v -p codesigning
-
-DOGSC_SIGNING_IDENTITY="<SHA-1 指纹>" bash build-app.sh
-open ".build/local/DogSC Dev.app"
+SREC_SIGNING_IDENTITY="<Apple Development 证书的 40 位 SHA-1>" bash build-app.sh
+open ".build/local/SREC.app"
 ```
 
-- 脚本完成 Release 编译，组装图标、字体、本地化与 Sparkle，并签名整个 App。单独 `swift build` 不会生成 `.app`。
-- 开发版 `DogSC Dev`（`cn.laogou.dogsc.dev`）与正式版的偏好和系统权限相互独立，也不接收正式版更新。
-- Xcode 不在 `/Applications` 时，用 `DEVELOPER_DIR` 指定位置。首次构建需要联网下载 Sparkle。
+本地开发包显示为 **SREC**，标识符为 `local.srec.app.dev`。首次打开后按系统引导授权。项目沿用 `.dogscproject` 格式，新录制默认保存在 `~/Movies/SREC/项目`。如需继续保留旧工程的原始内容，先复制工程再编辑。
 
-</details>
+`swift build --product SREC` 只编译主程序。上述脚本还会打包字体、中英文资源、Sparkle 和 `srec-mcp`，并校验应用签名。本仓库中的上游历史标签仅供版本对照。
 
 ## 许可
 

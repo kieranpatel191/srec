@@ -7,10 +7,10 @@ import os
 /// Internal drags carry data, not text/URLs inferred from a string prefix.
 /// Both timeline destinations and the canvas read this same representation.
 enum EditorMediaDrag {
-    static let mediaType = UTType(exportedAs: "cn.laogou.dogsc.media-drag", conformingTo: .data)
-    static let recordingType = UTType(exportedAs: "cn.laogou.dogsc.recording-drag", conformingTo: .data)
+    static let mediaType = UTType(exportedAs: "local.srec.app.media-drag", conformingTo: .data)
+    static let recordingType = UTType(exportedAs: "local.srec.app.recording-drag", conformingTo: .data)
     static let types: [UTType] = [mediaType, recordingType, .fileURL]
-    private static let logger = Logger(subsystem: "cn.laogou.dogsc", category: "media-drag")
+    private static let logger = Logger(subsystem: "local.srec.app", category: "media-drag")
     @MainActor private static weak var localProvider: NSItemProvider?
     @MainActor private static var localItem: Item?
 
@@ -135,7 +135,7 @@ enum EditorMediaDrag {
 /// A single destination covers the whole timeline document. Child clip hit
 /// regions and empty rows cannot swallow drops intended for another track.
 struct TimelineMediaDropDelegate: DropDelegate {
-    private static let logger = Logger(subsystem: "cn.laogou.dogsc", category: "media-drag")
+    private static let logger = Logger(subsystem: "local.srec.app", category: "media-drag")
     let inspect: (EditorMediaDrag.Item?) -> Void
     let update: (CGPoint, Bool) -> Bool
     let exit: () -> Void

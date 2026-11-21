@@ -47,7 +47,7 @@ final class ExportCancellationLatch: @unchecked Sendable {
 
 /// Owns one immutable export job and all serialized AVFoundation writer state.
 final class DirectExportPipeline: @unchecked Sendable {
-    private static let logger = Logger(subsystem: "cn.laogou.dogsc", category: "export")
+    private static let logger = Logger(subsystem: "local.srec.app", category: "export")
     private let videoReader: ExportTimelineVideoReader
     private let recordingSources: [UUID: TimelineRecordingSourceTracks]
     private let insertedSources: [String: LoadedTimelineTrack]
@@ -88,14 +88,14 @@ final class DirectExportPipeline: @unchecked Sendable {
     private let context: CIContext
     private let group = DispatchGroup()
     private let videoQueue = DispatchQueue(
-        label: "cn.laogou.dogsc.export.video",
+        label: "local.srec.app.export.video",
         qos: .userInitiated
     )
     private let audioQueue = DispatchQueue(
-        label: "cn.laogou.dogsc.export.audio",
+        label: "local.srec.app.export.audio",
         qos: .userInitiated
     )
-    private let finishQueue = DispatchQueue(label: "cn.laogou.dogsc.export.finish")
+    private let finishQueue = DispatchQueue(label: "local.srec.app.export.finish")
     private let stateLock = NSLock()
     private let completionLock = NSLock()
     private var pipelineError: (any Error)?

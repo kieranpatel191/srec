@@ -5,7 +5,7 @@ import Foundation
 
 // Regression suites stay local; public checkouts build without their directories.
 let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-let localTestTargets: [Target] = ["DogSCApp", "RecorderCore"].compactMap { module in
+let localTestTargets: [Target] = ["SRECApp", "RecorderCore"].compactMap { module in
     let name = "\(module)Tests"
     let path = "Tests/\(name)"
     guard FileManager.default.fileExists(atPath: packageRoot.appendingPathComponent(path).path) else {
@@ -15,12 +15,12 @@ let localTestTargets: [Target] = ["DogSCApp", "RecorderCore"].compactMap { modul
 }
 
 let package = Package(
-    name: "DogSC",
+    name: "SREC",
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "RecorderCore", targets: ["RecorderCore"]),
-        .executable(name: "DogSC", targets: ["DogSCApp"]),
-        .executable(name: "dogsc-mcp", targets: ["DogSCMCP"]),
+        .executable(name: "SREC", targets: ["SRECApp"]),
+        .executable(name: "srec-mcp", targets: ["SRECMCP"]),
     ],
     dependencies: [
         .package(
@@ -34,7 +34,7 @@ let package = Package(
             path: "Sources/RecorderCore"
         ),
         .executableTarget(
-            name: "DogSCApp",
+            name: "SRECApp",
             dependencies: [
                 "RecorderCore",
                 .product(name: "Sparkle", package: "Sparkle"),
@@ -50,7 +50,7 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "DogSCMCP",
+            name: "SRECMCP",
             path: "Sources/DogSCMCP",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),

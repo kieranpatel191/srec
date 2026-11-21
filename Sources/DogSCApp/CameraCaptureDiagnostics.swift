@@ -304,7 +304,7 @@ struct CameraCaptureDiagnosticsAccumulator: Equatable, Sendable {
 final class CameraCaptureDiagnosticsMonitor {
 #if DEBUG
     private static let logger = Logger(
-        subsystem: "cn.laogou.dogsc",
+        subsystem: "local.srec.app",
         category: "camera-recorder"
     )
 #endif

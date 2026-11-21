@@ -53,7 +53,7 @@ final class RecordingCompletionWindowController {
         let window = RecordingCompletionPanel(contentRect: .zero,
             styleMask: [.borderless], backing: .buffered, defer: false)
         appLocalizeWindowTitle(window, "录制完成")
-        window.identifier = NSUserInterfaceItemIdentifier("dogsc.recording-completion")
+        window.identifier = NSUserInterfaceItemIdentifier("srec.recording-completion")
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = true

@@ -52,7 +52,7 @@ enum CoreAudioSystemAudioTapError: LocalizedError {
 @available(macOS 14.2, *)
 final class CoreAudioSystemAudioTap: @unchecked Sendable {
     private let ioQueue = DispatchQueue(
-        label: "cn.laogou.dogsc.core-audio-system-tap",
+        label: "local.srec.app.core-audio-system-tap",
         qos: .userInitiated
     )
     private let output: NativeSystemAudioCaptureOutput
@@ -71,7 +71,7 @@ final class CoreAudioSystemAudioTap: @unchecked Sendable {
         let description: CATapDescription
         switch scope {
         case .all:
-            // The complete output mix includes playback from DogSC's editor.
+            // The complete output mix includes playback from SREC's editor.
             description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
         case .selectedApplication:
             guard let selectedApplicationBundleIdentifier else {
@@ -122,7 +122,7 @@ final class CoreAudioSystemAudioTap: @unchecked Sendable {
                 throw CoreAudioSystemAudioTapError.invalidFormat
             }
 
-            let aggregateUID = "cn.laogou.dogsc.tap.\(UUID().uuidString)"
+            let aggregateUID = "local.srec.app.tap.\(UUID().uuidString)"
             let aggregateDescription: [String: Any] = [
                 kAudioAggregateDeviceNameKey: privateDeviceName,
                 kAudioAggregateDeviceUIDKey: aggregateUID,

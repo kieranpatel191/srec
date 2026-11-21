@@ -9,7 +9,7 @@ import ScreenCaptureKit
 import UniformTypeIdentifiers
 
 private let projectOpenLogger = Logger(
-    subsystem: "cn.laogou.dogsc",
+    subsystem: "local.srec.app",
     category: "project-open"
 )
 

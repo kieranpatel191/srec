@@ -28,7 +28,7 @@ final class ImmediateCameraPreviewFrameSink: @unchecked Sendable {
 
     private let lock = NSLock()
     private let renderQueue = DispatchQueue(
-        label: "cn.laogou.dogsc.camera-preview-renderer",
+        label: "local.srec.app.camera-preview-renderer",
         qos: .userInteractive
     )
     private var renderer: AVSampleBufferVideoRenderer?

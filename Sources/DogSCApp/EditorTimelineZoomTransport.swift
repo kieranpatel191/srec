@@ -457,7 +457,7 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
         guard deleteKeyMonitor == nil else { return }
         deleteKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { event in
             guard event.window?.identifier?.rawValue
-                    == "cn.laogou.dogsc.editor-window" else { return event }
+                    == "local.srec.app.editor-window" else { return event }
 
             if event.type == .keyDown, event.targetsPresentedContent {
                 return event
@@ -985,7 +985,7 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
         scrollWheelMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.scrollWheel, .magnify]
         ) { event in
-            guard event.window?.identifier?.rawValue == "cn.laogou.dogsc.editor-window",
+            guard event.window?.identifier?.rawValue == "local.srec.app.editor-window",
                   let scrollView = timelineScrollView,
                   event.window === scrollView.window else { return event }
             let point = scrollView.convert(event.locationInWindow, from: nil)
@@ -1063,7 +1063,7 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
             return
         }
         guard event.window?.identifier?.rawValue
-                  == "cn.laogou.dogsc.editor-window",
+                  == "local.srec.app.editor-window",
               let scrollView = timelineScrollView,
               event.window === scrollView.window else { return }
         let point = scrollView.convert(event.locationInWindow, from: nil)
@@ -1113,7 +1113,7 @@ func zoomTimeline(width: CGFloat, duration: TimeInterval) -> some View {
     func installModifierFlagsMonitor() {
         guard modifierFlagsMonitor == nil else { return }
         modifierFlagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
-            isOptionHeld = event.window?.identifier?.rawValue == "cn.laogou.dogsc.editor-window"
+            isOptionHeld = event.window?.identifier?.rawValue == "local.srec.app.editor-window"
                 && !event.targetsPresentedContent && !isCutToolActive
                 && event.modifierFlags.contains(.option)
             hoveredTimelineCutPoint = isOptionHeld ? timelineHoverLocation.viewportPoint : nil

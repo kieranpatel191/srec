@@ -132,7 +132,7 @@ struct RetainedSampleBuffer: @unchecked Sendable {
 
 final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
     private static let logger = Logger(
-        subsystem: "cn.laogou.dogsc",
+        subsystem: "local.srec.app",
         category: "screen-recorder"
     )
 
@@ -142,7 +142,7 @@ final class CaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
     private let videoInput: AVAssetWriterInput
     private let audioInput: AVAssetWriterInput?
     private let writerQueue = DispatchQueue(
-        label: "cn.laogou.dogsc.capture-writer",
+        label: "local.srec.app.capture-writer",
         // REC-001/REC-004: a real 54.7-second A/B showed that lowering this
         // serial append path to userInitiated reduced complete SCK delivery to
         // 28.126 fps. Keep the latency-sensitive append path interactive; a

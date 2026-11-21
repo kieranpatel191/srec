@@ -64,7 +64,7 @@ private enum EditorClipPasteError: LocalizedError {
 @MainActor
 final class EditorClipClipboard {
     static let shared = EditorClipClipboard()
-    private let pasteboardType = NSPasteboard.PasteboardType("cn.laogou.dogsc.timeline-clip.v2")
+    private let pasteboardType = NSPasteboard.PasteboardType("local.srec.app.timeline-clip.v2")
 
     var hasClip: Bool { copiedClip() != nil }
     func supportsAttributes(_ selection: EditorSelection?) -> Bool {

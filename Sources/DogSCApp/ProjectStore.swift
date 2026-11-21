@@ -475,10 +475,10 @@ enum RecordingProjectNaming {
 }
 
 enum ProjectStore {
-    private static let recentProjectsDefaultsKey = "cn.laogou.dogsc.recent-project-paths"
+    private static let recentProjectsDefaultsKey = "local.srec.app.recent-project-paths"
     @MainActor private static var systemRecentProjectsSynchronizationToken: UInt64 = 0
     private static var defaults: UserDefaults {
-        UserDefaults(suiteName: "cn.laogou.dogsc") ?? .standard
+        UserDefaults(suiteName: "local.srec.app") ?? .standard
     }
 
     static func createSession(
@@ -513,8 +513,8 @@ enum ProjectStore {
     }
 
     /// User-configurable destination for saved projects. When unset, the
-    /// default is 影片/DogSC/项目.
-    static let projectsFolderDefaultsKey = "cn.laogou.dogsc.projects-folder"
+    /// default is 影片/SREC/项目.
+    static let projectsFolderDefaultsKey = "local.srec.app.projects-folder"
 
     static var savedProjectsFolder: URL {
         if let customPath = defaults.string(forKey: projectsFolderDefaultsKey),
@@ -525,7 +525,7 @@ enum ProjectStore {
         let movies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         return movies
-            .appendingPathComponent("DogSC", isDirectory: true)
+            .appendingPathComponent("SREC", isDirectory: true)
             .appendingPathComponent("项目", isDirectory: true)
     }
 
@@ -1120,7 +1120,7 @@ enum ProjectStore {
                 droppedSourceSegments: decoded.droppedSourceSegments
             )
         } catch let schemaError as ProjectSchemaError {
-            // A project written by a newer DogSC is not corruption. Falling
+            // A project written by a newer SREC is not corruption. Falling
             // back to an older snapshot would let the current app later
             // overwrite unknown future fields, exactly what the schema guard
             // exists to prevent.
@@ -1151,7 +1151,7 @@ enum ProjectStore {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         var project = try decoder.decode(RecorderProject.self, from: data)
-        // EDT-072: Rive (.riv) and DogSC Motion JSON (.dmotion) are retired;
+        // EDT-072: Rive (.riv) and SREC Motion JSON (.dmotion) are retired;
         // their clips and bin entries would only draw empty boxes. The file
         // on disk changes at the next save, like any edit.
         let retired: (String) -> Bool = { ["riv", "dmotion"].contains(URL(fileURLWithPath: $0).pathExtension.lowercased()) }
@@ -1242,7 +1242,7 @@ enum ProjectStore {
         let validProjects = recentProjectURLs(limit: limit)
         let controller = NSDocumentController.shared
         // `NSDocumentController` may expose fewer Dock recent-document slots
-        // than DogSC keeps in its own project history (five on current macOS).
+        // than SREC keeps in its own project history (five on current macOS).
         // Compare and publish only that visible prefix; otherwise the capped
         // result is mistaken for a failed rebuild and the fallback republishes
         // the list in the opposite order, leaving the oldest projects visible.
@@ -1399,7 +1399,7 @@ enum ProjectStore {
             in: .userDomainMask
         ).first ?? FileManager.default.temporaryDirectory
         return applicationSupport
-            .appendingPathComponent("DogSC", isDirectory: true)
+            .appendingPathComponent("SREC", isDirectory: true)
             .appendingPathComponent("未保存项目", isDirectory: true)
     }
 

@@ -75,7 +75,7 @@ final class AppLocalization: Observable, @unchecked Sendable {
 }
 
 extension Notification.Name {
-    static let appLanguageDidChange = Notification.Name("cn.laogou.dogsc.language.changed")
+    static let appLanguageDidChange = Notification.Name("local.srec.app.language.changed")
 }
 
 /// Native views retain their binding; its callback uses a weak owner. Selector

@@ -44,11 +44,11 @@ struct AppAboutSettingsView: View {
                 }
             }
             SettingsGroup {
-                SettingsRow("反馈问题", detail: "在 GitHub 上提交") {
+                SettingsRow("DogSC 上游问题", detail: "在 GitHub 上提交") {
                     Button(appLocalized("打开")) { NSWorkspace.shared.open(AppProjectLinks.feedback) }
                         .buttonStyle(.appSheet)
                 }
-                SettingsRow("源代码", detail: "在 GitHub 上查看") {
+                SettingsRow("DogSC 上游源码", detail: "在 GitHub 上查看") {
                     Button(appLocalized("打开")) { NSWorkspace.shared.open(AppProjectLinks.source) }
                         .buttonStyle(.appSheet)
                 }
@@ -58,7 +58,7 @@ struct AppAboutSettingsView: View {
                         .disabled(!guideAccess.isAvailable)
                         .accessibilityIdentifier("settings.first-launch-guide")
                 }
-                SettingsRow("请作者喝杯咖啡", last: true) {
+                SettingsRow("支持上游作者神烦老狗", last: true) {
                     Button { showsSupportSheet = true } label: {
                         HStack(spacing: 6) {
                             AppLineIcon(kind: .cup, size: 13)

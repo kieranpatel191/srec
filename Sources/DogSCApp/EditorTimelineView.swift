@@ -821,7 +821,7 @@ struct EditorTimelineView: View {
     ) {
         self.context = context
         self.isLayoutTransitioning = isLayoutTransitioning
-        _usesWaveformClips = State(initialValue: UserDefaults.standard.bool(forKey: "cn.laogou.dogsc.editor.waveform-clips"))
+        _usesWaveformClips = State(initialValue: UserDefaults.standard.bool(forKey: "local.srec.app.editor.waveform-clips"))
         _editorStore = ObservedObject(wrappedValue: editorStore)
         _timelinePreview = ObservedObject(wrappedValue: editorStore.timelinePreview)
         _mediaSession = ObservedObject(wrappedValue: mediaSession)
@@ -1246,13 +1246,13 @@ struct EditorTimelineView: View {
         .task(id: usesWaveformClips) {
             // Persist only the settled preference; rapid reversals stay local to the timeline.
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-            UserDefaults.standard.set(usesWaveformClips, forKey: "cn.laogou.dogsc.editor.waveform-clips")
+            UserDefaults.standard.set(usesWaveformClips, forKey: "local.srec.app.editor.waveform-clips")
         }
         .onDisappear {
             visualTransferTask?.cancel()
             clipPasteTask?.cancel()
             editorStore.groupSelection = []
-            UserDefaults.standard.set(usesWaveformClips, forKey: "cn.laogou.dogsc.editor.waveform-clips")
+            UserDefaults.standard.set(usesWaveformClips, forKey: "local.srec.app.editor.waveform-clips")
             persistTimelineZoomImmediately()
             cancelActiveTimelineGesture()
             endPrimarySegmentDrag()

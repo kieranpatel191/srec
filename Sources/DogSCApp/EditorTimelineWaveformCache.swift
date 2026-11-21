@@ -31,7 +31,7 @@ actor EditorTimelineWaveformCache {
             for: .cachesDirectory,
             in: .userDomainMask
         )[0]
-            .appendingPathComponent("cn.laogou.dogsc", isDirectory: true)
+            .appendingPathComponent("local.srec.app", isDirectory: true)
             .appendingPathComponent("Waveforms", isDirectory: true)
     }
 

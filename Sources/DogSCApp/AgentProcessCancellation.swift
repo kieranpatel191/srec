@@ -8,7 +8,7 @@ enum AgentProcessCancellation {
         let parent: Int32
         let started: String
     }
-    private static let logger = Logger(subsystem: "cn.laogou.dogsc", category: "agent-cancellation")
+    private static let logger = Logger(subsystem: "local.srec.app", category: "agent-cancellation")
 
     /// Process enumeration and shutdown never wait on the UI thread. Allow
     /// the CLI to flush its conversation before escalating a stuck shutdown.

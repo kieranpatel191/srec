@@ -161,7 +161,7 @@ private struct AgentSetupView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(appLocalized("复制一段安装说明，发给你的 AI 工具，它会自己装好 DogSC 的技能"))
+                .help(appLocalized("复制一段安装说明，发给你的 AI 工具，它会自己装好 SREC 的技能"))
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 14)

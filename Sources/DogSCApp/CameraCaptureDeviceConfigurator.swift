@@ -9,7 +9,7 @@ import os
 /// and makes every reconfiguration go through one deterministic path.
 enum CameraCaptureDeviceConfigurator {
     private static let logger = Logger(
-        subsystem: "cn.laogou.dogsc",
+        subsystem: "local.srec.app",
         category: "camera-recorder"
     )
 

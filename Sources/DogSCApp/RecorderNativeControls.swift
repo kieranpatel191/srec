@@ -209,7 +209,7 @@ final class RecorderMenuButtonNSView: NSButton {
 
     /// A missed exit event must not leave a control lit. Whenever the pointer
     /// crosses any of these controls, all of them re-read where it really is.
-    private static let hoverDidChange = Notification.Name("cn.laogou.dogsc.recorder-hover-changed")
+    private static let hoverDidChange = Notification.Name("local.srec.app.recorder-hover-changed")
     private var hoverObservation: NSObjectProtocol?
 
     override func mouseEntered(with event: NSEvent) {

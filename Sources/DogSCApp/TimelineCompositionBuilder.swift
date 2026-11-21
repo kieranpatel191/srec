@@ -181,7 +181,7 @@ struct TimelineCameraComposition {
 
 enum TimelineCompositionBuilder {
     private static let logger = Logger(
-        subsystem: "cn.laogou.dogsc",
+        subsystem: "local.srec.app",
         category: "timeline-composition"
     )
 
@@ -491,7 +491,7 @@ struct TimelinePreparedSourceTracks {
     var inserted: [String: LoadedTimelineTrack] = [:]
 }
 
-let performanceLog = Logger(subsystem: "cn.laogou.dogsc", category: "performance")
+let performanceLog = Logger(subsystem: "local.srec.app", category: "performance")
 
 enum TimelinePreviewCompositionLoader {
     static func rebuild(request: EditorMediaRequest, reusing previous: EditorPreparedMediaPayload) throws -> EditorPreparedMediaPayload? {

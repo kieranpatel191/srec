@@ -5,7 +5,7 @@ import RecorderCore
 import SwiftUI
 
 @MainActor
-final class DogSCApplicationDelegate: NSObject,
+final class SRECApplicationDelegate: NSObject,
     NSApplicationDelegate,
     NSMenuDelegate,
     NSMenuItemValidation {
@@ -38,16 +38,16 @@ final class DogSCApplicationDelegate: NSObject,
     }
     private var statusItem: NSStatusItem?
     private let projectMediaMenuIdentifier = NSUserInterfaceItemIdentifier(
-        "cn.laogou.dogsc.project-media-menu"
+        "local.srec.app.project-media-menu"
     )
     private let projectMediaSeparatorIdentifier = NSUserInterfaceItemIdentifier(
-        "cn.laogou.dogsc.file-menu.project-media-separator"
+        "local.srec.app.file-menu.project-media-separator"
     )
     private let exportProjectMediaItemIdentifier = NSUserInterfaceItemIdentifier(
-        "cn.laogou.dogsc.file-menu.export-project-media"
+        "local.srec.app.file-menu.export-project-media"
     )
     private let replaceCameraMediaItemIdentifier = NSUserInterfaceItemIdentifier(
-        "cn.laogou.dogsc.file-menu.replace-camera-media"
+        "local.srec.app.file-menu.replace-camera-media"
     )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -543,7 +543,7 @@ final class DogSCApplicationDelegate: NSObject,
         }
 
         let fileMenuIdentifier = NSUserInterfaceItemIdentifier(
-            "cn.laogou.dogsc.file-menu"
+            "local.srec.app.file-menu"
         )
         guard let fileMenu = mainMenu.items.first(where: {
             $0.identifier == fileMenuIdentifier
@@ -717,7 +717,7 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
     private var selectionSource: CaptureSource?
     private let transition = RecorderPanelTransition()
     private let logger = Logger(
-        subsystem: "cn.laogou.dogsc",
+        subsystem: "local.srec.app",
         category: "recorder-panel"
     )
 
@@ -808,7 +808,7 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
         // the phase transition settles, otherwise returning to the recorder
         // can lose the entire File menu and ⌘O stops working.
         DispatchQueue.main.async {
-            (NSApplication.shared.delegate as? DogSCApplicationDelegate)?
+            (NSApplication.shared.delegate as? SRECApplicationDelegate)?
                 .refreshMainMenuBindings()
         }
         guard let fallbackSize = RecorderPanelPolicy.contentSize(

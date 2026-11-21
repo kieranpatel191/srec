@@ -12,7 +12,7 @@ struct AppSupportSheet: View {
     var body: some View {
         VStack(spacing: 16) {
             HStack {
-                Text("请我喝杯咖啡")
+                Text("支持上游作者神烦老狗")
                     .font(.appUI(size: 16, weight: .medium))
                 Spacer()
                 Button { dismiss() } label: {

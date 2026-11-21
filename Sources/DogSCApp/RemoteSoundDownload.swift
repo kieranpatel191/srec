@@ -43,7 +43,7 @@ struct RemoteSoundDownloader: Sendable {
 
     private func request(_ url: URL, timeout: TimeInterval = 30) -> URLRequest {
         var request = URLRequest(url: url, timeoutInterval: timeout)
-        request.setValue("DogSC/1.0 (CC0 sound download)", forHTTPHeaderField: "User-Agent")
+        request.setValue("SREC/1.0 (CC0 sound download)", forHTTPHeaderField: "User-Agent")
         return request
     }
 
@@ -73,7 +73,7 @@ struct RemoteSoundDownloader: Sendable {
         guard let suffix = suffixes.first(where: { ["mp3", "m4a", "wav", "aiff", "aif", "aac", "caf", "flac"].contains($0) }) else {
             throw Failure(message: "Download a direct MP3, WAV, M4A, AIFF, AAC, CAF or FLAC file, not a page or ZIP.")
         }
-        let staged = FileManager.default.temporaryDirectory.appendingPathComponent("dogsc-sound-\(UUID()).\(suffix)")
+        let staged = FileManager.default.temporaryDirectory.appendingPathComponent("srec-sound-\(UUID()).\(suffix)")
         var keep = false
         defer { if !keep { try? FileManager.default.removeItem(at: staged) } }
         try FileManager.default.moveItem(at: temporary, to: staged)

@@ -7,7 +7,7 @@ import RecorderCore
 /// Nothing from this recorder is added to prompts, tool responses or the UI.
 final class AgentOperationLog: @unchecked Sendable {
     static let shared: AgentOperationLog? = {
-        guard Bundle.main.bundleIdentifier == "cn.laogou.dogsc.dev" else { return nil }
+        guard Bundle.main.bundleIdentifier == "local.srec.app.dev" else { return nil }
         return AgentOperationLog()
     }()
 
@@ -22,10 +22,10 @@ final class AgentOperationLog: @unchecked Sendable {
         let project: RecorderProject?
     }
 
-    private let queue = DispatchQueue(label: "cn.laogou.dogsc.agent-operation-log", qos: .utility)
+    private let queue = DispatchQueue(label: "local.srec.app.agent-operation-log", qos: .utility)
     private let directory: URL
     private let sessionID = UUID().uuidString
-    private static let logger = Logger(subsystem: "cn.laogou.dogsc", category: "agent-operation-log")
+    private static let logger = Logger(subsystem: "local.srec.app", category: "agent-operation-log")
 
     // Accessed only on queue.
     private var file: FileHandle?
@@ -43,7 +43,7 @@ final class AgentOperationLog: @unchecked Sendable {
     private init() {
         let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         let timestamp = Date().formatted(.iso8601).replacingOccurrences(of: ":", with: "-")
-        directory = library.appendingPathComponent("Logs/DogSC/AI", isDirectory: true)
+        directory = library.appendingPathComponent("Logs/SREC/AI", isDirectory: true)
             .appendingPathComponent("\(timestamp)-\(ProcessInfo.processInfo.processIdentifier)-\(sessionID.prefix(8))",
                                     isDirectory: true)
         let bundle = Bundle.main

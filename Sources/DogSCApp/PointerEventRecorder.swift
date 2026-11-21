@@ -367,7 +367,7 @@ private final class PointerEventTapRunner: @unchecked Sendable {
         let thread = Thread { [self] in
             runEventLoop()
         }
-        thread.name = "cn.laogou.dogsc.pointer-events"
+        thread.name = "local.srec.app.pointer-events"
         thread.qualityOfService = .userInteractive
         self.thread = thread
         thread.start()

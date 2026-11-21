@@ -477,7 +477,7 @@ struct NativeSystemAudioCaptureResult: Sendable {
 /// alignment when the AAC track is later muxed into the native video file.
 final class NativeSystemAudioCaptureOutput: NSObject, SCStreamOutput, @unchecked Sendable {
     fileprivate static let logger = Logger(
-        subsystem: "cn.laogou.dogsc",
+        subsystem: "local.srec.app",
         category: "native-system-audio"
     )
     private static let finishWritingTimeout: TimeInterval = 15
@@ -487,7 +487,7 @@ final class NativeSystemAudioCaptureOutput: NSObject, SCStreamOutput, @unchecked
     private let writer: AVAssetWriter
     private let audioInput: AVAssetWriterInput
     private let writerQueue = DispatchQueue(
-        label: "cn.laogou.dogsc.native-system-audio-writer",
+        label: "local.srec.app.native-system-audio-writer",
         qos: .userInitiated
     )
     private let ingress = NativeAudioPendingSampleGate(limit: 32)

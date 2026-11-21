@@ -103,7 +103,7 @@ enum EditorStylePresetStore {
     private static let lastUsedKey = "editor-last-used-style-v1"
     private static let defaultIDKey = "editor-scene-preset.default-id"
     private static var defaults: UserDefaults {
-        UserDefaults(suiteName: "cn.laogou.dogsc") ?? .standard
+        UserDefaults(suiteName: "local.srec.app") ?? .standard
     }
 
     static func load() -> [EditorStylePreset] {

@@ -11,7 +11,7 @@ extension Notification.Name {
     /// transport command. Timeline tools use it to release transient editing
     /// state so a selected control cannot keep ownership of playback.
     static let editorWillTogglePlaybackFromSpace = Notification.Name(
-        "cn.laogou.dogsc.editor-will-toggle-playback-from-space"
+        "local.srec.app.editor-will-toggle-playback-from-space"
     )
 }
 
@@ -378,7 +378,7 @@ struct EditorView: View {
 
     }
 
-    var body: some View {
+    private var workspaceContent: some View {
         GeometryReader { window in
             let layout = EditorWorkspaceLayout(size: window.size, screenSize: workspaceScreenSize)
             // Docked studio layout: a slim title bar, the stage with its
@@ -455,6 +455,10 @@ struct EditorView: View {
                 }
             }
         }
+    }
+
+    private var editorWindowContent: some View {
+        workspaceContent
         // The title bar starts at the window's top edge; the native traffic
         // lights are re-centred on its midline by the lifecycle bridge.
         .ignoresSafeArea(.container, edges: .top)
@@ -508,6 +512,10 @@ struct EditorView: View {
             .animation(SpringMotion.fade, value: hostActions.errorRevision)
             .zIndex(20)
         }
+    }
+
+    private var editorPresentations: some View {
+        editorWindowContent
         .sheet(item: $pendingRecordingImport) { batch in
             EditorRecordingImportSheet(previews: batch.previews, initialTime: recordingImportTime,
                 playheadTime: playbackController.outputTime, outputDuration: mediaSession.outputDuration) { options, time in
@@ -569,6 +577,10 @@ struct EditorView: View {
             AppDialog(title: "场景预设", message: stylePresetNotice ?? "", symbol: "rectangle.3.group",
                       actions: [.init(id: "acknowledge", title: "知道了", role: .primary)])
         }
+    }
+
+    private var editorCommands: some View {
+        editorPresentations
         .onReceive(EditorMenuBridge.shared.exportRequest) { _ in
             // 菜单栏 ⌘E 与工具栏导出按钮同一条路径。
             presentExport(scope: .fullProject)
@@ -617,6 +629,10 @@ struct EditorView: View {
                 NSApplication.shared.terminate(nil)
             }
         }
+    }
+
+    private var editorPlayback: some View {
+        editorCommands
         .task(id: editorMediaRequest) {
             await mediaSession.prepare(editorMediaRequest)
         }
@@ -662,6 +678,10 @@ struct EditorView: View {
         .onChange(of: mediaSession.cameraTimingErrorMessage) { _, message in
             if let message { hostActions.reportError(message) }
         }
+    }
+
+    var body: some View {
+        editorPlayback
         .onAppear {
             EditorMenuBridge.shared.currentRecordingSourceID = { [mediaSession, playbackController] in
                 mediaSession.sourceID(at: playbackController.latestOutputTime)
@@ -1913,7 +1933,7 @@ struct EditorView: View {
         guard spaceKeyMonitor == nil else { return }
         spaceKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard event.window?.identifier?.rawValue
-                    == "cn.laogou.dogsc.editor-window", NSApp.modalWindow == nil,
+                    == "local.srec.app.editor-window", NSApp.modalWindow == nil,
                   !event.targetsPresentedContent else { return event }
             if event.keyCode == 53, isCropping {
                 discardCrop()
@@ -1931,7 +1951,7 @@ struct EditorView: View {
                exportModifiers == [.option],
                !event.isARepeat {
                 guard event.window?.identifier?.rawValue
-                        == "cn.laogou.dogsc.editor-window" else { return event }
+                        == "local.srec.app.editor-window" else { return event }
                 if let textView = NSApplication.shared.keyWindow?.firstResponder as? NSTextView,
                    textView.isEditable {
                     return event
@@ -2036,7 +2056,7 @@ struct EditorView: View {
             matching: [.leftMouseDown, .rightMouseDown]
         ) { event in
             guard event.window?.identifier?.rawValue
-                    == "cn.laogou.dogsc.editor-window",
+                    == "local.srec.app.editor-window",
                   !event.targetsPresentedContent else { return event }
             let targetsTextInput = (isEditingTitle && titleInputRegion.contains(event))
                 || mouseEventTargetsTextInput(event)

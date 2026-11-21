@@ -307,7 +307,7 @@ final class SharedPreviewEngine: NSObject, @unchecked Sendable {
     /// rather than inheriting a worker pool with no per-job drain. Submitted
     /// GPU commands retain their own resources until completion.
     let renderQueue = DispatchQueue(
-        label: "cn.laogou.dogsc.preview-render",
+        label: "local.srec.app.preview-render",
         qos: .userInitiated,
         autoreleaseFrequency: .workItem
     )

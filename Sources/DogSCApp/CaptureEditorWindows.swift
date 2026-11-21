@@ -5,10 +5,10 @@ import OSLog
 import RecorderCore
 
 let recorderEditorWindowIdentifier = NSUserInterfaceItemIdentifier(
-    "cn.laogou.dogsc.editor-window"
+    "local.srec.app.editor-window"
 )
 
-/// Only the editor's owner may opt a DogSC window into screen capture. Keeping
+/// Only the editor's owner may opt a SREC window into screen capture. Keeping
 /// the rest of the process excluded also covers helper windows opened mid-take.
 @MainActor
 final class CaptureEditorWindows {
@@ -39,7 +39,7 @@ final class CaptureEditorWindows {
 /// gate serializes that update with pause/resume/stop and explicit visibility.
 @MainActor
 final class CaptureEditorWindowRefresh {
-    private let logger = Logger(subsystem: "cn.laogou.dogsc", category: "capture-editor")
+    private let logger = Logger(subsystem: "local.srec.app", category: "capture-editor")
     private var runID: RecordingRunID?
     private var configuration: CaptureConfiguration?
     private var appliedConfiguration: CaptureConfiguration?

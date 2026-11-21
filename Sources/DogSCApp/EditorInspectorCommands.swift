@@ -180,7 +180,7 @@ extension EditorInspectorView {
     static let savedLayoutPresetsKey = "layout-presets"
 
     static var presetsDefaults: UserDefaults {
-        UserDefaults(suiteName: "cn.laogou.dogsc") ?? .standard
+        UserDefaults(suiteName: "local.srec.app") ?? .standard
     }
 
     static func loadSavedLayoutPresets() -> [SavedLayoutPreset] {

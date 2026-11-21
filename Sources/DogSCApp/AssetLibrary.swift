@@ -12,7 +12,7 @@ import RecorderCore
 @MainActor
 final class AssetLibrary: ObservableObject {
     static let shared = AssetLibrary()
-    static let folderKey = "cn.laogou.dogsc.asset-library-folder"
+    static let folderKey = "local.srec.app.asset-library-folder"
 
     struct RemoteSource: Codable, Equatable, Sendable {
         var url: String
@@ -96,7 +96,7 @@ final class AssetLibrary: ObservableObject {
         }
         let movies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        return movies.appendingPathComponent("DogSC", isDirectory: true)
+        return movies.appendingPathComponent("SREC", isDirectory: true)
             .appendingPathComponent("素材库", isDirectory: true)
     }
 
@@ -121,7 +121,7 @@ final class AssetLibrary: ObservableObject {
         return url
     }
 
-    private var indexURL: URL { folder.appendingPathComponent(".dogsc-library.json") }
+    private var indexURL: URL { folder.appendingPathComponent(".srec-library.json") }
 
     nonisolated static func fileKey(_ path: String) -> String {
         URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path

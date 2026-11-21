@@ -9,12 +9,12 @@ final class MicrophoneRecorder: NSObject,
     AVCaptureAudioDataOutputSampleBufferDelegate,
     @unchecked Sendable {
     private static let logger = Logger(
-        subsystem: "cn.laogou.dogsc",
+        subsystem: "local.srec.app",
         category: "microphone-recorder"
     )
     private let session = AVCaptureSession()
     private let levelOutput = AVCaptureAudioDataOutput()
-    private let sessionQueue = DispatchQueue(label: "cn.laogou.dogsc.microphone")
+    private let sessionQueue = DispatchQueue(label: "local.srec.app.microphone")
     private let sessionQueueKey = DispatchSpecificKey<UInt8>()
 
     // sessionQueue-confined state

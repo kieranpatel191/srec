@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
 
-/// EDT-068: sound effects DogSC makes itself, so the AI can score a motion
+/// EDT-068: sound effects SREC makes itself, so the AI can score a motion
 /// (whoosh in, hit on the title, shimmer, click) without fetching anything.
 /// A sound is a list of short layered events; each event is a few
 /// oscillators or filtered noise with an envelope and a pitch glide.

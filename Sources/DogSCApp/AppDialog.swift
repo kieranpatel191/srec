@@ -364,7 +364,7 @@ enum AppDialogPresenter {
         panel.hidesOnDeactivate = true
         panel.level = NSWindow.Level(rawValue: max(NSWindow.Level.modalPanel.rawValue, owner?.level.rawValue ?? 0) + 1)
         panel.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
-        panel.identifier = NSUserInterfaceItemIdentifier("dogsc.app-dialog")
+        panel.identifier = NSUserInterfaceItemIdentifier("srec.app-dialog")
         appLocalizeWindowTitle(panel, dialog.title)
         host.view.layoutSubtreeIfNeeded()
         let size = host.view.fittingSize

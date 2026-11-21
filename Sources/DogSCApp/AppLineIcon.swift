@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// DogSC's one icon set (EDT-078, the 编辑器第二版 sheet): a 20-unit grid with
+/// SREC's one icon set (EDT-078, the 编辑器第二版 sheet): a 20-unit grid with
 /// content inside the middle 15 units, 1.5 strokes with round caps and
 /// joins, 2-unit corners on boxes, open line drawings. Only play, pause and
 /// stop are solid. The line weight stays the same at every size.

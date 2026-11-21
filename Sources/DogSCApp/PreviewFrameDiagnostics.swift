@@ -4,7 +4,7 @@ import os
 import QuartzCore
 
 /// Explicit, bounded diagnostics. Release does nothing unless launched with
-/// DOGSC_PREVIEW_DIAGNOSTICS=1; no per-second production logs or frame images.
+/// SREC_PREVIEW_DIAGNOSTICS=1; no per-second production logs or frame images.
 /// All shared state is lock-protected, and CI waits run on a utility collector,
 /// never the main actor or the serial composition/presentation queue.
 final class PreviewFrameDiagnostics: @unchecked Sendable {
@@ -51,11 +51,11 @@ final class PreviewFrameDiagnostics: @unchecked Sendable {
     private var lastEpoch: UInt64?
     private var captureCount: UInt64 = 0
     private var pendingRenderInfo = 0
-    private let collector = DispatchQueue(label: "cn.laogou.dogsc.preview-diagnostics", qos: .utility)
-    private static let logger = Logger(subsystem: "cn.laogou.dogsc", category: "preview-diagnostics")
+    private let collector = DispatchQueue(label: "local.srec.app.preview-diagnostics", qos: .utility)
+    private static let logger = Logger(subsystem: "local.srec.app", category: "preview-diagnostics")
 
     static func configured() -> PreviewFrameDiagnostics? {
-        ProcessInfo.processInfo.environment["DOGSC_PREVIEW_DIAGNOSTICS"] == "1"
+        ProcessInfo.processInfo.environment["SREC_PREVIEW_DIAGNOSTICS"] == "1"
             ? PreviewFrameDiagnostics() : nil
     }
 

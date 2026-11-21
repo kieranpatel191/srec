@@ -29,7 +29,7 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
     private let maximumH264CaptureDimensions: CaptureDimensions
 
     private let sampleQueue = DispatchQueue(
-        label: "cn.laogou.dogsc.capture",
+        label: "local.srec.app.capture",
         // ScreenCaptureKit delivery is deadline-sensitive: lowering this queue
         // to userInitiated let the desktop stay at 118.92 Hz but reduced actual
         // captured delivery to 32.21 fps. Keep only this tiny ingress callback

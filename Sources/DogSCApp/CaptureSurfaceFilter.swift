@@ -3,7 +3,7 @@ import OSLog
 import RecorderCore
 import ScreenCaptureKit
 
-let captureSurfaceFilterLogger = Logger(subsystem: "cn.laogou.dogsc", category: "capture-filter")
+let captureSurfaceFilterLogger = Logger(subsystem: "local.srec.app", category: "capture-filter")
 
 /// One policy for initial capture, visibility controls and editor appearance.
 /// The exception API includes windows of excluded apps and excludes windows of

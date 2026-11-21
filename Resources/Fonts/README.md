@@ -2,7 +2,7 @@
 
 Copyright © 2020–2023 Alibaba (China) Co., Ltd.
 
-Unmodified official OTF files, Regular / Medium / SemiBold. Used only for DogSC interface typography; not sold separately. Process registration only, no system installation. See the complete, unchanged legal notice in LICENSE.txt. This is a free commercial font under its own legal notice, not an OFL font.
+Unmodified official OTF files, Regular / Medium / SemiBold. Used only for SREC interface typography; not sold separately. Process registration only, no system installation. See the complete, unchanged legal notice in LICENSE.txt. This is a free commercial font under its own legal notice, not an OFL font.
 
 Official portal: https://www.alibabafonts.com/
 Official distribution: https://fonts.alibabadesign.com/AlibabaPuHuiTi-3.zip

@@ -11,14 +11,13 @@ struct ProjectOpenSnapshot: Sendable {
     let cameraRecordingURL: URL?
     let microphoneRecordingURL: URL?
     let pointerEvents: [PointerEventRecord]
-    let wasInterrupted: Bool
-    let warnings: [String]
+    var warnings: [String]
 
     var isSaved: Bool {
         !ProjectStore.isWorkingProject(normalizedURL)
     }
 
-    static func load(at packageURL: URL) throws -> ProjectOpenSnapshot {
+    static func load(at packageURL: URL, preservingRecoveryAssets: Bool = false) throws -> ProjectOpenSnapshot {
         try Task.checkCancellation()
         let normalizedURL = packageURL.lastPathComponent == "project.json"
             ? packageURL.deletingLastPathComponent()
@@ -237,7 +236,7 @@ struct ProjectOpenSnapshot: Sendable {
         try Task.checkCancellation()
         // Recovery already lost one revision; its older snapshot may not name
         // every directory the lost one still used, so nothing is collected.
-        if !loaded.recoveredFromPreviousRevision {
+        if !loaded.recoveredFromPreviousRevision && !wasInterrupted && !preservingRecoveryAssets {
             let collected = ProjectStore.collectUnusedImportedSources(
                 project: project,
                 session: loaded.session
@@ -255,7 +254,6 @@ struct ProjectOpenSnapshot: Sendable {
             cameraRecordingURL: cameraRecordingURL,
             microphoneRecordingURL: microphoneRecordingURL,
             pointerEvents: pointerEvents,
-            wasInterrupted: wasInterrupted,
             warnings: warnings
         )
     }

@@ -582,6 +582,9 @@ struct ExportSheet: View {
                     placeRow
                 }
             }
+            if let package = mediaSession.prepared?.request.packageURL {
+                ProjectDeliveryHistoryView(packageURL: package)
+            }
             if let message = statusMessage {
                 Text(message.text)
                     .font(.appUI(size: 12))
@@ -867,6 +870,9 @@ struct ExportSheet: View {
                     .buttonStyle(.appSheet)
                     .accessibilityLabel(appLocalized("在 Finder 中显示导出文件"))
                 }
+                if let warning = exporter.deliveryRecordWarning {
+                    Text(warning).font(.caption).foregroundStyle(.secondary)
+                }
                 Button { showsSupportSheet = true } label: {
                     HStack(spacing: 6) {
                         AppLineIcon(kind: .cup, size: 13)
@@ -992,8 +998,7 @@ struct ExportSheet: View {
 
     private var preparedMixHasAudio: Bool {
         guard let composition = mediaSession.prepared?.composition else { return false }
-        return composition.systemAudioTrack != nil
-            || composition.microphoneAudioTrack != nil
+        return !composition.mixedAudioTracks.isEmpty
     }
 
     private var frameRateBinding: Binding<OutputFrameRate> {
@@ -1061,6 +1066,9 @@ struct ExportSheet: View {
         }
         do {
             let project = editorStore.project
+            if let url = selectedOutputURL, FileManager.default.fileExists(atPath: url.path) {
+                refreshSuggestedOutputURL()
+            }
             guard let outputURL = selectedOutputURL else {
                 requestErrorMessage = appLocalized("请先选择导出保存位置。")
                 return
@@ -1068,7 +1076,7 @@ struct ExportSheet: View {
             let request = try EditorExportRequestBuilder.make(editorSessionID: editorStore.sessionID, project: project,
                 prepared: preparedMedia, wallpaper: wallpaperURLResolver, projectAsset: projectAssetURLResolver,
                 outputURL: outputURL, outputKind: selectedOutputKind, range: exportScope.outputRange,
-                allowsReplacingOutput: true)
+                allowsReplacingOutput: false)
             ExportSheetSession.activeOutputURL = outputURL
             ExportSheetSession.activeOutputKind = selectedOutputKind
             ExportSheetSession.activeDuration = exportScope.outputRange?.duration ?? mediaSession.outputDuration

@@ -160,6 +160,17 @@ struct TimestampedWaveformAccumulator: Equatable, Sendable {
 /// derived from the files that actually exist, never from the recorder setup
 /// toggles that happened to be active when the project was created.
 enum MediaAnalyzer {
+    static func hasUsableVideo(_ url: URL) async -> Bool {
+        let asset = AVURLAsset(url: url)
+        do {
+            let tracks = try await asset.loadTracks(withMediaType: .video)
+            let duration = try await asset.load(.duration)
+            return !tracks.isEmpty && duration.isNumeric && duration.seconds > 0.01
+        } catch {
+            return false
+        }
+    }
+
     /// Immutable metadata handed to one decoder worker. No reader is shared
     /// with the task that loaded the track.
     private struct WaveformSource: @unchecked Sendable {
@@ -169,7 +180,7 @@ enum MediaAnalyzer {
 
     /// Produces normalized peak samples from the actual PCM stream. Silence is
     /// represented as zero; the UI must not manufacture a minimum green bar.
-    static func waveform(_ url: URL?, sampleCount: Int = 160) async throws -> [Double] {
+    static func waveform(_ url: URL?, sampleCount: Int = 160, stopAtFirstSignal: Bool = false) async throws -> [Double] {
         let count = max(sampleCount, 1)
         guard let url, FileManager.default.fileExists(atPath: url.path) else {
             throw MediaAnalysisError.missingAudioTrack
@@ -194,13 +205,13 @@ enum MediaAnalyzer {
         let source = WaveformSource(asset: asset, track: track)
         return try await MediaWaveformWork().run { cancellation in
             try readWaveform(asset: source.asset, track: source.track, timeRange: trackTimeRange,
-                             sampleRate: sampleRate, channels: channels, count: count,
+                             sampleRate: sampleRate, channels: channels, count: count, stopAtFirstSignal: stopAtFirstSignal,
                              cancellation: cancellation)
         }
     }
 
     private static func readWaveform(asset: AVAsset, track: AVAssetTrack, timeRange: MediaTimeRange,
-                                     sampleRate: Double, channels: Int, count: Int,
+                                     sampleRate: Double, channels: Int, count: Int, stopAtFirstSignal: Bool,
                                      cancellation: ExportCancellationLatch) throws -> [Double] {
         if cancellation.isRequested { throw CancellationError() }
         let reader = try AVAssetReader(asset: asset)
@@ -228,6 +239,7 @@ enum MediaAnalyzer {
             timeRange: timeRange,
             sampleCount: count
         )
+        var decodedPCM = false
         while reader.status == .reading, let sampleBuffer = output.copyNextSampleBuffer() {
             if cancellation.isRequested { throw CancellationError() }
             let presentationTime = sampleBuffer.presentationTimeStamp.seconds
@@ -243,24 +255,39 @@ enum MediaAnalyzer {
                 totalLengthOut: &totalLength,
                 dataPointerOut: &pointer
             )
-            guard status == kCMBlockBufferNoErr, let pointer, totalLength >= MemoryLayout<Int16>.size else {
-                continue
+            let size = CMBlockBufferGetDataLength(blockBuffer)
+            guard size >= MemoryLayout<Int16>.size else { continue }
+            func record(_ raw: UnsafeRawBufferPointer) throws {
+                let pcm = raw.bindMemory(to: Int16.self)
+                guard pcm.count >= channels else { return }
+                try accumulator.record(interleavedPCM: pcm, channels: channels, sampleRate: sampleRate,
+                                       startingAt: presentationTime)
+                decodedPCM = true
             }
-
-            let rawBuffer = UnsafeRawBufferPointer(start: pointer, count: totalLength)
-            let pcm = rawBuffer.bindMemory(to: Int16.self)
-            try accumulator.record(
-                interleavedPCM: pcm,
-                channels: channels,
-                sampleRate: sampleRate,
-                startingAt: presentationTime
-            )
+            if status == kCMBlockBufferNoErr, let pointer, lengthAtOffset == size {
+                try record(UnsafeRawBufferPointer(start: pointer, count: size))
+            } else {
+                // CoreMedia does not guarantee all PCM lives in its first block.
+                var copy = Data(count: size)
+                try copy.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) in
+                    guard let address = raw.baseAddress,
+                          CMBlockBufferCopyDataBytes(blockBuffer, atOffset: 0, dataLength: size,
+                                                     destination: address) == kCMBlockBufferNoErr else {
+                        throw MediaAnalysisError.cannotReadAudio
+                    }
+                    try record(UnsafeRawBufferPointer(raw))
+                }
+            }
+            if stopAtFirstSignal, accumulator.normalizedSamples.contains(where: { $0 > 0 }) {
+                return accumulator.normalizedSamples
+            }
         }
 
         if reader.status == .failed {
             throw MediaAnalysisError.readerFailed(reader.error?.localizedDescription ?? "未知错误")
         }
         if cancellation.isRequested { throw CancellationError() }
+        if stopAtFirstSignal && !decodedPCM { throw MediaAnalysisError.cannotReadAudio }
         return accumulator.normalizedSamples
     }
 

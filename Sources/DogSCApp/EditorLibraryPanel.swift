@@ -11,12 +11,14 @@ import UniformTypeIdentifiers
 /// dropped files. Pages swap with a short crossfade.
 struct EditorLibraryPanel: View {
     enum Page: String, CaseIterable, Identifiable {
+        case production = "制作"
         case media = "素材"
         case subtitles = "字幕"
         case ai = "AI"
         var id: String { rawValue }
         var symbol: String {
             switch self {
+            case .production: "list.bullet.rectangle"
             case .media: "photo.on.rectangle"
             case .subtitles: "captions.bubble"
             case .ai: "sparkles"
@@ -24,6 +26,7 @@ struct EditorLibraryPanel: View {
         }
         var lineIcon: AppLineIcon.Kind {
             switch self {
+            case .production: .presets
             case .media: .photoAdd
             case .subtitles: .list
             case .ai: .sparkle
@@ -36,8 +39,9 @@ struct EditorLibraryPanel: View {
 
     @ObservedObject var editorStore: EditorStore
     let playback: EditorPlaybackController
+    let production: ProductionWorkspacePane
     let onCollapse: () -> Void
-    @AppStorage(EditorLibraryPanel.pageKey) private var pageRaw = Page.media.rawValue
+    @AppStorage(EditorLibraryPanel.pageKey) private var pageRaw = Page.production.rawValue
     @State private var isDropTargeted = false
     @State private var visitedPages: Set<Page> = []
     @Namespace private var underline
@@ -55,6 +59,7 @@ struct EditorLibraryPanel: View {
                 // EDT-061: pages stay alive in one stack and only fade and
                 // shift a little; nothing is rebuilt or resized, so the swap
                 // cannot tear. A page is created the first time it is shown.
+                if page == .production { production }
                 pageLayer(.media) {
                     VStack(spacing: 0) {
                         GeometryReader { viewport in
@@ -1389,7 +1394,7 @@ private struct LibraryTabButton: View {
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(selected || hovered ? EditorTheme.primaryText : EditorTheme.secondaryText)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 5)
                 .frame(height: 40)
                 .background(
                     RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous)

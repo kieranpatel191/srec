@@ -69,7 +69,8 @@ enum TutorialRecipeApplication {
     @MainActor
     static func apply(_ items: [TutorialRecipeItem], in store: EditorStore, package: URL,
                       expectedRevision: UInt64, duration: Double, runtime: SOPCComparisonRuntime = .bundled,
-                      progress: (Int, Int) -> Void = { _, _ in }, validate: () throws -> Void = {}) async throws {
+                      progress: (Int, Int) -> Void = { _, _ in },
+                      beforeCommit: ([UUID]) throws -> Void = { _ in }, validate: () throws -> Void = {}) async throws {
         let project = store.project
         func checkCurrent() throws {
             try Task.checkCancellation()
@@ -144,6 +145,9 @@ enum TutorialRecipeApplication {
             published.append(target)
         }
         try checkCurrent()
+        let previousIDs = Set(project.timeline.animationClips.map(\.id) + project.timeline.videoClips.map(\.id))
+        let addedIDs = (draft.project.timeline.animationClips.map(\.id) + draft.project.timeline.videoClips.map(\.id)).filter { !previousIDs.contains($0) }
+        try beforeCommit(addedIDs)
         try store.replaceTimeline(with: draft.project.timeline, actionName: appLocalized("应用教程配方"), discreteUndo: true)
         committed = true
     }

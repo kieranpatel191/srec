@@ -16,6 +16,7 @@ struct TutorialRecipePanel: View {
     let enteringTime: Double
     @Binding var preview: TutorialRecipePreview?
     let currentPackage: () -> URL?
+    let flushProject: (URL) async throws -> Void
     let onFinish: (Bool) -> Void
 
     @AppStorage("srec.captions.language") private var language = Locale.preferredLanguages.first ?? "zh-CN"
@@ -25,6 +26,19 @@ struct TutorialRecipePanel: View {
     @State private var items: [TutorialRecipeItem] = []
     @State private var focus: UUID?
     @State private var times: [UUID: String] = [:]
+    @State private var basis: String?
+    @State private var presetID: UUID?
+    @State private var committing: [UUID] = []
+    @State private var savedDraft: TutorialProductionDraft?
+    @State private var token: UUID?
+    @State private var loaded = false
+    @State private var finished = false
+    @State private var saveError = ""
+    @State private var presets: [SavedTutorialRecipe] = []
+    @State private var naming = false
+    @State private var presetName = ""
+    @State private var nameError = ""
+    @State private var confirmingDiscard = false
     @State private var draftRevision: UInt64?
     @State private var draftGeneration: UInt64?
     @State private var evidenceCache: (key: SOPCCardCanvas.EvidenceKey, whisper: Bool, cues: [SOPCCardNarration])?
@@ -33,10 +47,16 @@ struct TutorialRecipePanel: View {
     @State private var progress = ""
     @State private var message = ""
 
+    private var snapshot: TutorialProductionDraft {
+        TutorialProductionDraft(recipe: recipe, presetID: presetID, prompt: prompt, items: items,
+                                focused: focus, timeInputs: times, basis: basis, committing: committing)
+    }
+
     private var chosen: [TutorialRecipeItem] { items.filter(\.isSelected) }
     private var activeIndex: Int? { items.firstIndex { $0.id == focus } }
     private var validation: String? {
         guard !chosen.isEmpty else { return nil }
+        if media.prepared == nil { return appLocalized("正在准备工程媒体…") }
         if draftGeneration != media.prepared?.generation || draftRevision != store.revision {
             return appLocalized("时间线已更改，请重新生成安排。")
         }
@@ -57,8 +77,22 @@ struct TutorialRecipePanel: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(appLocalized("教程配方")).font(.headline)
-                        .accessibilityIdentifier("tutorial.recipe.panel")
+                    HStack {
+                        Text(appLocalized("教程配方")).font(.headline)
+                            .accessibilityIdentifier("tutorial.recipe.panel")
+                        Spacer()
+                        if snapshot.hasWork {
+                            Menu {
+                                Button(appLocalized("存为我的配方…"), action: startNaming)
+                                    .accessibilityIdentifier("tutorial.recipe.savePreset")
+                                Button(appLocalized("放弃工程草稿…"), role: .destructive) { confirmingDiscard = true }
+                                    .accessibilityIdentifier("tutorial.recipe.discard")
+                            } label: { Image(systemName: "ellipsis.circle") }
+                                .menuStyle(.borderlessButton).fixedSize()
+                                .accessibilityLabel(appLocalized("管理教程配方")).accessibilityIdentifier("tutorial.recipe.manage")
+                                .disabled(work != nil || !loaded)
+                        }
+                    }
                     if items.isEmpty {
                         setup
                     } else {
@@ -74,25 +108,50 @@ struct TutorialRecipePanel: View {
             Divider()
             footer.padding(12)
         }
+        .onAppear(perform: restore)
+        .onChange(of: snapshot) { _, _ in persist() }
+        .onChange(of: media.prepared?.generation) { _, _ in reconcileBasis() }
+        .alert(appLocalized("放弃这个工程的教程草稿？"), isPresented: $confirmingDiscard) {
+            Button(appLocalized("继续编辑"), role: .cancel) {}
+            Button(appLocalized("放弃草稿"), role: .destructive) { discard() }
+        } message: { Text(appLocalized("已应用的时间线片段和我的配方会保留。")) }
+        .sheet(isPresented: $naming) { nameSheet }
         .onChange(of: TutorialRecipePreview(items: items, focused: focus)) { _, next in
-            preview = next.items.isEmpty ? nil : next
+            preview = next.items.isEmpty || draftRevision == nil ? nil : next
         }
-        .onChange(of: store.revision) { _, revision in
-            if work == nil, let draftRevision, draftRevision != revision {
-                resetDraft()
-                message = appLocalized("时间线已更改，请重新生成安排。")
-            }
-        }
+        .onChange(of: store.revision) { _, _ in reconcileBasis() }
         .onDisappear {
             invalidateJob()
+            if loaded && !finished { persist() }
             preview = nil
         }
     }
 
+    private var presetSelection: Binding<String> {
+        Binding(get: {
+            if let presetID, presets.contains(where: { $0.id == presetID }) { return presetID.uuidString }
+            return recipe.rawValue
+        }, set: { value in
+            if let selected = presets.first(where: { $0.id.uuidString == value }) {
+                recipe = selected.recipe
+                prompt = selected.prompt
+                presetID = selected.id
+            } else if let base = TutorialRecipe(rawValue: value) {
+                recipe = base
+                presetID = nil
+            }
+        })
+    }
+
     private var setup: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker(appLocalized("选择教程配方"), selection: $recipe) {
-                ForEach(TutorialRecipe.allCases) { option in Text(option.title).tag(option) }
+            Picker(appLocalized("选择教程配方"), selection: presetSelection) {
+                ForEach(TutorialRecipe.allCases) { option in Text(option.title).tag(option.rawValue) }
+                if !presets.isEmpty {
+                    Section(appLocalized("我的配方")) {
+                        ForEach(presets) { saved in Text(verbatim: saved.name).tag(saved.id.uuidString) }
+                    }
+                }
             }.pickerStyle(.menu).accessibilityIdentifier("tutorial.recipe.preset")
             Text(appLocalized("整体要求")).font(.caption).foregroundStyle(.secondary)
             TextField(appLocalized("例如：突出操作步骤，片尾回顾交付要点"), text: $prompt, axis: .vertical)
@@ -103,7 +162,7 @@ struct TutorialRecipePanel: View {
     private var reviewList: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Text(recipe.title).font(.subheadline.weight(.semibold))
+                Text(verbatim: presets.first(where: { $0.id == presetID })?.name ?? recipe.title).font(.subheadline.weight(.semibold))
                 Spacer()
                 Button(appLocalized("调整要求")) { resetDraft() }.buttonStyle(.link)
                     .accessibilityIdentifier("tutorial.recipe.back")
@@ -175,6 +234,7 @@ struct TutorialRecipePanel: View {
 
     private func show(_ item: TutorialRecipeItem) {
         // Start on a legible frame; the normal transport still previews the entrance.
+        guard draftRevision == store.revision, draftGeneration == media.prepared?.generation else { return }
         playback.seek(to: min(media.outputDuration, item.start + min(0.85, item.duration / 2)), pausing: true)
     }
 
@@ -188,23 +248,155 @@ struct TutorialRecipePanel: View {
         VStack(alignment: .leading, spacing: 7) {
             if work != nil {
                 HStack { ProgressView().controlSize(.small); Text(verbatim: progress).font(.caption) }
-            } else if let info = validation ?? (message.isEmpty ? nil : message) {
+            } else if let info = !saveError.isEmpty ? saveError : (validation ?? (message.isEmpty ? nil : message)) {
                 Text(verbatim: info).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                     .accessibilityIdentifier("tutorial.recipe.status")
             }
             HStack {
-                Button(appLocalized("取消")) { finish(applied: false) }.accessibilityIdentifier("tutorial.recipe.cancel")
+                Button(appLocalized(snapshot.hasWork && work == nil ? "稍后继续" : "取消")) {
+                    if !loaded || persist() { finish(applied: false) }
+                }.accessibilityIdentifier("tutorial.recipe.cancel")
                 Spacer()
-                if items.isEmpty {
+                if !loaded && !saveError.isEmpty {
+                    Button(appLocalized("备份草稿并重建"), action: recoverUnreadableDraft)
+                        .accessibilityIdentifier("tutorial.recipe.recover")
+                } else if !committing.isEmpty && snapshot.isCommitted(in: store.project.timeline) {
+                    Button(appLocalized("保存到工程"), action: retryFlush)
+                        .disabled(work != nil).accessibilityIdentifier("tutorial.recipe.retrySave")
+                } else if items.isEmpty {
                     Button(appLocalized("生成安排"), action: analyze)
-                        .disabled(work != nil || media.prepared == nil)
+                        .disabled(work != nil || media.prepared == nil || !loaded)
                         .buttonStyle(.borderedProminent).accessibilityIdentifier("tutorial.recipe.analyze")
                 } else {
                     Button(String(format: appLocalized("应用所选（%d）"), chosen.count), action: apply)
-                        .disabled(work != nil || chosen.isEmpty || validation != nil)
+                        .disabled(work != nil || chosen.isEmpty || validation != nil || !loaded || !saveError.isEmpty)
                         .buttonStyle(.borderedProminent).accessibilityIdentifier("tutorial.recipe.apply")
                 }
             }
+        }
+    }
+
+    private var nameSheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(appLocalized("存为我的配方")).font(.headline)
+            Text(appLocalized("在其他教程中沿用这个风格和整体要求。")).font(.callout).foregroundStyle(.secondary)
+            TextField(appLocalized("配方名称"), text: $presetName)
+                .textFieldStyle(.roundedBorder).accessibilityIdentifier("tutorial.recipe.name")
+            if !nameError.isEmpty { Text(verbatim: nameError).foregroundStyle(.secondary) }
+            HStack {
+                Spacer()
+                Button(appLocalized("取消")) { naming = false }.keyboardShortcut(.cancelAction)
+                Button(appLocalized("保存"), action: savePreset)
+                    .disabled(presetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .keyboardShortcut(.defaultAction).accessibilityIdentifier("tutorial.recipe.confirmPreset")
+            }
+        }.padding(20).frame(width: 335)
+    }
+
+    private func startNaming() {
+        presetName = presets.first(where: { $0.id == presetID })?.name ?? ""
+        nameError = ""
+        naming = true
+    }
+
+    private func savePreset() {
+        do {
+            let existing = presets.first { $0.id == presetID }
+            let updating = existing?.name.localizedCaseInsensitiveCompare(presetName.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
+            let saved = try SavedTutorialRecipe.save(name: presetName, recipe: recipe, prompt: prompt,
+                                                     updating: updating ? presetID : nil)
+            presets = try SavedTutorialRecipe.all()
+            presetID = saved.id
+            naming = false
+        } catch { nameError = appErrorDescription(error) }
+    }
+
+    private func restore() {
+        guard !loaded && !finished else { return }
+        do {
+            presets = try SavedTutorialRecipe.all()
+        } catch { message = appErrorDescription(error) }
+        do {
+            if let record = try TutorialRecipeWorkspace.read(in: package) {
+                let draft = record.draft
+                savedDraft = draft
+                token = record.token
+                recipe = draft.recipe
+                presetID = draft.presetID
+                prompt = draft.prompt
+                items = draft.items
+                focus = draft.focused
+                times = draft.timeInputs
+                basis = draft.basis
+                committing = draft.isCommitted(in: store.project.timeline) ? draft.committing : []
+                message = appLocalized("已恢复工程草稿。")
+            }
+            loaded = true
+            reconcileBasis()
+            if !committing.isEmpty { retryFlush() }
+        } catch { saveError = appErrorDescription(error) }
+    }
+
+    @discardableResult
+    private func persist() -> Bool {
+        guard loaded, !finished else { return false }
+        let next = snapshot
+        if next == savedDraft || (!next.hasWork && token == nil) { return true }
+        do {
+            token = try TutorialRecipeWorkspace.save(next, in: package, replacing: token)
+            savedDraft = next
+            saveError = ""
+            return true
+        } catch {
+            saveError = appErrorDescription(error)
+            return false
+        }
+    }
+
+    private func reconcileBasis() {
+        guard loaded, work == nil, !items.isEmpty, let prepared = media.prepared else { return }
+        if let current = try? TutorialRecipeWorkspace.basis(project: store.project, package: package, duration: prepared.outputDuration),
+           current == basis {
+            draftRevision = store.revision
+            draftGeneration = prepared.generation
+            preview = TutorialRecipePreview(items: items, focused: focus)
+        } else {
+            draftRevision = nil
+            draftGeneration = nil
+            preview = nil
+        }
+    }
+
+    private func recoverUnreadableDraft() {
+        do {
+            try TutorialRecipeWorkspace.preserveUnreadableDraft(in: package)
+            saveError = ""
+            restore()
+        } catch { saveError = appErrorDescription(error) }
+    }
+
+    private func discard() {
+        do {
+            try TutorialRecipeWorkspace.save(nil, in: package, replacing: token)
+            finished = true
+            finish(applied: false)
+        } catch { saveError = appErrorDescription(error) }
+    }
+
+    private func completeAppliedDraft() async throws {
+        try await flushProject(package)
+        try TutorialRecipeWorkspace.save(nil, in: package, replacing: token)
+        finished = true
+        finish(applied: true)
+    }
+
+    private func retryFlush() {
+        guard work == nil else { return }
+        progress = appLocalized("正在保存工程…")
+        work = Task { @MainActor in
+            defer { work = nil }
+            do { try await completeAppliedDraft() }
+            catch { saveError = appErrorDescription(error) }
         }
     }
 
@@ -220,6 +412,8 @@ struct TutorialRecipePanel: View {
         focus = nil
         draftRevision = nil
         draftGeneration = nil
+        basis = nil
+        committing = []
         times = [:]
         preview = nil
         message = ""
@@ -284,6 +478,7 @@ struct TutorialRecipePanel: View {
                     message = appLocalized("这段讲解没有合适的空位。可以调整要求后重试。")
                     return
                 }
+                basis = try TutorialRecipeWorkspace.basis(project: project, package: package, duration: duration)
                 draftRevision = revision
                 draftGeneration = prepared.generation
                 items = planned
@@ -312,6 +507,9 @@ struct TutorialRecipePanel: View {
                 try await TutorialRecipeApplication.apply(selected, in: store, package: package,
                     expectedRevision: revision, duration: media.outputDuration, progress: { done, total in
                         if jobID == id { progress = String(format: appLocalized("正在准备片段 %d/%d…"), done, total) }
+                    }, beforeCommit: { ids in
+                        committing = ids
+                        guard persist() else { throw SOPCComparisonError(saveError) }
                     }, validate: {
                         try Task.checkCancellation()
                         guard draftGeneration == media.prepared?.generation else {
@@ -320,7 +518,7 @@ struct TutorialRecipePanel: View {
                         guard currentPackage()?.standardizedFileURL == package.standardizedFileURL, jobID == id,
                               motionEnabled || selected.allSatisfy({ $0.kind == .step }) else { throw CancellationError() }
                     })
-                if jobID == id { finish(applied: true) }
+                if jobID == id { try await completeAppliedDraft() }
             } catch is CancellationError {
             } catch {
                 if jobID == id { message = appErrorDescription(error) }

@@ -27,7 +27,17 @@ enum ExportFileTransaction {
 
     static func promote(temporaryURL: URL, to finalURL: URL, allowsReplacement: Bool = true) throws {
         let fileManager = FileManager.default
-        if allowsReplacement && fileManager.fileExists(atPath: finalURL.path) {
+        if !allowsReplacement {
+            // Check and publish in one filesystem operation, including when two
+            // separate exports finish at exactly the same destination.
+            guard renamex_np(temporaryURL.path, finalURL.path, UInt32(RENAME_EXCL)) == 0 else {
+                let code = errno
+                if code == EEXIST { throw CocoaError(.fileWriteFileExists, userInfo: [NSURLErrorKey: finalURL]) }
+                throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+            }
+            return
+        }
+        if fileManager.fileExists(atPath: finalURL.path) {
             _ = try fileManager.replaceItemAt(finalURL, withItemAt: temporaryURL)
         } else {
             try fileManager.moveItem(at: temporaryURL, to: finalURL)

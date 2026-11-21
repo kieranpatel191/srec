@@ -402,18 +402,6 @@ extension AppModel {
         return size.int64Value > 0
     }
 
-    func isUsableVideoFile(_ url: URL) async -> Bool {
-        guard isNonemptyFile(url) else { return false }
-        let asset = AVURLAsset(url: url)
-        do {
-            let tracks = try await asset.loadTracks(withMediaType: .video)
-            let duration = try await asset.load(.duration)
-            return !tracks.isEmpty && duration.isNumeric && duration.seconds > 0.01
-        } catch {
-            return false
-        }
-    }
-
     func chooseProjectSaveDestination() async -> URL? {
         guard let sessionURL = currentSession?.packageURL else { return nil }
         let name = sanitizedProjectFilename(project.title) + ".dogscproject"

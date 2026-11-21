@@ -407,7 +407,7 @@ struct EditorView: View {
                         HStack(spacing: 0) {
                             Group {
                                 if showsLibraryPanel {
-                                    EditorLibraryPanel(editorStore: editorStore, playback: playbackController) {
+                                    EditorLibraryPanel(editorStore: editorStore, playback: playbackController, production: productionPane) {
                                         performWorkspaceReflow { showsLibraryPanel = false }
                                     }
                                     .frame(width: libraryPanelWidth)
@@ -1346,13 +1346,38 @@ struct EditorView: View {
         showsInspector = true
     }
 
+    private var productionPane: ProductionWorkspacePane {
+        ProductionWorkspacePane(store: editorStore, media: mediaSession, package: hostActions.projectPackageURL(),
+                                allowsEditing: !isCropping, openRecipe: openTutorialRecipe,
+                                openExport: { presentExport(scope: .fullProject) }) { item in
+            guard !isCropping else { return }
+            assetMonitor.returnToProgramme()
+            if let selection = item.selection {
+                prepareTemplateInsertion()
+                editorStore.selection = selection
+                if case .subtitle = selection { EditorLibraryPanel.remember(.subtitles) }
+            } else {
+                tutorialDraftPreview = nil
+                tutorialRecipeStart = nil
+                comparisonInsertionTime = nil
+                sceneInsertion = nil
+                teamInsertion = nil
+            }
+            playbackController.seek(to: item.time)
+        }
+    }
+
+    private func openTutorialRecipe() {
+        guard !isCropping, hostActions.projectPackageURL() != nil else { return }
+        assetMonitor.returnToProgramme()
+        prepareTemplateInsertion()
+        tutorialRecipeStart = playbackController.outputTime
+    }
+
     private var overlayActions: [RecorderMenuItem] {
         let saved = hostActions.projectPackageURL() != nil
         var items: [RecorderMenuItem] = [
-            .action("教程配方…", systemImage: "list.bullet.rectangle", isEnabled: saved) {
-                prepareTemplateInsertion()
-                tutorialRecipeStart = playbackController.outputTime
-            },
+            .action("教程配方…", systemImage: "list.bullet.rectangle", isEnabled: saved) { openTutorialRecipe() },
             .separator,
             .action("快捷键提示", systemImage: "keyboard", isEnabled: saved) { addTutorialOverlayAtPlayhead(.keycap) },
             .action("步骤标签", systemImage: "list.number", isEnabled: saved) { addTutorialOverlayAtPlayhead(.step) },
@@ -2229,6 +2254,7 @@ struct EditorView: View {
             TutorialRecipePanel(store: editorStore, media: mediaSession, playback: playbackController, package: package,
                                 enteringTime: start, preview: $tutorialDraftPreview,
                                 currentPackage: hostActions.projectPackageURL,
+                                flushProject: hostActions.flushTutorialProject,
                                 onFinish: { applied in
                 tutorialDraftPreview = nil
                 tutorialRecipeStart = nil

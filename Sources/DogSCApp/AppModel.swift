@@ -128,7 +128,12 @@ enum LegacyMotionDefaultsUpgrade {
 @MainActor
 final class AppModel: ObservableObject {
     let purpose: AppModelPurpose
-    @Published var phase: AppPhase = .setup
+    @Published var phase: AppPhase = .setup {
+        didSet {
+            if phase == .setup || phase == .editor { capturePackageLease = nil }
+        }
+    }
+    private var capturePackageLease: RecordingPackageLease?
     @Published var recorderTransitionStage = RecorderTransitionStage.idle
     let workspace: ProjectWorkspace
     let captureSetup: CaptureSetupController
@@ -576,6 +581,7 @@ final class AppModel: ObservableObject {
                     createdAt: recordingCreatedAt
                 )
                 workspace.activate(session: session, isSaved: false)
+                capturePackageLease = try RecordingPackageLease(at: session.packageURL)
                 recordingPerformanceMonitor = RecordingPerformanceMonitor(
                     volumeURL: session.packageURL
                 )
@@ -912,7 +918,7 @@ final class AppModel: ObservableObject {
             project.zoomAnimations = clippedZoom
             let recordingIsUsable: Bool
             if let recordingURL {
-                recordingIsUsable = await isUsableVideoFile(recordingURL)
+                recordingIsUsable = await MediaAnalyzer.hasUsableVideo(recordingURL)
                 guard recordingRuns.isCurrent(run.id) else { return }
             } else {
                 recordingIsUsable = false

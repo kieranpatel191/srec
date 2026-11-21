@@ -110,6 +110,7 @@ final class EditorHostActions: ObservableObject {
     private let importOverlayImageAction: () async -> String?
     private let pasteOverlayImageAction: () -> String?
     private let setErrorAction: (String?) -> Void
+    var flushTutorialProject: (URL) async throws -> Void = { _ in throw CancellationError() }
     private let saveProjectAction: () -> Void
     private let revealProjectAction: () -> Void
     private let exportSourceMediaAction: () -> Void
@@ -434,6 +435,11 @@ extension EditorSessionContext {
         }
         hostActions.projectPackageURL = { [weak model] in model?.currentSession?.packageURL }
         let wallpaperResolver = model.makeEditorWallpaperResolver()
+        hostActions.flushTutorialProject = { [weak model] package in
+            guard let model, model.editorSessionID == id.rawValue,
+                  model.currentSession?.packageURL.standardizedFileURL == package.standardizedFileURL,
+                  try await model.workspace.flush(model.project) != nil else { throw CancellationError() }
+        }
         self.init(
             id: id,
             document: model.projectDocument,

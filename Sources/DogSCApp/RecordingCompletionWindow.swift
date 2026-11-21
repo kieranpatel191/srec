@@ -335,6 +335,7 @@ private struct RecordingCompletionCard: View {
     @State private var duration: TimeInterval?
     @State private var dimensions: CGSize?
     @State private var loadingPreview = true
+    @State private var showsSoundReport = false
 
     var body: some View {
         Group {
@@ -440,6 +441,20 @@ private struct RecordingCompletionCard: View {
                 .foregroundStyle(EditorTheme.secondaryText)
                 .help(session.packageURL.path)
                 .padding(.horizontal, 6).padding(.top, 8)
+            }
+            if model.project.capture.recordsSystemAudio || model.project.capture.recordsMicrophone {
+                DisclosureGroup(isExpanded: $showsSoundReport) {
+                    if showsSoundReport {
+                        RecordingSoundReport(project: model.project, screen: model.recordingURL,
+                                             microphone: model.microphoneRecordingURL)
+                    }
+                } label: {
+                    Text(appLocalized("检查录制声音"))
+                }
+                .font(.appUI(size: 12)).foregroundStyle(EditorTheme.secondaryText)
+                .padding(.horizontal, 6).padding(.top, 8)
+                .accessibilityIdentifier("recording.completion.sound")
+                .onChange(of: showsSoundReport) { _, _ in DispatchQueue.main.async { layoutChanged() } }
             }
             if model.isResolvingCompletedRecording && model.recorderTransitionStage != .savingProject {
                 if exporter.isExporting {
@@ -609,7 +624,7 @@ private struct CompletionIconButtonStyle: ButtonStyle {
 }
 
 /// One bounded still-frame decode; the generator is isolated to this request.
-private final class RecordingCompletionPreviewRequest: @unchecked Sendable {
+final class RecordingCompletionPreviewRequest: @unchecked Sendable {
     private let generator: AVAssetImageGenerator
 
     init(asset: AVAsset) {

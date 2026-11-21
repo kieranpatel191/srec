@@ -358,6 +358,8 @@ actor ProjectRepository {
 struct RecoveryManifestInfo: Equatable, Sendable {
     let state: String
     let fileSize: Int64
+    var screenRelativePath: String = "media/screen-0001.mp4"
+    var frameRate: Int = 30
 }
 
 private struct RecoveryManifest: Codable, Sendable {
@@ -549,9 +551,9 @@ enum ProjectStore {
     /// never replace an existing project merely because two titles match.
     static func automaticSaveDestination(
         for project: RecorderProject,
-        session: RecordingSession
+        session: RecordingSession,
+        in folder: URL = savedProjectsFolder
     ) throws -> URL {
-        let folder = savedProjectsFolder
         try FileManager.default.createDirectory(
             at: folder,
             withIntermediateDirectories: true
@@ -844,8 +846,23 @@ enum ProjectStore {
         let fileSize = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
         return RecoveryManifestInfo(
             state: manifest.state,
-            fileSize: fileSize
+            fileSize: fileSize,
+            screenRelativePath: manifest.screenFile,
+            frameRate: manifest.targetFrameRate
         )
+    }
+
+    /// Only the recovery state changes. Preserve all original diagnostics and
+    /// any fields written by a newer capture backend.
+    static func markRecoveryArchived(in session: RecordingSession) throws {
+        let data = try Data(contentsOf: session.recoveryManifestURL)
+        guard var manifest = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        manifest["state"] = "recovered"
+        let encoded = try JSONSerialization.data(withJSONObject: manifest,
+            options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        try encoded.write(to: session.recoveryManifestURL, options: .atomic)
     }
 
     /// Appends one low-frequency sample without rewriting the growing history.
@@ -884,7 +901,7 @@ enum ProjectStore {
     }
 
     static func recoverableProjectURLs(
-        limit: Int = 8,
+        limit: Int = .max,
         recentCandidates: [URL]? = nil
     ) -> [URL] {
         var seen = Set<URL>()

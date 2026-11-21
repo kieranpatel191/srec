@@ -150,11 +150,12 @@ struct EditorExportAssets: Equatable, Sendable {
     }
 
     fileprivate var inputURLs: [URL] {
-        [source, camera, microphone, wallpaper]
-            .compactMap { $0?.url.standardizedFileURL }
-            + sceneWallpapers.values.map { $0.url.standardizedFileURL }
-            + stickers.values.map { $0.url.standardizedFileURL }
-            + additionalSources.values.flatMap { $0.all.map { $0.url.standardizedFileURL } }
+        var assets = [source, camera, microphone, wallpaper].compactMap { $0 }
+        assets.append(contentsOf: sceneWallpapers.values)
+        assets.append(contentsOf: stickers.values)
+        for files in timelineFiles.values { assets.append(contentsOf: files) }
+        for source in additionalSources.values { assets.append(contentsOf: source.all) }
+        return assets.map(\.url)
     }
 }
 
@@ -494,6 +495,7 @@ enum EditorExportRequestBuilder {
             }
         }
         paths.formUnion(project.timeline.programAudioClips.map(\.sourcePath))
+        paths.formUnion(project.timeline.videoClips.map(\.sourcePath))
         paths.formUnion(project.timeline.stickerClips.map(\.relativePath))
         paths.formUnion(project.timeline.animationClips.map(\.sourcePath))
         if case let .edited(segments) = project.timeline.sourceSequence {

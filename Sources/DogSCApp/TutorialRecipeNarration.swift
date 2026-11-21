@@ -35,10 +35,22 @@ enum TutorialRecipeNarration {
         let existing = timedCues(project.timeline.subtitleCues)
         let authored = Evidence(cues: existing, includesCaptions: !existing.isEmpty, includesRecognition: false)
         guard needsRecognition(cues: existing, duration: map.outputDuration) else { return authored }
+        let offline = UserDefaults.standard.bool(forKey: "srec.plugins.whisper")
+        let package = media.request.packageURL
+        let basis: String? = await Task.detached(priority: .utility) {
+            try? package.map { try TutorialRecipeWorkspace.basis(project: project, package: $0,
+                duration: map.outputDuration, includeOccupied: false) }
+        }.value
+        if let package, let basis, let record = await Task.detached(priority: .utility, operation: {
+            ProductionNarrationIndex.read(in: package, basis: basis, language: language, offline: offline)
+        }).value {
+            try Task.checkCancellation()
+            return Evidence(cues: record.cues, includesCaptions: record.includesCaptions, includesRecognition: true)
+        }
         do {
             guard !media.composition.recordingAudioTracks.isEmpty else { throw VideoExporterError.noAudioToExport }
             let draft: LocalCaptionDraft
-            if UserDefaults.standard.bool(forKey: "srec.plugins.whisper") {
+            if offline {
                 onProgress(appLocalized("正在使用离线模型识别…"))
                 draft = try await WhisperCaptionPlugin.draft(media: media, project: project, language: language)
             } else if #available(macOS 26, *) {
@@ -59,7 +71,17 @@ enum TutorialRecipeNarration {
             guard !existing.isEmpty || !additions.isEmpty else {
                 throw SOPCComparisonError(appLocalized("未识别到讲解，请检查字幕设置中的录音语言和原声音量。"))
             }
-            return Evidence(cues: (existing + additions).sorted { $0.start < $1.start },
+            let cues = (existing + additions).sorted { $0.start < $1.start }
+            if let package, let basis, !additions.isEmpty {
+                let record = ProductionNarrationIndex.Record(version: 1, basis: basis, language: language,
+                    offline: offline, cues: cues, includesCaptions: !existing.isEmpty, includesRecognition: true)
+                let stored = await Task.detached(priority: .utility) {
+                    (try? ProductionNarrationIndex.write(record, in: package)) != nil
+                }.value
+                if stored { NotificationCenter.default.post(name: ProductionNarrationIndex.changed, object: package) }
+            }
+            try Task.checkCancellation()
+            return Evidence(cues: cues,
                             includesCaptions: !existing.isEmpty, includesRecognition: !additions.isEmpty)
         } catch {
             try Task.checkCancellation()

@@ -98,6 +98,7 @@ final class VideoExporter: ObservableObject {
     @Published private(set) var isExporting = false
     @Published private(set) var exportProgress: Double = 0
     @Published private(set) var lastExportURL: URL?
+    @Published private(set) var deliveryRecordWarning: String?
     @Published private(set) var errorMessage: String?
     @Published private(set) var status = ExportStatus()
     private var statusTask: Task<Void, Never>?
@@ -112,6 +113,7 @@ final class VideoExporter: ObservableObject {
         isExporting = true
         exportProgress = 0
         lastExportURL = nil
+        deliveryRecordWarning = nil
         errorMessage = nil
         let currentJobID = UUID()
         jobID = currentJobID
@@ -150,7 +152,7 @@ final class VideoExporter: ObservableObject {
             // it only on success, so a pre-existing file at the target URL is
             // never truncated or destroyed by a failed or cancelled export.
             do {
-                try await Self.performExport(
+                let verified = try await Self.performExport(
                     request: request,
                     cursorSources: cursorSources,
                     progressHandler: { progress in
@@ -165,6 +167,16 @@ final class VideoExporter: ObservableObject {
                 )
                 progressRelay.invalidate()
                 exportProgress = 1
+                if let package = request.packageURL, ProjectStore.isProjectPackage(package) {
+                    do {
+                        let receipt = try ProjectDeliveryReceipt(outputURL: request.outputURL, media: verified,
+                                                                 isSelection: request.outputRange != nil)
+                        try ProjectDeliveryLedger.shared.record(receipt, for: package)
+                        NotificationCenter.default.post(name: .projectDeliveryDidChange, object: package)
+                    } catch {
+                        deliveryRecordWarning = appLocalized("文件已导出，但本机未能保存这条导出记录。")
+                    }
+                }
                 lastExportURL = request.outputURL
                 AppPreferences.playExportCompletionSound()
             } catch {
@@ -209,6 +221,7 @@ final class VideoExporter: ObservableObject {
         guard !isExporting else { return }
         exportProgress = 0
         lastExportURL = nil
+        deliveryRecordWarning = nil
         errorMessage = nil
         status = ExportStatus()
     }
@@ -222,7 +235,7 @@ final class VideoExporter: ObservableObject {
         cursorSources: [CursorAssetID: CursorRenderSource],
         progressHandler: (@Sendable (Double) -> Void)?,
         stageHandler: @escaping @Sendable (ExportStage) -> Void
-    ) async throws {
+    ) async throws -> ExportedMediaInfo {
         // The request builder checked these versions on the main thread. Check
         // again here before opening worker-owned AVAssets so a replacement in
         // the scheduling gap cannot produce a mixed-generation export.
@@ -407,6 +420,9 @@ final class VideoExporter: ObservableObject {
             try await pipeline.run()
         }
         stageHandler(.finishing)
+        let verified = try await ExportedMediaInfo.inspect(temporaryOutputURL, kind: request.outputKind,
+            expectedDuration: request.outputRange?.duration ?? mediaPlan.outputDuration,
+            requiresAudio: !compositionBundle.mixedAudioTracks.isEmpty, frameRate: project.exportSettings.frameRate.rawValue)
         try request.assets.validateCurrentVersions()
         try Task.checkCancellation()
         do {
@@ -418,6 +434,7 @@ final class VideoExporter: ObservableObject {
         } catch {
             throw VideoExporterError.exportFailed(String(format: appLocalized("写入最终文件失败：%@"), error.localizedDescription))
         }
+        return verified
     }
 
     /// `naturalSize` is encoded-pixel geometry. The editor and exporter must

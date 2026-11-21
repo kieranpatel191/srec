@@ -5,6 +5,7 @@ private struct ManagedProject: Identifiable, Hashable, Sendable {
     let url: URL
     let fileNumber: UInt64
     let volume: UInt64
+    let hasDraft: Bool
     var id: URL { url }
     var name: String { url.deletingPathExtension().lastPathComponent }
 
@@ -15,6 +16,7 @@ private struct ManagedProject: Identifiable, Hashable, Sendable {
               let file = attributes[.systemFileNumber] as? NSNumber,
               let device = attributes[.systemNumber] as? NSNumber else { return nil }
         self.url = url
+        hasDraft = TutorialRecipeWorkspace.hasDraft(in: url)
         fileNumber = file.uint64Value
         volume = device.uint64Value
     }
@@ -66,6 +68,12 @@ private struct ProjectManagerView: View {
     @State private var loading = true
     @State private var selecting = false
     @State private var selected = Set<ManagedProject>()
+    @State private var query = ""
+    @State private var draftsOnly = false
+    private var visibleItems: [ManagedProject] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return items.filter { (!draftsOnly || $0.hasDraft) && (term.isEmpty || $0.name.localizedStandardContains(term)) }
+    }
     @State private var busy = false
     @State private var notice: String?
     private var manager: ProjectManagerWindow { .shared }
@@ -77,6 +85,12 @@ private struct ProjectManagerView: View {
                 Text(appLocalized("最近打开")).tag(true)
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize().padding(.vertical, 16)
+            HStack {
+                TextField(appLocalized("搜索项目名称"), text: $query)
+                    .textFieldStyle(.roundedBorder).accessibilityIdentifier("projects.search")
+                Toggle(appLocalized("有教程草稿"), isOn: $draftsOnly).toggleStyle(.checkbox)
+                    .accessibilityIdentifier("projects.drafts")
+            }.padding(.horizontal, 16).padding(.bottom, 12)
             Divider()
             if let notice {
                 ViewThatFits(in: .vertical) {
@@ -86,13 +100,13 @@ private struct ProjectManagerView: View {
             }
             if loading {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if items.isEmpty {
-                Text(appLocalized(recent ? "还没有最近打开的项目" : "保存目录中还没有项目"))
+            } else if visibleItems.isEmpty {
+                Text(appLocalized(!items.isEmpty ? "没有找到匹配的项目" : recent ? "还没有最近打开的项目" : "保存目录中还没有项目"))
                     .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(items) { item in
+                        ForEach(visibleItems) { item in
                             HStack(spacing: 12) {
                                 if selecting {
                                     Toggle(isOn: Binding(get: { selected.contains(item) }, set: { checked in
@@ -120,13 +134,13 @@ private struct ProjectManagerView: View {
                 if selecting {
                     Text(String(format: appLocalized("已选 %ld 项"), selected.count))
                         .font(.callout).monospacedDigit()
-                    Button(appLocalized(selected.count == items.count ? "取消全选" : "全选")) {
-                        selected = selected.count == items.count ? [] : Set(items)
-                    }.disabled(items.isEmpty || loading)
+                    Button(appLocalized(selected.count == visibleItems.count ? "取消全选" : "全选")) {
+                        selected = selected.count == visibleItems.count ? [] : Set(visibleItems)
+                    }.disabled(visibleItems.isEmpty || loading)
                     Spacer()
                     Button(appLocalized("取消")) { endSelection() }
                     Button(appLocalized(recent ? "移除记录…" : "移到废纸篓…")) {
-                        confirm(items.filter(selected.contains), historyOnly: recent)
+                        confirm(visibleItems.filter(selected.contains), historyOnly: recent)
                     }.disabled(selected.isEmpty || loading).accessibilityIdentifier("projects.batch.apply")
                 } else {
                     if !recent {
@@ -135,7 +149,7 @@ private struct ProjectManagerView: View {
                     }
                     Spacer()
                     Button(appLocalized("多选")) { selecting = true }
-                        .disabled(items.isEmpty || loading).accessibilityIdentifier("projects.batch.select")
+                        .disabled(visibleItems.isEmpty || loading).accessibilityIdentifier("projects.batch.select")
                     Button(appLocalized("打开工程或视频…")) {
                         manager.window?.close()
                         model.openProjectPicker()
@@ -145,6 +159,11 @@ private struct ProjectManagerView: View {
         }
         .frame(minWidth: 490, minHeight: 270)
         .disabled(busy)
+        .onChange(of: query) { _, _ in endSelection() }
+        .onChange(of: draftsOnly) { _, _ in endSelection() }
+        .onReceive(NotificationCenter.default.publisher(for: .tutorialRecipeDraftDidChange)) { _ in
+            if !busy { refresh() }
+        }
         .onChange(of: recent) { _, _ in endSelection(); refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { event in
             if let win = event.object as? NSWindow, win === manager.window, !busy { refresh() }
@@ -167,7 +186,7 @@ private struct ProjectManagerView: View {
             case let .success(entries): items = entries
             case let .failure(error): items = []; notice = appErrorDescription(error)
             }
-            selected.formIntersection(items)
+            selected.formIntersection(visibleItems)
             if items.isEmpty { endSelection() }
             loading = false
         }
@@ -180,7 +199,11 @@ private struct ProjectManagerView: View {
 
     private func projectLabel(_ item: ManagedProject) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(item.name).fontWeight(.medium).lineLimit(1)
+            HStack {
+                Text(item.name).fontWeight(.medium).lineLimit(1)
+                if item.hasDraft { Image(systemName: "doc.text").foregroundStyle(.secondary)
+                    .help(appLocalized("有教程草稿")).accessibilityLabel(appLocalized("有教程草稿")) }
+            }
             Text((item.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath)
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
         }

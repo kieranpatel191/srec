@@ -2,13 +2,13 @@ import Foundation
 import NaturalLanguage
 import RecorderCore
 
-enum TutorialRecipe: String, CaseIterable, Identifiable, Sendable {
+enum TutorialRecipe: String, Codable, CaseIterable, Identifiable, Sendable {
     case walkthrough, concise
     var id: Self { self }
     var title: String { appLocalized(self == .walkthrough ? "分步教学" : "要点速览") }
 }
 
-enum TutorialRecipeKind: String, CaseIterable, Hashable, Sendable {
+enum TutorialRecipeKind: String, Codable, CaseIterable, Hashable, Sendable {
     case chapter, step, summary
     var title: String {
         switch self {
@@ -26,7 +26,7 @@ enum TutorialRecipeKind: String, CaseIterable, Hashable, Sendable {
     }
 }
 
-struct TutorialRecipeItem: Identifiable, Equatable, Sendable {
+struct TutorialRecipeItem: Codable, Identifiable, Equatable, Sendable {
     var id = UUID()
     var kind: TutorialRecipeKind
     var start: Double

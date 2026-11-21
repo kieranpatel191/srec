@@ -635,11 +635,6 @@ extension AppModel {
         requestOpenProject(at: url)
     }
 
-    func recoverMostRecentProject() {
-        guard let url = recoverableProjects.first else { return }
-        requestOpenProject(at: url)
-    }
-
     func openScreenRecordingSettings() {
         openPrivacySettings(section: "Privacy_ScreenCapture")
     }
@@ -742,7 +737,7 @@ extension AppModel {
                     let created = try await ProjectVideoImport.create(from: packageURL, in: ProjectStore.savedProjectsFolder)
                     return try ProjectOpenSnapshot.load(at: created)
                 }
-                return try ProjectOpenSnapshot.load(at: packageURL)
+                return try await RecordingRecovery.openOrRecover(at: target)
             }
             do {
                 let loaded = try await withTaskCancellationHandler {
@@ -818,15 +813,6 @@ extension AppModel {
         exporter.resetResultForNewEditorSession()
         editorSessionID = UUID()
         phase = .editor
-        if loaded.wasInterrupted, recordingURL != nil {
-            do {
-                try ProjectStore.writeRecoveryManifest(state: "recovered", session: loaded.session,
-                    frameRate: loaded.project.capture.captureFrameRate,
-                    screenRelativePath: loaded.project.media?.screen.relativePath ?? "media/screen-0001.mp4")
-            } catch {
-                errorMessage = [errorMessage, appErrorDescription(error)].compactMap { $0 }.joined(separator: "\n")
-            }
-        }
         refreshRecentProjects()
     }
 

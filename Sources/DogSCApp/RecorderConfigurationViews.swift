@@ -227,6 +227,7 @@ struct RecorderSavePopover: View {
     @ObservedObject var model: AppModel
     @ObservedObject private var memo = RecorderMemoController.shared
     @State private var expandedQuality = false
+    @State private var expandedRecovery = false
     @Namespace private var codecSelection
     var body: some View {
         RecorderPopoverSurface(width: 300) {
@@ -312,7 +313,32 @@ struct RecorderSavePopover: View {
                     projectAction("继续上次项目", symbol: "clock.arrow.circlepath") { model.openMostRecentProject() }
                 }
                 if !model.recoverableProjects.isEmpty {
-                    projectAction("恢复中断录制", symbol: "arrow.counterclockwise") { model.recoverMostRecentProject() }
+                    RecorderSaveActionRow(title: "恢复中断录制", symbol: "arrow.counterclockwise") {
+                        expandedRecovery.toggle()
+                    }
+                    if expandedRecovery {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(model.recoverableProjects, id: \.self) { package in
+                                    HStack(spacing: 6) {
+                                        Button {
+                                            RecorderPopoverPresenter.shared.dismissAndPerform { model.requestOpenProject(at: package) }
+                                        } label: {
+                                            Text(package.deletingPathExtension().lastPathComponent)
+                                                .lineLimit(1).truncationMode(.middle)
+                                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                                        }
+                                        .help(appLocalized("恢复并打开"))
+                                        .accessibilityIdentifier("recovery.open." + package.lastPathComponent)
+                                        Button {
+                                            NSWorkspace.shared.activateFileViewerSelecting([package])
+                                        } label: { Image(systemName: "magnifyingglass") }
+                                        .help(appLocalized("在 Finder 中显示")).accessibilityLabel(appLocalized("在 Finder 中显示"))
+                                    }.buttonStyle(.plain).font(.appUI(size: 12)).padding(.horizontal, 10).frame(height: 26)
+                                }
+                            }
+                        }.frame(height: CGFloat(min(model.recoverableProjects.count, 4)) * 30)
+                    }
                 }
                 if !model.captureReadiness.hasScreenRecordingPermission {
                     projectAction("打开录屏权限设置", symbol: "lock.shield") { model.openScreenRecordingSettings() }

@@ -660,6 +660,11 @@ extension AppModel {
     }
 
     func requestOpenProject(at packageURL: URL) {
+        let target = packageURL.lastPathComponent == "project.json" ? packageURL.deletingLastPathComponent() : packageURL
+        if ProjectManagerWindow.shared.isMovingToTrash(target) {
+            errorMessage = appLocalized("这个项目正在移到废纸篓。")
+            return
+        }
         if WindowCoordinator.routeProjectOpen(at: packageURL, from: self) { return }
         if exporter.isExporting || isMediaExchangeRunning {
             errorMessage = "请先完成当前项目的打开、保存或导出操作。"

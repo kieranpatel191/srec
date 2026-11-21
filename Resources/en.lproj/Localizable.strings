@@ -3339,3 +3339,15 @@
 "重试摄像头" = "Retry camera";
 "正在连接，若系统询问请允许" = "Connecting; allow access if asked";
 "系统声音未能启动，请重新开始录制。" = "System audio did not start. Please start the recording again.";
+
+"项目管理" = "Project Manager";
+"全部项目" = "All Projects";
+"最近打开" = "Recently Opened";
+"还没有最近打开的项目" = "No recently opened projects";
+"保存目录中还没有项目" = "No projects in the save folder";
+"从最近移除" = "Remove from Recents";
+"打开其他项目…" = "Open Other Project…";
+"这个项目的位置已更改，列表已刷新。" = "The project location changed. The list has been refreshed.";
+"将项目移到废纸篓？" = "Move this project to the Trash?";
+"项目正在使用中，请先关闭项目或等当前操作完成。" = "This project is in use. Close the project or wait for the current operation to finish.";
+"这个项目正在移到废纸篓。" = "This project is being moved to the Trash.";

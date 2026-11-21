@@ -479,7 +479,12 @@ enum ProjectStore {
     private static let recentProjectsDefaultsKey = "local.srec.app.recent-project-paths"
     @MainActor private static var systemRecentProjectsSynchronizationToken: UInt64 = 0
     private static var defaults: UserDefaults {
-        UserDefaults(suiteName: "local.srec.app") ?? .standard
+        // Shipped and local development builds share the user's project history.
+        // Independently bundled test apps keep their own catalog.
+        if let id = Bundle.main.bundleIdentifier, !["local.srec.app", "local.srec.app.dev"].contains(id) {
+            return .standard
+        }
+        return UserDefaults(suiteName: "local.srec.app") ?? .standard
     }
 
     static func createSession(
@@ -883,7 +888,8 @@ enum ProjectStore {
         recentCandidates: [URL]? = nil
     ) -> [URL] {
         var seen = Set<URL>()
-        return (workingProjectURLs() + (recentCandidates ?? recentProjectURLs(limit: 50)))
+        let saved = (try? savedPackageURLs(in: savedProjectsFolder)) ?? []
+        return (workingProjectURLs() + (recentCandidates ?? recentProjectURLs(limit: 20)) + saved)
             .filter { seen.insert($0.standardizedFileURL).inserted && isRecoverableProject(at: $0) }
             .prefix(max(limit, 0))
             .map { $0 }
@@ -1223,10 +1229,10 @@ enum ProjectStore {
 
     @MainActor
     static func forgetRecentProject(_ packageURL: URL) {
-        let forgottenPath = packageURL.standardizedFileURL.path
+        let forgottenPath = packageURL.standardizedFileURL.resolvingSymlinksInPath().path
         var paths = defaults.stringArray(forKey: recentProjectsDefaultsKey) ?? []
         paths.removeAll {
-            URL(fileURLWithPath: $0).standardizedFileURL.path == forgottenPath
+            URL(fileURLWithPath: $0).standardizedFileURL.resolvingSymlinksInPath().path == forgottenPath
         }
         defaults.set(Array(paths.prefix(20)), forKey: recentProjectsDefaultsKey)
         scheduleSystemRecentProjectsSynchronization()
@@ -1283,33 +1289,40 @@ enum ProjectStore {
     }
 
     static func recentProjectURLs(limit: Int = 8) -> [URL] {
-        let remembered = (defaults.stringArray(forKey: recentProjectsDefaultsKey) ?? [])
-            .map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL }
-            .filter {
-                FileManager.default.fileExists(
-                    atPath: $0.appendingPathComponent("project.json").path
-                )
-            }
-        let projectsFolder = savedProjectsFolder
-        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isDirectoryKey]
-        let urls = (try? FileManager.default.contentsOfDirectory(
-            at: projectsFolder,
-            includingPropertiesForKeys: Array(keys),
-            options: [.skipsHiddenFiles]
-        )) ?? []
+        let paths = defaults.stringArray(forKey: recentProjectsDefaultsKey) ?? []
+        return recentProjectURLs(paths: paths, limit: limit)
+    }
 
-        let discovered = urls
-            .filter { $0.pathExtension == "dogscproject" }
-            .sorted {
-                let left = (try? $0.resourceValues(forKeys: keys).contentModificationDate) ?? .distantPast
-                let right = (try? $1.resourceValues(forKeys: keys).contentModificationDate) ?? .distantPast
-                return left > right
-            }
+    static func recentProjectURLs(paths: [String], limit: Int) -> [URL] {
         var seen = Set<String>()
-        return (remembered + discovered)
-            .filter { seen.insert($0.standardizedFileURL.path).inserted }
-            .prefix(max(limit, 0))
-            .map { $0 }
+        return Array(paths.map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL }
+            .filter { isProjectPackage($0) && seen.insert($0.resolvingSymlinksInPath().path).inserted }
+            .prefix(max(0, limit)))
+    }
+
+    static func isProjectPackage(_ url: URL) -> Bool {
+        ["dogscproject", "silkyproject"].contains(url.pathExtension.lowercased())
+            && (try? url.appendingPathComponent("project.json").resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+    }
+
+    static func savedPackageURLs(in folder: URL) throws -> [URL] {
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isDirectoryKey]
+        let urls: [URL]
+        do {
+            urls = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return []
+        }
+        // Recovery may only have a recording manifest. Keep these packages
+        // discoverable even before the editor's project.json has been written.
+        return urls.filter {
+            ["dogscproject", "silkyproject"].contains($0.pathExtension.lowercased())
+                && (try? $0.resourceValues(forKeys: keys).isDirectory) == true
+        }.sorted {
+            let left = (try? $0.resourceValues(forKeys: keys).contentModificationDate) ?? .distantPast
+            let right = (try? $1.resourceValues(forKeys: keys).contentModificationDate) ?? .distantPast
+            return left == right ? $0.path < $1.path : left > right
+        }
     }
 
     static func projectSummary(at packageURL: URL) -> RecentProjectSummary {

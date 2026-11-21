@@ -305,8 +305,8 @@ struct RecorderSavePopover: View {
                     RecorderSaveToggleRow(title: "隐藏 Dock", symbol: "dock.rectangle", isOn: Binding(get: { model.configuration.hidesDock }, set: { model.setHidesDock($0) }))
                 }
                 rule
-                RecorderSaveActionRow(title: "打开项目…", symbol: "tray.full", showsChevron: false) { [model] in
-                    model.openProjectPicker()
+                projectAction("项目管理", symbol: "folder") {
+                    ProjectManagerWindow.shared.show(model)
                 }
                 if !model.recentProjects.isEmpty {
                     projectAction("继续上次项目", symbol: "clock.arrow.circlepath") { model.openMostRecentProject() }

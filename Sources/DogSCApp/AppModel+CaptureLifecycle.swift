@@ -367,7 +367,7 @@ extension AppModel {
                       self.phase == .recording,
                       self.recordingRuns.isCurrent(runID) else { break }
                 do {
-                    try await self.recordingRecoveryJournal.persist(
+                    let performanceSample = try await self.recordingRecoveryJournal.persist(
                         RecordingRecoverySnapshot(
                             state: self.isRecordingPaused ? "paused" : "recording",
                             session: session,
@@ -382,10 +382,33 @@ extension AppModel {
                             screenRelativePath: plan.primaryRecordingRelativePath
                         )
                     )
+                    let storageHealth = RecordingStorageHealth.evaluate(
+                        availableBytes: performanceSample?.availableDiskBytes
+                            ?? self.recordingPerformanceMonitor?.availableDiskBytes(),
+                        estimatedBytesPerMinute: self.captureReadiness.estimatedOneMinuteBytes
+                    )
+                    if storageHealth.level == .warning,
+                       self.recordingStorageWarningRunID != runID {
+                        self.recordingStorageWarningRunID = runID
+                        self.errorMessage = storageHealth.userMessage
+                    }
+                    if storageHealth.shouldStop,
+                       self.recordingStorageStopRunID != runID {
+                        self.recordingStorageStopRunID = runID
+                        self.errorMessage = storageHealth.userMessage
+                        self.stopRecording()
+                        break
+                    }
                 } catch {
                     guard !Task.isCancelled,
                           self.phase == .recording,
                           self.recordingRuns.isCurrent(runID) else { break }
+                    if RecordingStorageHealth.isOutOfSpaceError(error) {
+                        self.recordingStorageStopRunID = runID
+                        self.errorMessage = appLocalized("录制磁盘空间已耗尽，SREC 正在安全结束并保留已写入内容。请释放空间后再试。")
+                        self.stopRecording()
+                        break
+                    }
                     self.errorMessage = appErrorDescription(error)
                 }
             }
@@ -433,23 +456,58 @@ extension AppModel {
         let snapshot = project
         do {
             let savedURL: URL
+            var usedLocalRecovery = false
             if isCurrentProjectSaved {
                 guard let saved = try await workspace.flushAndInvalidate(snapshot) else {
                     throw CocoaError(.fileWriteUnknown)
                 }
                 savedURL = saved.packageURL
             } else {
-                let destination = try ProjectStore.automaticSaveDestination(for: snapshot, session: session)
-                guard let moved = try await workspace.moveAndInvalidate(snapshot, to: destination, allowsReplacement: false) else {
-                    throw CocoaError(.fileWriteUnknown)
+                let planned = try ProjectStore.recordingSaveDestination(for: snapshot, session: session)
+                do {
+                    guard let moved = try await workspace.moveAndInvalidate(
+                        snapshot,
+                        to: planned.url,
+                        allowsReplacement: false
+                    ) else {
+                        throw CocoaError(.fileWriteUnknown)
+                    }
+                    savedURL = moved.session.packageURL
+                    usedLocalRecovery = planned.usesLocalRecovery
+                } catch {
+                    // The share can disappear after the preflight but before
+                    // the package move. Retry once in the local recovery area
+                    // only after observing that transition. ProjectSession-
+                    // PersistenceController reopens its epoch on a failed
+                    // move, so the original package remains available.
+                    guard !planned.usesLocalRecovery,
+                          ProjectStore.destinationAvailability(ProjectStore.savedProjectsFolder).shouldUseLocalRecovery else {
+                        throw error
+                    }
+                    let fallback = try ProjectStore.automaticSaveDestination(
+                        for: snapshot,
+                        session: session,
+                        in: ProjectStore.localRecoveryProjectsFolder
+                    )
+                    guard let moved = try await workspace.moveAndInvalidate(
+                        snapshot,
+                        to: fallback,
+                        allowsReplacement: false
+                    ) else {
+                        throw CocoaError(.fileWriteUnknown)
+                    }
+                    savedURL = moved.session.packageURL
+                    usedLocalRecovery = true
                 }
-                savedURL = moved.session.packageURL
             }
             ProjectStore.registerRecentProject(savedURL)
             lastSavedRecordingURL = savedURL
-            // Warnings were visible on the completion page. Do not re-present
-            // them as an unrelated setup error after the user keeps the take.
-            errorMessage = nil
+            // Keep a concise post-save notice when a disconnected share
+            // forced a local recovery copy. The project is still fully usable
+            // and can be moved to the configured location after reconnection.
+            errorMessage = usedLocalRecovery || ProjectStore.isLocalRecoveryProject(savedURL)
+                ? appLocalized("保存位置暂时不可用，项目已保存到本机恢复项目。重新连接后可在项目管理中移动。")
+                : nil
             closeProject(resumingLiveInputs: resumingLiveInputs)
             return phase == .setup
         } catch {
@@ -831,6 +889,8 @@ extension AppModel {
     func resetTransientRecordingState() {
         clearMicrophoneInterruption()
         recordingPerformanceMonitor = nil
+        recordingStorageWarningRunID = nil
+        recordingStorageStopRunID = nil
         recordingURL = nil
         cameraRecordingURL = nil
         microphoneRecordingURL = nil
@@ -900,7 +960,12 @@ extension AppModel {
             return
         }
         guard phase == .recording else { return }
-        errorMessage = String(format: appLocalized("录制意外停止，正在安全结束并保留已经写入的素材：%@"), detailedErrorDescription(error))
+        if RecordingStorageHealth.isOutOfSpaceError(error) {
+            recordingStorageStopRunID = runID
+            errorMessage = appLocalized("录制磁盘空间已耗尽，SREC 正在安全结束并保留已写入内容。请释放空间后再试。")
+        } else {
+            errorMessage = String(format: appLocalized("录制意外停止，正在安全结束并保留已经写入的素材：%@"), detailedErrorDescription(error))
+        }
         stopRecording()
     }
 }

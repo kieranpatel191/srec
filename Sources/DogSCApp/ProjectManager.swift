@@ -176,7 +176,9 @@ private struct ProjectManagerView: View {
             let directory = ProjectStore.savedProjectsFolder
             let result = await Task.detached(priority: .userInitiated) {
                 Result {
-                    let urls = try showRecent ? ProjectStore.recentProjectURLs(limit: 20) : ProjectStore.savedPackageURLs(in: directory)
+                    let urls = showRecent
+                        ? ProjectStore.recentProjectURLs(limit: 20)
+                        : ProjectStore.savedPackageURLsIncludingLocalRecovery()
                     return urls.compactMap(ManagedProject.init)
                 }
             }.value

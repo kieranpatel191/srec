@@ -1393,6 +1393,10 @@
 "请先选择显示器、窗口、区域或设备。" = "Choose a display, window, area, or device before recording.";
 "摄像头正在建立实时画面并确认分辨率与帧率，请稍候再开始录制。" = "The camera preview is checking its resolution and frame rate. Wait a moment before recording.";
 "开始录制需预留约 1 分钟的空间（%@），当前可用 %@。请再释放约 %@ 后重试。" = "Starting a recording requires about 1 minute of space (%@); %@ is available. Free up about %@ more and try again.";
+"录制磁盘空间偏低，预计还可录制 %.1f 分钟。SREC 会继续保存，并在空间不足前安全结束。" = "Recording storage is running low. About %.1f minutes remain. SREC will save the take and end it safely before the volume is full.";
+"录制磁盘空间即将用尽，SREC 正在安全结束并保留已写入内容。请释放空间后再试。" = "Recording storage is almost full. SREC is safely ending the take and keeping the written content. Free space and try again.";
+"录制磁盘空间已耗尽，SREC 正在安全结束并保留已写入内容。请释放空间后再试。" = "Recording storage is full. SREC is safely ending the take and keeping the written content. Free space and try again.";
+"录制因磁盘空间不足安全结束，已保留已写入内容。请释放空间后再试。" = "The recording ended safely because storage was low. The written content was kept. Free space and try again.";
 "录制文件没有可播放的视频轨道，已保留临时项目供恢复。" = "The recording has no playable video track. The temporary project has been kept for recovery.";
 "时间线尚未准备完成，暂时无法导出选区。" = "Wait for the timeline to load before exporting a selection.";
 "请先选择一个或多个主片段，再按 ⌥X 导出选区。" = "Select one or more video clips, then press ⌥X to export the selection.";

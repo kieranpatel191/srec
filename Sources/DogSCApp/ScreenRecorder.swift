@@ -46,6 +46,10 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
     private var nativeCompletedSegmentURLs: [URL] = []
     private var nativeCompletedRecordingDuration: TimeInterval = 0
     private var nativeFinalOutputURL: URL?
+    /// A tiny sidecar records the ordered native segment list while a take is
+    /// still open. The final MP4 is assembled only after stop, so this is the
+    /// durable source of truth when the process is killed between pauses.
+    private var nativeSegmentManifestURL: URL?
     private var nativeRunToken: ScreenRecorderRunToken?
     private var nativeCaptureCodec: CaptureCodec?
     private struct NativeCaptureSettings {
@@ -321,8 +325,11 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
                 nativeCompletedSegmentURLs = []
                 nativeCompletedRecordingDuration = 0
                 nativeFinalOutputURL = outputURL
+                nativeSegmentManifestURL = outputURL.deletingLastPathComponent()
+                    .appendingPathComponent(".native-segments.json")
                 nativeRunToken = run
                 nativeCaptureCodec = configuration.captureCodec
+                persistNativeSegmentManifest()
             }
         } else {
             // REC-001/REC-004/NAT-001: the 60 fps path owns the single video
@@ -564,6 +571,7 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
         nativeCompletedSegmentURLs = []
         nativeCompletedRecordingDuration = 0
         nativeFinalOutputURL = nil
+        nativeSegmentManifestURL = nil
         nativeRunToken = nil
         nativeCaptureCodec = nil
         nativeCaptureSettings = nil
@@ -837,6 +845,57 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
         guard duration.isNumeric, duration > .zero else { throw ScreenRecorderError.noFrames }
         nativeCompletedSegmentURLs.append(segment.outputURL)
         nativeCompletedRecordingDuration += duration.seconds
+        persistNativeSegmentManifest()
+    }
+
+    /// Writes only file names because every native segment lives beside the
+    /// requested final output. Keeping the sidecar atomic means recovery sees
+    /// either the previous ordered list or the newly appended one.
+    private func persistNativeSegmentManifest() {
+        guard let nativeSegmentManifestURL,
+              let finalURL = nativeFinalOutputURL else { return }
+        var urls = nativeCompletedSegmentURLs
+        if let current = nativeRecordingSegment?.outputURL {
+            urls.append(current)
+        }
+        var names: [String] = []
+        names.reserveCapacity(urls.count)
+        for url in urls {
+            guard url.deletingLastPathComponent().standardizedFileURL
+                == finalURL.deletingLastPathComponent().standardizedFileURL else { continue }
+            let name = url.lastPathComponent
+            guard !name.isEmpty, !names.contains(name) else { continue }
+            names.append(name)
+        }
+        guard !names.isEmpty else { return }
+        let payload: [String: Any] = [
+            "version": 1,
+            "segments": names,
+            "updatedAt": ISO8601DateFormatter().string(from: Date()),
+        ]
+        guard let data = try? JSONSerialization.data(
+            withJSONObject: payload,
+            options: [.prettyPrinted, .sortedKeys]
+        ) else { return }
+        let temporaryURL = nativeSegmentManifestURL
+            .deletingLastPathComponent()
+            .appendingPathComponent(".native-segments-(UUID().uuidString).tmp")
+        do {
+            try data.write(to: temporaryURL, options: .atomic)
+            if FileManager.default.fileExists(atPath: nativeSegmentManifestURL.path) {
+                _ = try FileManager.default.replaceItemAt(
+                    nativeSegmentManifestURL,
+                    withItemAt: temporaryURL
+                )
+            } else {
+                try FileManager.default.moveItem(at: temporaryURL, to: nativeSegmentManifestURL)
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: temporaryURL)
+            recordingFinalizationLogger.error(
+                "native segment sidecar write failed: (error.localizedDescription, privacy: .public)"
+            )
+        }
     }
 
     @available(macOS 15.0, *)
@@ -898,6 +957,7 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
         stream = replacement
         nativeFrameMonitor = monitor
         nativeRecordingSegment = segment
+        persistNativeSegmentManifest()
         beginPrimaryCapture(replacement, run: token)
         let firstFrame = try await monitor.waitForFirstFrame(timeout: 5)
         _ = try await segment.waitForStart(timeout: 5)
@@ -1018,6 +1078,7 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
             self.nativeCompletedSegmentURLs = []
             self.nativeCompletedRecordingDuration = 0
             self.nativeFinalOutputURL = nil
+            self.nativeSegmentManifestURL = nil
             self.nativeRunToken = nil
             self.nativeCaptureCodec = nil
             self.nativeCaptureSettings = nil
@@ -1050,6 +1111,7 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
                 try await segment.waitForFinish(timeout: 15)
                 nativeCompletedSegmentURLs.append(segment.outputURL)
                 nativeRecordingSegment = nil
+                persistNativeSegmentManifest()
             }
             recordingFinalizationLogger.notice("native screen concatenate started: segments=\(self.nativeCompletedSegmentURLs.count, privacy: .public)")
             try await NativeScreenRecordingFinalizer.concatenate(
@@ -1057,6 +1119,9 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
                 to: finalURL
             )
             recordingFinalizationLogger.notice("native screen concatenate finished")
+            if let nativeSegmentManifestURL {
+                try? FileManager.default.removeItem(at: nativeSegmentManifestURL)
+            }
             if let nativeAudioResult {
                 if let nativeFirstFrameHostTime {
                     do {

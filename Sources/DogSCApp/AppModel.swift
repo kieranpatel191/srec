@@ -264,6 +264,8 @@ final class AppModel: ObservableObject {
     var recoveryHeartbeatTask: Task<Void, Never>?
     let recordingRecoveryJournal = RecordingRecoveryJournal()
     var recordingPerformanceMonitor: RecordingPerformanceMonitor?
+    var recordingStorageWarningRunID: RecordingRunID?
+    var recordingStorageStopRunID: RecordingRunID?
     var surfaceVisibilityTask: Task<Void, Never>?
     var captureCatalogTask: Task<Void, Never>?
     var cameraResolutionTask: Task<Void, Never>?
@@ -987,15 +989,43 @@ final class AppModel: ObservableObject {
                     var completedProjectURL = currentSession.packageURL
                     if recordingIsUsable,
                        ProjectStore.isWorkingProject(currentSession.packageURL) {
-                        let destination = try ProjectStore.automaticSaveDestination(
+                        let planned = try ProjectStore.recordingSaveDestination(
                             for: project,
                             session: currentSession
                         )
-                        guard let moved = try await workspace.move(
-                            project,
-                            to: destination, allowsReplacement: false
-                        ) else {
-                            throw CocoaError(.fileWriteUnknown)
+                        var usedLocalRecovery = planned.usesLocalRecovery
+                        let moved: ProjectMoveReceipt
+                        do {
+                            guard let result = try await workspace.move(
+                                project,
+                                to: planned.url,
+                                allowsReplacement: false
+                            ) else {
+                                throw CocoaError(.fileWriteUnknown)
+                            }
+                            moved = result
+                        } catch {
+                            // A share may disappear between the preflight and
+                            // the package rename. Retry in local recovery only
+                            // after the destination is observed offline.
+                            guard !planned.usesLocalRecovery,
+                                  ProjectStore.destinationAvailability(ProjectStore.savedProjectsFolder).shouldUseLocalRecovery else {
+                                throw error
+                            }
+                            let fallback = try ProjectStore.automaticSaveDestination(
+                                for: project,
+                                session: currentSession,
+                                in: ProjectStore.localRecoveryProjectsFolder
+                            )
+                            guard let result = try await workspace.move(
+                                project,
+                                to: fallback,
+                                allowsReplacement: false
+                            ) else {
+                                throw CocoaError(.fileWriteUnknown)
+                            }
+                            moved = result
+                            usedLocalRecovery = true
                         }
                         recordingURL = ProjectStore.resolve(
                             relativePath: project.media?.screen.relativePath,
@@ -1010,6 +1040,11 @@ final class AppModel: ObservableObject {
                             session: moved.session
                         )
                         completedProjectURL = moved.session.packageURL
+                        if usedLocalRecovery {
+                            finalizationErrors.append(
+                                appLocalized("保存位置暂时不可用，项目已保存到本机恢复项目。重新连接后可在项目管理中移动。")
+                            )
+                        }
                     }
                     if recordingIsUsable {
                         ProjectStore.registerRecentProject(completedProjectURL)
@@ -1031,6 +1066,12 @@ final class AppModel: ObservableObject {
             if let microphoneInterruptionWarning {
                 finalizationErrors.append(microphoneInterruptionWarning)
                 clearMicrophoneInterruption()
+            }
+            if recordingStorageStopRunID == run.id {
+                finalizationErrors.insert(
+                    appLocalized("录制因磁盘空间不足安全结束，已保留已写入内容。请释放空间后再试。"),
+                    at: 0
+                )
             }
             if recordingIsUsable {
                 if !missingTracks.isEmpty {

@@ -39,6 +39,33 @@ struct ImportedProjectOverlayAsset: Equatable, Sendable {
     let url: URL
 }
 
+/// Describes whether a destination can currently accept a newly completed
+/// recording. A destination under a disconnected external volume is kept
+/// distinct from a local folder that has not been created yet. The latter is
+/// safe to create on demand, while the former must fall back to the local
+/// recovery area so the take never remains stranded in a transient package.
+enum ProjectDestinationAvailability: Equatable, Sendable {
+    case ready(local: Bool)
+    case unavailable
+
+    var isReady: Bool {
+        if case .ready = self { return true }
+        return false
+    }
+
+    var shouldUseLocalRecovery: Bool {
+        switch self {
+        case .unavailable: return true
+        case let .ready(local): return !local
+        }
+    }
+}
+
+struct ProjectSaveDestination: Equatable, Sendable {
+    let url: URL
+    let usesLocalRecovery: Bool
+}
+
 enum ProjectAssetTransferError: LocalizedError, Equatable, Sendable {
     case unavailableProject
     case invalidImportedAsset
@@ -359,6 +386,9 @@ struct RecoveryManifestInfo: Equatable, Sendable {
     let state: String
     let fileSize: Int64
     var screenRelativePath: String = "media/screen-0001.mp4"
+    /// Ordered native pause segments that still need to be assembled.
+    /// Older manifests omit this field and continue to use screenRelativePath.
+    var screenSegmentRelativePaths: [String] = []
     var frameRate: Int = 30
 }
 
@@ -370,6 +400,7 @@ private struct RecoveryManifest: Codable, Sendable {
     var containerMode: String
     var fragmentIntervalSeconds: Int
     var screenFileSize: Int64?
+    var screenSegments: [String]?
     var receivedFrames: Int?
     var deliveredFrames: Int?
     var estimatedDroppedFrames: Int?
@@ -526,8 +557,12 @@ enum ProjectStore {
 
     static var savedProjectsFolder: URL {
         if let customPath = defaults.string(forKey: projectsFolderDefaultsKey),
-           !customPath.isEmpty,
-           FileManager.default.fileExists(atPath: customPath) {
+           !customPath.isEmpty {
+            // Keep the configured path even while its volume is disconnected.
+            // Falling back to the default folder here hid the user's intended
+            // destination and made an offline network share look like a new
+            // local configuration. Callers can inspect destinationAvailability
+            // and choose the local recovery folder explicitly.
             return URL(fileURLWithPath: customPath, isDirectory: true)
         }
         let movies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
@@ -535,6 +570,114 @@ enum ProjectStore {
         return movies
             .appendingPathComponent("SREC", isDirectory: true)
             .appendingPathComponent("项目", isDirectory: true)
+    }
+
+    /// A local, always-visible holding area for recordings whose configured
+    /// destination is temporarily unavailable. It is intentionally separate
+    /// from the working package folder so recovery discovery can distinguish a
+    /// finished local copy from an in-progress recording.
+    static var localRecoveryProjectsFolder: URL {
+        let movies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return movies
+            .appendingPathComponent("SREC", isDirectory: true)
+            .appendingPathComponent("恢复项目", isDirectory: true)
+    }
+
+    static func isLocalRecoveryProject(_ packageURL: URL) -> Bool {
+        let root = localRecoveryProjectsFolder.standardizedFileURL.path
+        let path = packageURL.standardizedFileURL.path
+        return path == root || path.hasPrefix(root + "/")
+    }
+
+    /// Checks a folder without creating it. Missing local folders are ready
+    /// because their writable ancestor can create them. A missing path under
+    /// a conventional external-volume root is treated as disconnected.
+    static func destinationAvailability(_ folder: URL) -> ProjectDestinationAvailability {
+        let fm = FileManager.default
+        let candidate = folder.standardizedFileURL
+        if fm.fileExists(atPath: candidate.path) {
+            guard (try? candidate.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
+                  fm.isWritableFile(atPath: candidate.path) else {
+                return .unavailable
+            }
+            if let values = try? candidate.resourceValues(forKeys: [
+                .volumeIsReadOnlyKey, .volumeIsLocalKey
+            ]), values.volumeIsReadOnly == true {
+                return .unavailable
+            } else if let values = try? candidate.resourceValues(forKeys: [
+                .volumeIsReadOnlyKey, .volumeIsLocalKey
+            ]) {
+                return .ready(local: values.volumeIsLocal ?? isLikelyLocalPath(candidate))
+            }
+            return .ready(local: isLikelyLocalPath(candidate))
+        }
+
+        // Do not create a directory beneath a missing mount point. `/Volumes`
+        // itself remains present after ejecting a disk, so checking the
+        // nearest ancestor alone would otherwise report a false positive.
+        if isLikelyExternalStoragePath(candidate) {
+            return .unavailable
+        }
+        var ancestor = candidate.deletingLastPathComponent()
+        while ancestor.path != ancestor.deletingLastPathComponent().path,
+              !fm.fileExists(atPath: ancestor.path) {
+            ancestor = ancestor.deletingLastPathComponent()
+        }
+        guard fm.fileExists(atPath: ancestor.path),
+              fm.isWritableFile(atPath: ancestor.path) else {
+            return .unavailable
+        }
+        if let values = try? ancestor.resourceValues(forKeys: [.volumeIsReadOnlyKey]),
+           values.volumeIsReadOnly == true {
+            return .unavailable
+        }
+        return .ready(local: true)
+    }
+
+    /// Plans a durable destination for a completed recording. A disconnected
+    /// configured volume routes the whole package to local recovery in one
+    /// transaction. If a volume disappears during the later move, the caller
+    /// can re-run this plan after observing `.unavailable`.
+    static func recordingSaveDestination(
+        for project: RecorderProject,
+        session: RecordingSession,
+        configuredFolder: URL = savedProjectsFolder,
+        recoveryFolder: URL = localRecoveryProjectsFolder
+    ) throws -> ProjectSaveDestination {
+        switch destinationAvailability(configuredFolder) {
+        case .ready:
+            return ProjectSaveDestination(
+                url: try automaticSaveDestination(for: project, session: session, in: configuredFolder),
+                usesLocalRecovery: false
+            )
+        case .unavailable:
+            return ProjectSaveDestination(
+                url: try automaticSaveDestination(
+                    for: project,
+                    session: session,
+                    in: recoveryFolder
+                ),
+                usesLocalRecovery: true
+            )
+        }
+    }
+
+    static func recoveryArchiveFolder() -> URL {
+        destinationAvailability(savedProjectsFolder).isReady
+            ? savedProjectsFolder
+            : localRecoveryProjectsFolder
+    }
+
+    private static func isLikelyExternalStoragePath(_ url: URL) -> Bool {
+        let path = url.standardizedFileURL.path
+        return path == "/Volumes" || path.hasPrefix("/Volumes/")
+            || path == "/Network" || path.hasPrefix("/Network/")
+            || path == "/net" || path.hasPrefix("/net/")
+    }
+
+    private static func isLikelyLocalPath(_ url: URL) -> Bool {
+        !isLikelyExternalStoragePath(url)
     }
 
     static func setSavedProjectsFolder(_ url: URL) throws {
@@ -798,6 +941,10 @@ enum ProjectStore {
         ), let size = attributes[.size] as? NSNumber {
             screenFileSize = size.int64Value
         }
+        let screenSegments = nativeSegmentRelativePaths(
+            in: session,
+            screenRelativePath: screenRelativePath
+        )
         let manifest = RecoveryManifest(
             state: state,
             updatedAt: ISO8601DateFormatter().string(from: Date()),
@@ -806,6 +953,7 @@ enum ProjectStore {
             containerMode: "fragmented-mp4",
             fragmentIntervalSeconds: 2,
             screenFileSize: screenFileSize,
+            screenSegments: screenSegments.count > 1 ? screenSegments : nil,
             receivedFrames: measurement?.receivedFrames,
             deliveredFrames: measurement?.deliveredFrames,
             estimatedDroppedFrames: measurement?.estimatedDroppedFrames,
@@ -848,8 +996,47 @@ enum ProjectStore {
             state: manifest.state,
             fileSize: fileSize,
             screenRelativePath: manifest.screenFile,
+            screenSegmentRelativePaths: (manifest.screenSegments ?? [manifest.screenFile]).filter {
+                resolve(relativePath: $0, session: session) != nil
+            },
             frameRate: manifest.targetFrameRate
         )
+    }
+
+    /// Reads the ordered sidecar written by ScreenRecorder while native pause
+    /// sessions are open. The paths are package-relative and are constrained
+    /// to the screen output directory before being copied into the recovery
+    /// manifest.
+    private static func nativeSegmentRelativePaths(
+        in session: RecordingSession,
+        screenRelativePath: String
+    ) -> [String] {
+        let screenURL = session.packageURL.appendingPathComponent(screenRelativePath)
+        let sidecarURL = screenURL.deletingLastPathComponent()
+            .appendingPathComponent(".native-segments.json")
+        guard let data = try? Data(contentsOf: sidecarURL),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rawNames = object["segments"] as? [String] else {
+            return [screenRelativePath]
+        }
+        let parentPath = screenURL.deletingLastPathComponent().standardizedFileURL.path
+        var result: [String] = []
+        for rawName in rawNames {
+            let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, name == URL(fileURLWithPath: name).lastPathComponent else {
+                continue
+            }
+            let url = screenURL.deletingLastPathComponent().appendingPathComponent(name)
+                .standardizedFileURL
+            guard url.deletingLastPathComponent().path == parentPath,
+                  FileManager.default.fileExists(atPath: url.path) else { continue }
+            var components = screenRelativePath.split(separator: "/").map(String.init)
+            components.removeLast()
+            components.append(name)
+            let relative = components.joined(separator: "/")
+            if !result.contains(relative) { result.append(relative) }
+        }
+        return result.isEmpty ? [screenRelativePath] : result
     }
 
     /// Only the recovery state changes. Preserve all original diagnostics and
@@ -905,11 +1092,24 @@ enum ProjectStore {
         recentCandidates: [URL]? = nil
     ) -> [URL] {
         var seen = Set<URL>()
-        let saved = (try? savedPackageURLs(in: savedProjectsFolder)) ?? []
+        let saved = savedPackageURLsIncludingLocalRecovery()
         return (workingProjectURLs() + (recentCandidates ?? recentProjectURLs(limit: 20)) + saved)
             .filter { seen.insert($0.standardizedFileURL).inserted && isRecoverableProject(at: $0) }
             .prefix(max(limit, 0))
             .map { $0 }
+    }
+
+    /// Lists the configured project folder and the local recovery folder. A
+    /// disconnected configured volume must not hide a finished fallback copy
+    /// from Project Manager, so each folder is read independently.
+    static func savedPackageURLsIncludingLocalRecovery() -> [URL] {
+        let folders = [savedProjectsFolder, localRecoveryProjectsFolder]
+        var seen = Set<String>()
+        return folders
+            .flatMap { (try? savedPackageURLs(in: $0)) ?? [] }
+            .filter {
+                seen.insert($0.standardizedFileURL.resolvingSymlinksInPath().path).inserted
+            }
     }
 
     static func importWallpaper(from sourceURL: URL, session: RecordingSession) throws -> (relativePath: String, url: URL) {

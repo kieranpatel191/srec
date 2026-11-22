@@ -37,7 +37,12 @@ enum RecordingRecovery {
 
     static func openOrRecover(at package: URL) async throws -> ProjectOpenSnapshot {
         guard ProjectStore.isRecoverableProject(at: package) else { return try ProjectOpenSnapshot.load(at: package) }
-        return try await recover(at: package, archiveFolder: ProjectStore.isWorkingProject(package) ? ProjectStore.savedProjectsFolder : nil)
+        return try await recover(
+            at: package,
+            archiveFolder: ProjectStore.isWorkingProject(package)
+                ? ProjectStore.recoveryArchiveFolder()
+                : nil
+        )
     }
 
     /// Old saved projects stay at their own paths. Only private working
@@ -62,7 +67,72 @@ enum RecordingRecovery {
         var video = previousVideo ?? originalVideo
         var repairedPath: String?
         var uncommittedCopy: URL?
+        var temporaryRecoveryDirectory: URL?
         defer { if let uncommittedCopy { try? fm.removeItem(at: uncommittedCopy) } }
+        defer { if let temporaryRecoveryDirectory { try? fm.removeItem(at: temporaryRecoveryDirectory) } }
+
+        // A native pause closes the current SCRecordingOutput and starts a new
+        // file on resume. The ordered sidecar is written before each boundary,
+        // so a killed process can still assemble every completed prefix in the
+        // same order as the user's timeline.
+        let segmentURLs = manifest.screenSegmentRelativePaths.compactMap {
+            ProjectStore.resolve(relativePath: $0, session: original)
+        }
+        if segmentURLs.count > 1 {
+            guard #available(macOS 15.0, *) else { throw Failure.invalidMedia }
+            let workDirectory = package.appendingPathComponent("recovery")
+                .appendingPathComponent(".native-segments-\(UUID().uuidString)")
+            try fm.createDirectory(at: workDirectory, withIntermediateDirectories: true)
+            temporaryRecoveryDirectory = workDirectory
+            var completeSegments: [URL] = []
+            completeSegments.reserveCapacity(segmentURLs.count)
+            for (index, source) in segmentURLs.enumerated() {
+                let detectedPrefix = try RecordingFragmentRecovery.completePrefix(of: source)
+                let attributes = try? fm.attributesOfItem(atPath: source.path)
+                let sourceLength = (attributes?[.size] as? NSNumber)?.uint64Value
+                let length: UInt64
+                if let sourceLength,
+                   sourceLength > 0,
+                   await MediaAnalyzer.hasUsableVideo(source) {
+                    // Some native writers finish with a regular moov/mdat
+                    // file rather than a fragmented prefix. Prefer the full
+                    // file whenever AVFoundation can decode it. A parser that
+                    // sees only the first moof would otherwise drop later
+                    // pause segments and their audio samples.
+                    length = sourceLength
+                } else if let detectedPrefix, detectedPrefix > 0 {
+                    length = detectedPrefix
+                } else {
+                    continue
+                }
+                let copy = workDirectory.appendingPathComponent(
+                    String(format: "segment-%04d.%@", index, source.pathExtension)
+                )
+                try fm.copyItem(at: source, to: copy)
+                let handle = try FileHandle(forWritingTo: copy)
+                do {
+                    try handle.truncate(atOffset: length)
+                    try handle.close()
+                } catch {
+                    try? handle.close()
+                    throw error
+                }
+                completeSegments.append(copy)
+            }
+            guard !completeSegments.isEmpty else { throw Failure.incompleteFirstFragment }
+            let merged = workDirectory.appendingPathComponent("merged.mp4")
+            try await NativeScreenRecordingFinalizer.concatenate(completeSegments, to: merged)
+            // The merged file lives in a temporary recovery directory. Move a
+            // private copy into the package before the directory is removed so
+            // the recovered project can reference the complete timeline.
+            let recoveredName = "recovered-\(UUID().uuidString).mp4"
+            let recoveredURL = package.appendingPathComponent("media", isDirectory: true)
+                .appendingPathComponent(recoveredName)
+            try fm.copyItem(at: merged, to: recoveredURL)
+            uncommittedCopy = recoveredURL
+            repairedPath = "media/\(recoveredName)"
+            video = recoveredURL
+        }
         if let length = try RecordingFragmentRecovery.completePrefix(of: video) {
             guard length > 0 else { throw Failure.incompleteFirstFragment }
             let name = "recovered-\(UUID().uuidString).\(video.pathExtension)"
@@ -78,6 +148,19 @@ enum RecordingRecovery {
             guard copy.path.hasPrefix(prefix) else { throw Failure.invalidMedia }
             repairedPath = String(copy.path.dropFirst(prefix.count))
             video = copy
+        }
+        var recoveredSystemAudio = false
+        if let systemAudio = interruptedSystemAudio(in: original) {
+            do {
+                try await RecordingAudioMuxer.muxRecoveredSystemAudio(
+                    from: systemAudio,
+                    into: video
+                )
+                recoveredSystemAudio = true
+            } catch {
+                // Keep the screen and microphone recoverable even when a kill
+                // happened before the independent AAC writer closed its m4a.
+            }
         }
         guard await MediaAnalyzer.hasUsableVideo(video) else { throw Failure.invalidMedia }
         do {
@@ -127,6 +210,25 @@ enum RecordingRecovery {
         if repairedPath != nil {
             snapshot.warnings.append(appLocalized("已恢复完整的视频分片。录制中断时未写完的尾段保存在原始素材中。"))
         }
+        if recoveredSystemAudio {
+            snapshot.warnings.append(appLocalized("已恢复中断录制中的系统声音，并与画面重新封装。"))
+        }
         return snapshot
+    }
+
+    private static func interruptedSystemAudio(in session: RecordingSession) -> URL? {
+        let media = session.packageURL.appendingPathComponent("media", isDirectory: true)
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: media,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: []
+        ) else { return nil }
+        return files
+            .filter {
+                $0.pathExtension.lowercased() == "m4a"
+                    && $0.lastPathComponent.hasPrefix(".independent-system-audio-")
+            }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .first
     }
 }

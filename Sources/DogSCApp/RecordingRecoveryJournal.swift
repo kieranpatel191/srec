@@ -21,11 +21,14 @@ struct RecordingRecoverySnapshot: Sendable {
 /// writes use the same actor, so an in-flight heartbeat can never overwrite a
 /// later `complete`, `failed` or `discarded` manifest.
 actor RecordingRecoveryJournal {
-    func persist(_ snapshot: RecordingRecoverySnapshot) throws {
+    @discardableResult
+    func persist(_ snapshot: RecordingRecoverySnapshot) throws -> RecordingPerformanceSample? {
+        var sample: RecordingPerformanceSample?
         if snapshot.appendsPerformanceSample,
-           let sample = snapshot.performanceMonitor?.sample() {
+           let performanceSample = snapshot.performanceMonitor?.sample() {
+            sample = performanceSample
             try ProjectStore.appendRecordingPerformanceSample(
-                sample,
+                performanceSample,
                 session: snapshot.session
             )
         }
@@ -40,5 +43,6 @@ actor RecordingRecoveryJournal {
             performanceSummary: snapshot.performanceMonitor?.summary,
             screenRelativePath: snapshot.screenRelativePath
         )
+        return sample
     }
 }

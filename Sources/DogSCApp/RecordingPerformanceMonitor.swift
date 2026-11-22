@@ -70,6 +70,13 @@ final class RecordingPerformanceMonitor: @unchecked Sendable {
         return summaryStorage
     }
 
+    /// Disk capacity is independent from process counters. Keep this probe
+    /// available when a platform counter is temporarily unavailable, so a
+    /// recording can still stop before a full volume.
+    func availableDiskBytes() -> Int64? {
+        Self.availableDiskBytes(at: volumeURL)
+    }
+
     private static func cpuCounters() -> CPUCounters? {
         var taskInfo = proc_taskinfo()
         let taskSize = Int32(MemoryLayout<proc_taskinfo>.stride)

@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 import RecorderCore
 import XCTest
 @testable import SRECApp
@@ -95,5 +96,89 @@ final class CaptureContinuityTests: XCTestCase {
         XCTAssertEqual(states.0, .quiet)
         XCTAssertEqual(states.1, .present)
         XCTAssertEqual(states.2, .missing)
+    }
+
+    func testRecoveryAssemblesOrderedNativePauseSegmentsAfterKill() async throws {
+        let root = try folder()
+        let session = RecordingSession(
+            packageURL: root.appendingPathComponent("多次暂停.dogscproject", isDirectory: true)
+        )
+        try FileManager.default.createDirectory(
+            at: session.packageURL.appendingPathComponent("media"),
+            withIntermediateDirectories: true
+        )
+        try FileManager.default.createDirectory(
+            at: session.packageURL.appendingPathComponent("recovery"),
+            withIntermediateDirectories: true
+        )
+        let first = session.recordingURL(relativePath: "media/screen-0001.mp4")
+        let second = session.recordingURL(relativePath: "media/.native-segment-02.mp4")
+        for (url, frequency) in [(first, 440), (second, 660)] {
+            try AudioToneFixture.runFFmpeg([
+                "-f", "lavfi", "-i", "testsrc=size=96x64:rate=12:duration=1",
+                "-f", "lavfi", "-i", "sine=frequency=\(frequency):duration=1",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                "-movflags", "empty_moov+default_base_moof+frag_keyframe",
+                "-shortest", url.path,
+            ])
+        }
+        let sidecar: [String: Any] = [
+            "version": 1,
+            "segments": [first.lastPathComponent, second.lastPathComponent],
+        ]
+        let sidecarData = try JSONSerialization.data(withJSONObject: sidecar)
+        try sidecarData.write(
+            to: first.deletingLastPathComponent().appendingPathComponent(".native-segments.json"),
+            options: .atomic
+        )
+        try ProjectStore.writeRecoveryManifest(
+            state: "recording", session: session, frameRate: .fps30
+        )
+        XCTAssertEqual(
+            ProjectStore.recoveryManifest(at: session.packageURL)?.screenSegmentRelativePaths.count,
+            2
+        )
+
+        let snapshot = try await RecordingRecovery.recover(
+            at: session.packageURL,
+            archiveFolder: nil
+        )
+        let recovered = try XCTUnwrap(snapshot.recordingURL)
+        let recoveredAsset = AVURLAsset(url: recovered)
+        let duration = try await recoveredAsset.load(.duration)
+        let videoTracks = try await recoveredAsset.loadTracks(withMediaType: .video)
+        let audioTracks = try await recoveredAsset.loadTracks(withMediaType: .audio)
+        XCTAssertGreaterThanOrEqual(duration.seconds, 1.8)
+        XCTAssertFalse(videoTracks.isEmpty)
+        XCTAssertFalse(audioTracks.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: session.packageURL.path))
+    }
+
+    func testRecoveryMuxesIndependentSystemAudioSidecarIntoVideo() async throws {
+        guard #available(macOS 15.0, *) else { return }
+        let root = try folder()
+        let video = root.appendingPathComponent("screen.mp4")
+        let sidecar = root.appendingPathComponent(".independent-system-audio-test.m4a")
+        try AudioToneFixture.runFFmpeg([
+            "-f", "lavfi", "-i", "color=c=black:s=320x180:r=30:d=1",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", video.path,
+        ])
+        try AudioToneFixture.runFFmpeg([
+            "-f", "lavfi", "-i", "sine=frequency=880:duration=1",
+            "-c:a", "aac", sidecar.path,
+        ])
+
+        try await RecordingAudioMuxer.muxRecoveredSystemAudio(
+            from: sidecar,
+            into: video
+        )
+
+        let asset = AVURLAsset(url: video)
+        let videoTracks = try await asset.loadTracks(withMediaType: .video)
+        let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+        let duration = try await asset.load(.duration)
+        XCTAssertFalse(videoTracks.isEmpty)
+        XCTAssertFalse(audioTracks.isEmpty)
+        XCTAssertGreaterThanOrEqual(duration.seconds, 0.9)
     }
 }

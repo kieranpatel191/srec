@@ -1168,4 +1168,67 @@ enum RecordingAudioMuxer {
             + "dropped=\(audio.droppedSampleCount)"
         NativeSystemAudioCaptureOutput.logger.notice("\(message, privacy: .public)")
     }
+
+    /// Crash recovery has no live host-clock callback to provide the first
+    /// audio PTS. The companion writer starts before the first screen frame,
+    /// so a recovered sidecar is conservatively aligned at t=0 and clipped to
+    /// the recovered video duration. Normal stop continues to use the precise
+    /// host-clock overload above.
+    static func muxRecoveredSystemAudio(
+        from audioURL: URL,
+        into videoURL: URL
+    ) async throws {
+        let videoAsset = AVURLAsset(url: videoURL)
+        let audioAsset = AVURLAsset(url: audioURL)
+        guard try await videoAsset.loadTracks(withMediaType: .audio).isEmpty else { return }
+        let videoDuration = try await videoAsset.load(.duration)
+        let audioDuration = try await audioAsset.load(.duration)
+        guard videoDuration.isNumeric, videoDuration > .zero,
+              audioDuration.isNumeric, audioDuration > .zero,
+              let sourceVideo = try await videoAsset.loadTracks(withMediaType: .video).first,
+              let sourceAudio = try await audioAsset.loadTracks(withMediaType: .audio).first else {
+            throw ScreenRecorderError.recordingFailed("恢复系统声音时音视频轨道不完整")
+        }
+        let composition = AVMutableComposition()
+        guard let compositionVideo = composition.addMutableTrack(
+            withMediaType: .video,
+            preferredTrackID: kCMPersistentTrackID_Invalid
+        ), let compositionAudio = composition.addMutableTrack(
+            withMediaType: .audio,
+            preferredTrackID: kCMPersistentTrackID_Invalid
+        ) else {
+            throw ScreenRecorderError.recordingFailed("无法建立恢复系统声音的封装轨")
+        }
+        try compositionVideo.insertTimeRange(
+            CMTimeRange(start: .zero, duration: videoDuration),
+            of: sourceVideo,
+            at: .zero
+        )
+        compositionVideo.preferredTransform = try await sourceVideo.load(.preferredTransform)
+        try compositionAudio.insertTimeRange(
+            CMTimeRange(start: .zero, duration: min(videoDuration, audioDuration)),
+            of: sourceAudio,
+            at: .zero
+        )
+        guard let exporter = AVAssetExportSession(
+            asset: composition,
+            presetName: AVAssetExportPresetPassthrough
+        ) else {
+            throw ScreenRecorderError.recordingFailed("无法建立恢复系统声音的封装器")
+        }
+        let temporaryURL = videoURL.deletingLastPathComponent()
+            .appendingPathComponent(".native-recovered-av-(UUID().uuidString).mp4")
+        defer { try? FileManager.default.removeItem(at: temporaryURL) }
+        if #available(macOS 15.0, *) {
+            try await exporter.export(to: temporaryURL, as: .mp4)
+        } else {
+            exporter.outputURL = temporaryURL
+            exporter.outputFileType = .mp4
+            await exporter.export()
+            guard exporter.status == .completed else {
+                throw exporter.error ?? ScreenRecorderError.recordingFailed("恢复系统声音失败")
+            }
+        }
+        _ = try FileManager.default.replaceItemAt(videoURL, withItemAt: temporaryURL)
+    }
 }

@@ -286,6 +286,8 @@ struct EditorView: View {
     @StateObject private var comparisonCanvas = SOPCCardCanvas()
     @State private var tutorialRecipeStart: Double?
     @State private var tutorialDraftPreview: TutorialRecipePreview?
+    @State private var showsAutoOrganize = false
+    @State private var autoOrganizeSession: UUID?
     @State private var comparisonInsertionTime: TimeInterval?
     @State private var sceneInsertion: MotionSceneInspectorMode?
     @State private var teamInsertion: TeamTemplateMode?
@@ -556,6 +558,23 @@ struct EditorView: View {
                 mediaSession: mediaSession,
                 playbackController: playbackController
             )
+        }
+        .sheet(isPresented: $showsAutoOrganize) {
+            if let package = hostActions.projectPackageURL() {
+                AutoOrganizeWorkspace(store: editorStore, media: mediaSession, playback: playbackController,
+                                      package: package, hostActions: hostActions,
+                                      onDismiss: { showsAutoOrganize = false })
+            } else {
+                Text(appLocalized("工程尚未准备好，请稍后重试。"))
+                    .frame(minWidth: 420, minHeight: 180)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .srecAutoOrganizeRequested)) { note in
+            guard let id = note.object as? UUID, id == context.id.rawValue,
+                  autoOrganizeSession != id else { return }
+            autoOrganizeSession = id
+            EditorLibraryPanel.remember(.production)
+            showsAutoOrganize = true
         }
         .sheet(isPresented: $showsShortcutCheatsheet) {
             EditorShortcutCheatsheet()

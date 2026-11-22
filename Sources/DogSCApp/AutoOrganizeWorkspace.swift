@@ -1,0 +1,444 @@
+import AppKit
+import RecorderCore
+import SwiftUI
+
+/// A single post-recording packaging pass. The workspace deliberately keeps
+/// the backends out of the UI. The user reviews an editorial plan, then SREC
+/// commits the selected timeline changes together.
+enum AutoOrganizeStyle: String, CaseIterable, Identifiable {
+    case sopcWalkthrough
+    case cleanSteps
+    case concise
+
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .sopcWalkthrough: return appLocalized("SOPC 教程")
+        case .cleanSteps: return appLocalized("清晰步骤")
+        case .concise: return appLocalized("精简讲解")
+        }
+    }
+    var description: String {
+        switch self {
+        case .sopcWalkthrough: return appLocalized("章节、步骤、字幕和片尾都保留，适合完整教学。")
+        case .cleanSteps: return appLocalized("突出操作节点，减少装饰，保留自然节奏。")
+        case .concise: return appLocalized("只留下少量关键章节和步骤，适合快速发布。")
+        }
+    }
+    var recipe: TutorialRecipe { self == .concise ? .concise : .walkthrough }
+}
+
+enum AutoOrganizeSection: String, CaseIterable, Identifiable {
+    case chapters
+    case steps
+    case captions
+    case pauses
+    case motion
+    case outro
+
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .chapters: return appLocalized("章节")
+        case .steps: return appLocalized("步骤标签")
+        case .captions: return appLocalized("字幕")
+        case .pauses: return appLocalized("停顿剪辑")
+        case .motion: return appLocalized("自动运镜")
+        case .outro: return appLocalized("片尾总结")
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .chapters: return "square.split.2x1"
+        case .steps: return "list.number"
+        case .captions: return "captions.bubble"
+        case .pauses: return "scissors"
+        case .motion: return "viewfinder"
+        case .outro: return "sparkles"
+        }
+    }
+}
+
+struct AutoOrganizePlanItem: Identifiable, Equatable {
+    let id: UUID
+    let section: AutoOrganizeSection
+    var start: Double
+    var title: String
+    var detail: String
+    var evidence: String
+    var selected: Bool
+    var duration: Double
+    var subtitle: SubtitleCue?
+    var pause: MediaTimeRange?
+    var zoom: ZoomAnimationClip?
+    var recipeItem: TutorialRecipeItem?
+
+    static func recipe(_ item: TutorialRecipeItem) -> Self {
+        let section: AutoOrganizeSection = switch item.kind {
+        case .chapter: .chapters
+        case .step: .steps
+        case .summary: .outro
+        }
+        return .init(id: item.id, section: section, start: item.start, title: item.title,
+                     detail: item.detail, evidence: item.evidence, selected: item.isSelected,
+                     duration: item.duration, subtitle: nil, pause: nil, zoom: nil, recipeItem: item)
+    }
+}
+
+struct AutoOrganizePlan {
+    var style: AutoOrganizeStyle
+    var prompt: String
+    var duration: Double
+    var narration: [SOPCCardNarration]
+    var items: [AutoOrganizePlanItem]
+    var captions: [SubtitleCue]
+    var basis: String
+
+    var selectedRecipeItems: [TutorialRecipeItem] {
+        items.compactMap { item in
+            guard item.selected, var recipe = item.recipeItem else { return nil }
+            recipe.title = item.title
+            recipe.detail = item.detail
+            recipe.isSelected = true
+            return recipe
+        }
+    }
+
+    var selectedPauses: [MediaTimeRange] {
+        items.compactMap { $0.selected ? $0.pause : nil }
+    }
+
+    var selectedZooms: [ZoomAnimationClip] {
+        items.compactMap { $0.selected ? $0.zoom : nil }
+    }
+}
+
+enum AutoOrganizePlanner {
+    @MainActor
+    static func makePlan(style: AutoOrganizeStyle, prompt: String, language: String,
+                         store: EditorStore, media: EditorMediaSession, package: URL,
+                         progress: @escaping @MainActor @Sendable (String) -> Void) async throws -> AutoOrganizePlan {
+        guard let prepared = media.prepared else {
+            throw SOPCComparisonError(appLocalized("录制素材尚在准备，请稍后再试。"))
+        }
+        let project = store.project
+        let evidence = try await TutorialRecipeNarration.read(project: project, media: prepared,
+            language: language, recovery: appLocalized("请在字幕面板确认录音语言和原声音量。"), onProgress: progress)
+        try Task.checkCancellation()
+        progress(appLocalized("正在安排章节、停顿和运镜…"))
+        let occupied = TutorialRecipePlanner.occupied(in: project.timeline)
+        let recipeItems = try TutorialRecipePlanner.plan(recipe: style.recipe, prompt: prompt,
+            narration: evidence.cues, duration: prepared.outputDuration, occupied: occupied)
+        let captions = evidence.cues.map { cue in
+            SubtitleCue(timing: .init(startTime: cue.start, duration: max(0.01, cue.end - cue.start)), text: cue.text)
+        }
+        let captionItems: [AutoOrganizePlanItem] = captions.isEmpty ? [] : [
+            AutoOrganizePlanItem(id: UUID(), section: .captions, start: captions[0].timing.startTime,
+                title: String(format: appLocalized("识别到 %d 条字幕"), captions.count),
+                detail: appLocalized("来自录音讲解，可在字幕面板继续逐条修改"),
+                evidence: captions.prefix(2).map(\.text).joined(separator: " / "), selected: true,
+                duration: captions.last?.timing.endTime ?? 0, subtitle: nil, pause: nil, zoom: nil, recipeItem: nil)
+        ]
+        let pauseReview = try? await NarrationPauseReview.analyze(project: project, media: prepared)
+        let pauseItems = (pauseReview?.candidates ?? []).filter { !$0.preserve }.map { candidate in
+            AutoOrganizePlanItem(id: UUID(), section: .pauses, start: candidate.cut.start,
+                title: String(format: appLocalized("缩短 %.1f 秒"), candidate.cut.duration),
+                detail: appLocalized("已检查画面变化和讲解活动"), evidence: "", selected: true,
+                duration: candidate.cut.duration, subtitle: nil, pause: candidate.cut, zoom: nil, recipeItem: nil)
+        }
+        let zooms = AutoZoomPlanner.makeAnimations(in: prepared.plan.timelineMap,
+            eventsBySource: media.pointerEventsBySource, zoomScale: 1.45,
+            easing: .spring, transitionDuration: 0.55)
+        let existingZooms = project.timeline.zoomClips
+        let motionItems = zooms.filter { candidate in
+            !existingZooms.contains { $0.startTime < candidate.endTime && candidate.startTime < $0.endTime }
+        }.map { clip in
+            AutoOrganizePlanItem(id: clip.id, section: .motion, start: clip.startTime,
+                title: appLocalized("聚焦操作位置"), detail: appLocalized("根据点击和指针活动安排轻微放大"),
+                evidence: "", selected: true, duration: clip.duration, subtitle: nil,
+                pause: nil, zoom: clip, recipeItem: nil)
+        }
+        let items = recipeItems.map(AutoOrganizePlanItem.recipe) + captionItems + pauseItems + motionItems
+        guard !items.isEmpty || !captions.isEmpty else {
+            throw SOPCComparisonError(appLocalized("没有找到可整理的讲解，请检查录音声音或先生成字幕。"))
+        }
+        let basis = (try? TutorialRecipeWorkspace.basis(project: project, package: package,
+            duration: prepared.outputDuration)) ?? ""
+        return AutoOrganizePlan(style: style, prompt: prompt, duration: prepared.outputDuration,
+            narration: evidence.cues, items: items, captions: captions, basis: basis)
+    }
+}
+
+struct AutoOrganizeWorkspace: View {
+    @ObservedObject var store: EditorStore
+    @ObservedObject var media: EditorMediaSession
+    let playback: EditorPlaybackController
+    let package: URL
+    let hostActions: EditorHostActions
+    let onDismiss: () -> Void
+
+    @AppStorage("srec.captions.language") private var language = Locale.preferredLanguages.first ?? "zh-CN"
+    @State private var style: AutoOrganizeStyle = .sopcWalkthrough
+    @State private var prompt = "突出关键操作，保留自然讲解，片尾总结本期要点"
+    @State private var plan: AutoOrganizePlan?
+    @State private var status = ""
+    @State private var error = ""
+    @State private var working = false
+    @State private var applying = false
+    @State private var generation = UUID()
+    @State private var applied = false
+
+    private var groupedSections: [(AutoOrganizeSection, [AutoOrganizePlanItem])] {
+        guard let plan else { return [] }
+        return AutoOrganizeSection.allCases.compactMap { section in
+            let rows = plan.items.filter { $0.section == section }
+            return rows.isEmpty ? nil : (section, rows)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if plan == nil { setup } else { preview }
+                }
+                .padding(20)
+            }
+            Divider()
+            footer
+        }
+        .frame(minWidth: 620, idealWidth: 700, minHeight: 520, idealHeight: 680)
+        .background(EditorTheme.backgroundDeep)
+        .task(id: package) { await loadDraft() }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "wand.and.stars").font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(EditorTheme.accent)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(appLocalized("自动整理这段教程")).font(.title3.weight(.semibold))
+                Text(appLocalized("先预览，再一次应用到时间线")).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button(appLocalized("关闭"), action: onDismiss).keyboardShortcut(.cancelAction)
+        }
+        .padding(.horizontal, 20).padding(.vertical, 14)
+    }
+
+    private var setup: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(appLocalized("选一个教程风格")).font(.headline)
+            Picker(appLocalized("教程风格"), selection: $style) {
+                ForEach(AutoOrganizeStyle.allCases) { item in Text(item.title).tag(item) }
+            }
+            .pickerStyle(.segmented)
+            Text(style.description).font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 7) {
+                Text(appLocalized("整体要求")).font(.headline)
+                TextField(appLocalized("例如：突出快捷键，少用片头，保持节奏紧凑"), text: $prompt, axis: .vertical)
+                    .textFieldStyle(.roundedBorder).lineLimit(2...4)
+                    .accessibilityIdentifier("auto-organize.prompt")
+            }
+            VStack(alignment: .leading, spacing: 7) {
+                Label(appLocalized("SREC 会根据讲解找位置并生成一份可修改的方案"), systemImage: "sparkles")
+                    .font(.subheadline)
+                Text(appLocalized("章节、步骤标签、字幕、停顿、运镜和片尾都会先列在方案里。插件在后台按需调用。"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if working { ProgressView(status).controlSize(.small) }
+            if !error.isEmpty { errorView }
+        }
+    }
+
+    private var preview: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(appLocalized("整理方案")).font(.headline)
+                    Text(summaryText).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(appLocalized("重新生成")) { generate() }.disabled(working || applying)
+            }
+            ForEach(groupedSections, id: \.0) { section, rows in
+                sectionView(section, rows: rows)
+            }
+            if !error.isEmpty { errorView }
+            if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+
+    private func sectionView(_ section: AutoOrganizeSection, rows: [AutoOrganizePlanItem]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 7) {
+                Image(systemName: section.symbol).frame(width: 18)
+                Text(section.title).font(.subheadline.weight(.semibold))
+                Text(String(rows.count)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Spacer()
+                Button(appLocalized("全选")) { setSelected(true, section: section) }.buttonStyle(.link)
+                Button(appLocalized("清空")) { setSelected(false, section: section) }.buttonStyle(.link)
+            }
+            .padding(.bottom, 6)
+            ForEach(rows) { row in rowView(row) }
+        }
+        .padding(12)
+        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func rowView(_ row: AutoOrganizePlanItem) -> some View {
+        let binding = Binding<Bool>(
+            get: { plan?.items.first(where: { $0.id == row.id })?.selected ?? false },
+            set: { value in update(row.id) { $0.selected = value } }
+        )
+        return HStack(alignment: .top, spacing: 9) {
+            Toggle("", isOn: binding).toggleStyle(.checkbox).labelsHidden()
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(SubtitleSRTDisplay.time(row.start)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    if row.section == .chapters || row.section == .steps || row.section == .outro {
+                        TextField(appLocalized("标题"), text: Binding(
+                            get: { plan?.items.first(where: { $0.id == row.id })?.title ?? row.title },
+                            set: { value in update(row.id) { $0.title = value } }
+                        ))
+                        .textFieldStyle(.plain).font(.subheadline.weight(.medium))
+                    } else {
+                        Text(row.title).font(.subheadline.weight(.medium))
+                    }
+                    Spacer()
+                }
+                if !row.detail.isEmpty { Text(row.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                if !row.evidence.isEmpty { Text(row.evidence).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+            }
+        }
+        .padding(.vertical, 6)
+        .opacity(row.selected ? 1 : 0.48)
+    }
+
+    private var footer: some View {
+        HStack {
+            if plan != nil {
+                Button(appLocalized("改风格与要求")) { plan = nil; error = "" }
+            }
+            Spacer()
+            if plan == nil {
+                Button(appLocalized("生成整理方案"), action: generate)
+                    .buttonStyle(.borderedProminent).disabled(working)
+                    .accessibilityIdentifier("auto-organize.generate")
+            } else {
+                Button(appLocalized("一键应用"), action: apply)
+                    .buttonStyle(.borderedProminent).disabled(applying || working || selectedCount == 0)
+                    .accessibilityIdentifier("auto-organize.apply")
+            }
+        }
+        .padding(.horizontal, 20).padding(.vertical, 13)
+    }
+
+    private var selectedCount: Int { plan?.items.filter(\.selected).count ?? 0 }
+    private var summaryText: String {
+        guard let plan else { return "" }
+        let captions = plan.captions.count
+        let selected = plan.items.filter(\.selected).count
+        return String(format: appLocalized("%d 个包装片段 · %d 条字幕 · 已选 %d 项"), plan.items.count, captions, selected)
+    }
+
+    private var errorView: some View {
+        Label(error, systemImage: "exclamationmark.triangle")
+            .font(.caption).foregroundStyle(.red)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func setSelected(_ value: Bool, section: AutoOrganizeSection) {
+        guard var plan else { return }
+        for index in plan.items.indices where plan.items[index].section == section { plan.items[index].selected = value }
+        self.plan = plan
+    }
+
+    private func update(_ id: UUID, _ change: (inout AutoOrganizePlanItem) -> Void) {
+        guard var plan, let index = plan.items.firstIndex(where: { $0.id == id }) else { return }
+        change(&plan.items[index])
+        self.plan = plan
+    }
+
+    private func loadDraft() async {
+        // A previous unfinished pass should not silently re-apply itself. The
+        // workspace always starts with an explicit review for this recording.
+    }
+
+    private func generate() {
+        guard !working, media.prepared != nil else {
+            error = appLocalized("录制素材尚在准备，请稍后再试。")
+            return
+        }
+        generation = UUID()
+        let id = generation
+        let selectedStyle = style
+        let requestedPrompt = prompt
+        let selectedLanguage = language
+        let currentPackage = package
+        working = true
+        plan = nil
+        error = ""
+        status = appLocalized("正在读取讲解和画面…")
+        Task { await runGeneration(id: id, style: selectedStyle, prompt: requestedPrompt,
+                                   language: selectedLanguage, package: currentPackage) }
+    }
+
+    @MainActor
+    private func runGeneration(id: UUID, style: AutoOrganizeStyle, prompt: String,
+                               language: String, package: URL) async {
+        do {
+            let result = try await AutoOrganizePlanner.makePlan(style: style, prompt: prompt,
+                language: language, store: store, media: media, package: package, progress: { _ in })
+            guard id == generation else { return }
+            plan = result
+            status = ""
+        } catch is CancellationError {
+        } catch let caught {
+            if id == generation { error = appErrorDescription(caught); status = "" }
+        }
+        if id == generation { working = false }
+    }
+
+    private func apply() {
+        guard !applying, let plan, let prepared = media.prepared else { return }
+        applying = true
+        error = ""
+        status = appLocalized("正在应用整理方案…")
+        Task { @MainActor in
+            do {
+                var staged = store.project
+                var timeline = staged.timeline
+                let captionsSelected = plan.items.contains { $0.section == .captions && $0.selected }
+                if captionsSelected, !plan.captions.isEmpty { timeline.subtitleCues = plan.captions }
+                let zooms = plan.selectedZooms
+                let existingIDs = Set(timeline.zoomClips.map(\.id))
+                timeline.zoomClips.append(contentsOf: zooms.filter { !existingIDs.contains($0.id) })
+                staged.timeline = timeline
+                let cuts = plan.selectedPauses
+                if !cuts.isEmpty {
+                    let result = try TimelineRangeRemoval.apply(descending: cuts.sorted { $0.start > $1.start }.map { ($0.start, $0.end) },
+                        to: staged, durations: prepared.plan.timelineMap.sourceDurations)
+                    staged.timeline = result.timeline
+                }
+                try store.replaceTimeline(with: staged.timeline, actionName: appLocalized("自动整理教程"), discreteUndo: true)
+                let recipe = plan.selectedRecipeItems
+                if !recipe.isEmpty {
+                    try await TutorialRecipeApplication.apply(recipe, in: store, package: package,
+                        expectedRevision: store.revision, duration: plan.duration,
+                        beforeCommit: { _ in }, validate: {})
+                }
+                hostActions.saveProjectImmediately()
+                playback.seek(to: 0)
+                applied = true
+                status = appLocalized("已应用，可继续编辑或导出 MP4。")
+            } catch let caught {
+                error = appErrorDescription(caught)
+                status = ""
+            }
+            applying = false
+        }
+    }
+}

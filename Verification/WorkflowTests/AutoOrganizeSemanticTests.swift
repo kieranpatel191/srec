@@ -47,4 +47,23 @@ final class AutoOrganizeSemanticTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(clips[0].focus.y, 0)
         XCTAssertLessThanOrEqual(clips[0].focus.y, 1)
     }
+
+    func testRecipeSuggestionsAreAnchoredAndNonOverlapping() {
+        let response = AutoOrganizeSemanticAI.Response(
+            chapters: [.init(start: 4, title: "章节")],
+            steps: [.init(start: 4, title: "步骤"), .init(start: 10, title: "下一步")],
+            outro: .init(start: 25, title: "总结"), motion: [])
+        let items = AutoOrganizeSemanticAI.recipeItems(
+            from: response, duration: 35,
+            narration: [
+                .init(start: 3.8, end: 5, text: "先打开设置"),
+                .init(start: 10, end: 12, text: "然后导出文件")
+            ], occupied: [], fallback: [])
+        for lhs in items {
+            for rhs in items where lhs.id != rhs.id {
+                XCTAssertFalse(lhs.start < rhs.start + rhs.duration && rhs.start < lhs.start + lhs.duration)
+            }
+        }
+        XCTAssertEqual(items.first?.start, 3.8)
+    }
 }

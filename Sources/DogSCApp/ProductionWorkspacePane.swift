@@ -7,6 +7,7 @@ struct ProductionWorkspacePane: View {
     @ObservedObject var media: EditorMediaSession
     let package: URL?
     let allowsEditing: Bool
+    let openAutoOrganize: () -> Void
     let openRecipe: () -> Void
     let openExport: () -> Void
     let navigate: (ProductionOutlineItem) -> Void
@@ -45,6 +46,14 @@ struct ProductionWorkspacePane: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                Button(action: openAutoOrganize) {
+                    Label(appLocalized("自动整理这段教程"), systemImage: "wand.and.stars")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .controlSize(.large)
+                .buttonStyle(.borderedProminent)
+                .disabled(!allowsEditing || package == nil || media.prepared == nil)
+                .accessibilityIdentifier("production.auto-organize")
                 Button(action: openRecipe) {
                     Label(appLocalized(hasDraft ? "继续教程草稿" : "编排教程"), systemImage: "list.bullet.rectangle")
                         .frame(maxWidth: .infinity, alignment: .leading)

@@ -1367,7 +1367,8 @@ struct EditorView: View {
 
     private var productionPane: ProductionWorkspacePane {
         ProductionWorkspacePane(store: editorStore, media: mediaSession, package: hostActions.projectPackageURL(),
-                                allowsEditing: !isCropping, openRecipe: openTutorialRecipe,
+                                allowsEditing: !isCropping, openAutoOrganize: { showsAutoOrganize = true },
+                                openRecipe: openTutorialRecipe,
                                 openExport: { presentExport(scope: .fullProject) }) { item in
             guard !isCropping else { return }
             assetMonitor.returnToProgramme()

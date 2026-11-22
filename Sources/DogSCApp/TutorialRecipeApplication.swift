@@ -18,6 +18,15 @@ enum TutorialRecipeApplication {
         }
     }
 
+    private static func existingStepNumber(in project: RecorderProject) -> Int {
+        project.timeline.animationClips.compactMap { clip in
+            guard TutorialOverlayPreset.preset(for: clip.sourcePath) == .step,
+                  case let .string(value) = clip.properties["步骤"],
+                  let number = value.split(separator: " ").last.flatMap({ Int($0) }) else { return nil }
+            return number
+        }.max() ?? 0
+    }
+
     /// Fixed-size motion scenes use their authored stage. Native steps use
     /// the same 1080 CSS-pixel short edge as HTMLMotion.viewport(for:).
     /// User text is inserted as HTML text, never evaluated as JavaScript.
@@ -88,7 +97,7 @@ enum TutorialRecipeApplication {
         defer { try? fm.removeItem(at: stage) }
         let draft = EditorStore(document: .init(project: project))
         var assets: [String] = []
-        var step = 0
+        var step = existingStepNumber(in: project)
         for (index, item) in selected.enumerated() {
             progress(index + 1, selected.count)
             try checkCurrent()

@@ -3,6 +3,14 @@ import AVFoundation
 import QuartzCore
 import SwiftUI
 
+extension Notification.Name {
+    /// Posted when the user chooses the post-recording tutorial organizer.
+    /// The editor consumes this after its window has been created.
+    static let srecAutoOrganizeRequested = Notification.Name(
+        "local.srec.app.auto-organize-requested"
+    )
+}
+
 /// One card: the take, Save / Edit, and a trash button. Closing keeps the
 /// take; deleting happens at once and can be undone for a few seconds. After
 /// Save or Delete the card shrinks to a strip that says what happened.
@@ -75,6 +83,7 @@ final class RecordingCompletionWindowController {
             cancelExport: { [weak self] in self?.cancelQuickExport() },
             save: { [weak self] in self?.save() },
             edit: { [weak self] in self?.edit() },
+            autoOrganize: { [weak self] in self?.autoOrganize() },
             trash: { [weak self] in self?.trash() },
             undo: { [weak self] in self?.undoTrash() },
             open: { [weak self] in self?.openSaved() },
@@ -139,6 +148,25 @@ final class RecordingCompletionWindowController {
     private func edit() {
         guard let model, card.state == .take else { return }
         model.editCompletedRecording()
+    }
+
+    private func autoOrganize() {
+        guard let model, card.state == .take else { return }
+        model.editCompletedRecording()
+        // The editor window is created by WindowCoordinator in response to
+        // the phase change. Deliver a few times during that transition so a
+        // cold editor can consume the request without making the user retry.
+        let sessionID = model.editorSessionID
+        Task { @MainActor in
+            for delay in [0.12, 0.42, 0.9] {
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled else { return }
+                NotificationCenter.default.post(
+                    name: .srecAutoOrganizeRequested,
+                    object: sessionID
+                )
+            }
+        }
     }
 
     private func escape() {
@@ -328,6 +356,7 @@ private struct RecordingCompletionCard: View {
     let cancelExport: () -> Void
     let save: () -> Void
     let edit: () -> Void
+    let autoOrganize: () -> Void
     let trash: () -> Void
     let undo: () -> Void
     let open: () -> Void
@@ -475,6 +504,16 @@ private struct RecordingCompletionCard: View {
                     .lineLimit(1).truncationMode(.middle).help(url.path).padding(.horizontal, 6).padding(.top, 8)
             }
             HStack(spacing: 8) {
+                Button(action: autoOrganize) {
+                    Label(appLocalized("自动整理这段教程"), systemImage: "wand.and.stars")
+                        .lineLimit(1).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(CompletionButtonStyle(primary: true))
+                .accessibilityIdentifier("recording.completion.auto-organize")
+            }
+            .disabled(model.isResolvingCompletedRecording)
+            .padding(.top, 12)
+            HStack(spacing: 8) {
                 Button(action: edit) {
                     Text(appLocalized("编辑视频")).lineLimit(1).frame(maxWidth: .infinity)
                 }
@@ -489,7 +528,7 @@ private struct RecordingCompletionCard: View {
                 .accessibilityIdentifier("recording.completion.export")
             }
             .disabled(model.isResolvingCompletedRecording)
-            .padding(.top, 12)
+            .padding(.top, 8)
             Button(action: save) {
                 Text(appLocalized(model.isCurrentProjectSaved ? "完成" : "重试保存项目"))
                     .frame(maxWidth: .infinity)

@@ -1,0 +1,50 @@
+import RecorderCore
+import XCTest
+@testable import SRECApp
+
+final class AutoOrganizeSemanticTests: XCTestCase {
+    func testPromptContainsActualEvidenceAndUserDirection() {
+        let context = AutoOrganizeSemanticAI.Context(
+            duration: 42,
+            prompt: "突出导出步骤",
+            narration: [SOPCCardNarration(start: 8, end: 11, text: "现在导出 MP4")],
+            occupied: [OverlayTiming(startTime: 20, duration: 3)],
+            pointerEvents: [PointerEventRecord(time: 9, location: .init(x: 0.7, y: 0.4), kind: .leftClick)]
+        )
+
+        let prompt = AutoOrganizeSemanticAI.makePrompt(context)
+        XCTAssertTrue(prompt.contains("42.00"))
+        XCTAssertTrue(prompt.contains("突出导出步骤"))
+        XCTAssertTrue(prompt.contains("现在导出 MP4"))
+        XCTAssertTrue(prompt.contains("leftClick"))
+        XCTAssertFalse(prompt.contains("(context.prompt)"))
+        XCTAssertFalse(prompt.contains("(json(cues))"))
+    }
+
+    func testDecoderAcceptsWrappedModelOutput() throws {
+        let data = Data(#"assistant: {"chapters":[{"start":4,"title":"导入素材"}],"steps":[],"outro":null,"motion":[]}"#.utf8)
+        let response = try XCTUnwrap(AutoOrganizeSemanticAI.decode(data))
+        XCTAssertEqual(response.chapters.first?.start, 4)
+        XCTAssertEqual(response.chapters.first?.title, "导入素材")
+    }
+
+    func testMotionSuggestionsAreClampedAndAvoidExistingClips() {
+        let response = AutoOrganizeSemanticAI.Response(
+            chapters: [], steps: [], outro: nil,
+            motion: [
+                .init(start: 5, duration: 4, scale: 2.4, x: -0.4, y: 1.4),
+                .init(start: 8, duration: 3, scale: 1.4, x: 0.5, y: 0.5)
+            ]
+        )
+        let existing = [ZoomAnimationClip(startTime: 10, endTime: 11, scale: 1.2,
+                                           focus: .init(x: 0.5, y: 0.5), origin: .manual,
+                                           easing: .linear, enterDuration: 0.2, exitDuration: 0.2)]
+        let clips = AutoOrganizeSemanticAI.motionClips(from: response, duration: 20, existing: existing)
+        XCTAssertEqual(clips.count, 1)
+        XCTAssertEqual(clips[0].scale, 1.8)
+        XCTAssertGreaterThanOrEqual(clips[0].focus.x, 0)
+        XCTAssertLessThanOrEqual(clips[0].focus.x, 1)
+        XCTAssertGreaterThanOrEqual(clips[0].focus.y, 0)
+        XCTAssertLessThanOrEqual(clips[0].focus.y, 1)
+    }
+}

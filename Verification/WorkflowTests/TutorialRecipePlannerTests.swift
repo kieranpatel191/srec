@@ -100,3 +100,31 @@ final class TutorialRecipePlannerTests: XCTestCase {
         XCTAssertThrowsError(try TutorialRecipePlanner.validate([copy],duration: 65,occupied: []))
     }
 }
+
+final class AutoOrganizeSemanticAITests: XCTestCase {
+    func testPromptContainsActualContextAndDecodesModelEnvelope() throws {
+        let cue = SOPCCardNarration(start: 2, end: 5, text: "点击导出，然后保存文件")
+        let prompt = AutoOrganizeSemanticAI.makePrompt(.init(
+            duration: 18, prompt: "突出导出", narration: [cue], occupied: [], pointerEvents: []))
+        XCTAssertTrue(prompt.contains("18.00"))
+        XCTAssertTrue(prompt.contains("点击导出"))
+
+        let response = try XCTUnwrap(AutoOrganizeSemanticAI.decode(Data("""
+        ```json
+        {"chapters":[{"start":2,"title":"导出","detail":"","reason":"讲解"}],"steps":[],"outro":null,"motion":[]}
+        ```
+        """.utf8)))
+        XCTAssertEqual(response.chapters.first?.title, "导出")
+    }
+
+    func testNoPointerActionCueGetsConservativeSemanticMotion() {
+        let clips = AutoOrganizeSemanticAI.semanticFallbackMotionClips(
+            narration: [
+                SOPCCardNarration(start: 1, end: 3, text: "先点击设置按钮"),
+                SOPCCardNarration(start: 12, end: 14, text: "然后保存文件")
+            ], duration: 20, existing: [])
+        XCTAssertEqual(clips.count, 2)
+        XCTAssertTrue(clips.allSatisfy { $0.origin == .automatic && $0.scale < 1.3 })
+        XCTAssertTrue(clips[0].startTime < 1 && clips[1].startTime > 10)
+    }
+}

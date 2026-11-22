@@ -93,6 +93,7 @@ struct AutoOrganizePlan {
     var items: [AutoOrganizePlanItem]
     var captions: [SubtitleCue]
     var basis: String
+    var semanticSource: String
 
     var selectedRecipeItems: [TutorialRecipeItem] {
         items.compactMap { item in
@@ -127,8 +128,19 @@ enum AutoOrganizePlanner {
         try Task.checkCancellation()
         progress(appLocalized("正在安排章节、停顿和运镜…"))
         let occupied = TutorialRecipePlanner.occupied(in: project.timeline)
-        let recipeItems = try TutorialRecipePlanner.plan(recipe: style.recipe, prompt: prompt,
+        let fallbackRecipeItems = try TutorialRecipePlanner.plan(recipe: style.recipe, prompt: prompt,
             narration: evidence.cues, duration: prepared.outputDuration, occupied: occupied)
+        let pointerEvents = media.pointerEventsBySource.values.flatMap { $0 }
+            .sorted { $0.time < $1.time }
+        progress(appLocalized("正在让本机 AI 理解教程结构…"))
+        let semantic = evidence.cues.isEmpty ? nil : await AutoOrganizeSemanticAI.suggest(.init(
+            duration: prepared.outputDuration, prompt: prompt, narration: evidence.cues,
+            occupied: occupied, pointerEvents: pointerEvents))
+        let recipeItems = semantic.map {
+            AutoOrganizeSemanticAI.recipeItems(from: $0, duration: prepared.outputDuration,
+                                               narration: evidence.cues, occupied: occupied,
+                                               fallback: fallbackRecipeItems)
+        } ?? fallbackRecipeItems
         let captions = evidence.cues.map { cue in
             SubtitleCue(timing: .init(startTime: cue.start, duration: max(0.01, cue.end - cue.start)), text: cue.text)
         }
@@ -150,11 +162,26 @@ enum AutoOrganizePlanner {
             eventsBySource: media.pointerEventsBySource, zoomScale: 1.45,
             easing: .spring, transitionDuration: 0.55)
         let existingZooms = project.timeline.zoomClips
-        let motionItems = zooms.filter { candidate in
-            !existingZooms.contains { $0.startTime < candidate.endTime && candidate.startTime < $0.endTime }
-        }.map { clip in
+        let semanticZooms = semantic.map {
+            AutoOrganizeSemanticAI.motionClips(from: $0, duration: prepared.outputDuration,
+                                               existing: existingZooms)
+        } ?? []
+        let fallbackSemanticZooms = pointerEvents.isEmpty
+            ? AutoOrganizeSemanticAI.semanticFallbackMotionClips(
+                narration: evidence.cues, duration: prepared.outputDuration,
+                existing: existingZooms + semanticZooms)
+            : []
+        var motionCandidates: [ZoomAnimationClip] = []
+        for candidate in semanticZooms + zooms + fallbackSemanticZooms {
+            guard !existingZooms.contains(where: { $0.startTime < candidate.endTime && candidate.startTime < $0.endTime }),
+                  !motionCandidates.contains(where: { $0.startTime < candidate.endTime && candidate.startTime < $0.endTime }) else { continue }
+            motionCandidates.append(candidate)
+        }
+        let motionItems = motionCandidates.map { clip in
             AutoOrganizePlanItem(id: clip.id, section: .motion, start: clip.startTime,
-                title: appLocalized("聚焦操作位置"), detail: appLocalized("根据点击和指针活动安排轻微放大"),
+                title: appLocalized("聚焦操作位置"), detail: semantic == nil && pointerEvents.isEmpty
+                    ? appLocalized("根据讲解中的操作动词安排轻微放大")
+                    : appLocalized("根据讲解、点击和指针活动安排轻微放大"),
                 evidence: "", selected: true, duration: clip.duration, subtitle: nil,
                 pause: nil, zoom: clip, recipeItem: nil)
         }
@@ -165,7 +192,8 @@ enum AutoOrganizePlanner {
         let basis = (try? TutorialRecipeWorkspace.basis(project: project, package: package,
             duration: prepared.outputDuration)) ?? ""
         return AutoOrganizePlan(style: style, prompt: prompt, duration: prepared.outputDuration,
-            narration: evidence.cues, items: items, captions: captions, basis: basis)
+            narration: evidence.cues, items: items, captions: captions, basis: basis,
+            semanticSource: semantic?.source ?? appLocalized("本机规则规划（AI 不可用时的保底）"))
     }
 }
 
@@ -259,12 +287,21 @@ struct AutoOrganizeWorkspace: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(appLocalized("整理方案")).font(.headline)
                     Text(summaryText).font(.caption).foregroundStyle(.secondary)
+                    if let semanticSource = plan?.semanticSource, !semanticSource.isEmpty {
+                        Label(semanticSource, systemImage: "brain.head.profile")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
                 Button(appLocalized("重新生成")) { generate() }.disabled(working || applying)
             }
-            ForEach(groupedSections, id: \.0) { section, rows in
-                sectionView(section, rows: rows)
+            ForEach(AutoOrganizeSection.allCases) { section in
+                let rows = plan?.items.filter { $0.section == section } ?? []
+                if rows.isEmpty {
+                    emptySectionView(section)
+                } else {
+                    sectionView(section, rows: rows)
+                }
             }
             if !error.isEmpty { errorView }
             if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary) }
@@ -286,6 +323,27 @@ struct AutoOrganizeWorkspace: View {
         }
         .padding(12)
         .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func emptySectionView(_ section: AutoOrganizeSection) -> some View {
+        let message: String = switch section {
+        case .chapters: appLocalized("没有新增章节，已有章节位置已跳过。")
+        case .steps: appLocalized("没有新增步骤标签，已有包装位置已跳过。")
+        case .captions: appLocalized("没有识别到可用字幕。")
+        case .pauses: appLocalized("没有发现适合缩短的停顿，原始节奏已保留。")
+        case .motion: appLocalized("没有新增运镜候选，原有运镜已保留。")
+        case .outro: appLocalized("没有新增片尾，已有片尾位置已跳过。")
+        }
+        return HStack(spacing: 8) {
+            Image(systemName: section.symbol).frame(width: 18).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(section.title).font(.subheadline.weight(.semibold))
+                Text(message).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(12)
+        .background(Color.primary.opacity(0.02), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func rowView(_ row: AutoOrganizePlanItem) -> some View {
@@ -341,7 +399,10 @@ struct AutoOrganizeWorkspace: View {
         guard let plan else { return "" }
         let captions = plan.captions.count
         let selected = plan.items.filter(\.selected).count
-        return String(format: appLocalized("%d 个包装片段 · %d 条字幕 · 已选 %d 项"), plan.items.count, captions, selected)
+        let counts = AutoOrganizeSection.allCases.map { section in
+            "\(section.title) \(plan.items.filter { $0.section == section }.count)"
+        }.joined(separator: " · ")
+        return String(format: appLocalized("%d 个包装片段 · %d 条字幕 · 已选 %d 项"), plan.items.count, captions, selected) + " · " + counts
     }
 
     private var errorView: some View {

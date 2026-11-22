@@ -418,22 +418,17 @@ struct AutoOrganizeWorkspace: View {
                 timeline.zoomClips.append(contentsOf: zooms.filter { !existingIDs.contains($0.id) })
                 staged.timeline = timeline
                 let cuts = plan.selectedPauses
-                var outputDuration = plan.duration
-                var mappedRecipe = plan.selectedRecipeItems
+                let recipe = plan.selectedRecipeItems
+                try store.replaceTimeline(with: staged.timeline, actionName: appLocalized("自动整理教程"), discreteUndo: true)
+                if !recipe.isEmpty {
+                    try await TutorialRecipeApplication.apply(recipe, in: store, package: package,
+                        expectedRevision: store.revision, duration: plan.duration,
+                        beforeCommit: { _ in }, validate: {})
+                }
                 if !cuts.isEmpty {
                     let result = try TimelineRangeRemoval.apply(descending: cuts.sorted { $0.start > $1.start }.map { ($0.start, $0.end) },
-                        to: staged, durations: prepared.plan.timelineMap.sourceDurations)
-                    staged.timeline = result.timeline
-                    outputDuration = result.duration
-                    mappedRecipe = Self.mapRecipeItems(mappedRecipe, through: cuts)
-                    try TutorialRecipePlanner.validate(mappedRecipe, duration: outputDuration,
-                        occupied: TutorialRecipePlanner.occupied(in: staged.timeline))
-                }
-                try store.replaceTimeline(with: staged.timeline, actionName: appLocalized("自动整理教程"), discreteUndo: true)
-                if !mappedRecipe.isEmpty {
-                    try await TutorialRecipeApplication.apply(mappedRecipe, in: store, package: package,
-                        expectedRevision: store.revision, duration: outputDuration,
-                        beforeCommit: { _ in }, validate: {})
+                        to: store.project, durations: prepared.plan.timelineMap.sourceDurations)
+                    try store.replaceTimeline(with: result.timeline, actionName: appLocalized("自动整理教程"), discreteUndo: true)
                 }
                 hostActions.saveProjectImmediately()
                 playback.seek(to: 0)
@@ -447,29 +442,4 @@ struct AutoOrganizeWorkspace: View {
         }
     }
 
-    private static func mapRecipeItems(_ items: [TutorialRecipeItem], through cuts: [MediaTimeRange]) -> [TutorialRecipeItem] {
-        let ordered = cuts.sorted { $0.start < $1.start }
-        return items.compactMap { item in
-            let start = mapTime(item.start, through: ordered)
-            let end = mapTime(item.start + item.duration, through: ordered)
-            guard end - start >= item.duration - 0.000_001 else { return nil }
-            var mapped = item
-            mapped.start = start
-            return mapped
-        }
-    }
-
-    private static func mapTime(_ time: Double, through cuts: [MediaTimeRange]) -> Double {
-        var removed = 0.0
-        for cut in cuts {
-            if time >= cut.end {
-                removed += cut.duration
-            } else if time > cut.start {
-                return cut.start - removed
-            } else {
-                break
-            }
-        }
-        return time - removed
-    }
 }

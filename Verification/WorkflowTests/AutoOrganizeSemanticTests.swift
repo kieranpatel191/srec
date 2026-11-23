@@ -84,4 +84,33 @@ final class AutoOrganizeSemanticTests: XCTestCase {
         XCTAssertLessThan(items[0].confidence, 0.55)
         XCTAssertTrue(items[0].evidenceIDs.isEmpty)
     }
+
+    func testProjectIntroductionMapsSemanticIntentsToReviewableSections() {
+        let response = AutoOrganizeSemanticAI.Response(
+            chapters: [
+                .init(start: 1, title: "为什么做", evidenceIDs: ["cue-1"], intent: "background"),
+                .init(start: 8, title: "整体架构", evidenceIDs: ["cue-2"], intent: "architecture")
+            ],
+            steps: [
+                .init(start: 16, title: "看到实际结果", evidenceIDs: ["cue-3"], intent: "result")
+            ],
+            outro: .init(start: 28, title: "下一步", evidenceIDs: ["cue-4"], intent: "next"),
+            motion: [])
+        let items = AutoOrganizeSemanticAI.presentationItems(
+            from: response, mode: .projectIntroduction, duration: 40,
+            occupied: [], validEvidenceIDs: ["cue-1", "cue-2", "cue-3", "cue-4"])
+
+        let sections: [AutoOrganizeSection] = items.map { $0.section }
+        XCTAssertEqual(sections, [.hook, .architecture, .demo, .callToAction])
+        XCTAssertTrue(items.allSatisfy { $0.recipeItem != nil && $0.selected })
+    }
+
+    func testTutorialModeKeepsLegacyRecipeSections() {
+        let response = AutoOrganizeSemanticAI.Response(
+            chapters: [.init(start: 1, title: "开始", intent: "background")],
+            steps: [], outro: nil, motion: [])
+        XCTAssertTrue(AutoOrganizeSemanticAI.presentationItems(
+            from: response, mode: .tutorial, duration: 20,
+            occupied: [], validEvidenceIDs: ["cue-1"]).isEmpty)
+    }
 }

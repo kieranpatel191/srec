@@ -29,6 +29,13 @@ enum AutoOrganizeStyle: String, Codable, CaseIterable, Identifiable {
 }
 
 enum AutoOrganizeSection: String, Codable, CaseIterable, Identifiable {
+    case hook
+    case problem
+    case demo
+    case benefits
+    case architecture
+    case callToAction
+    case lowerThird
     case chapters
     case steps
     case captions
@@ -39,6 +46,13 @@ enum AutoOrganizeSection: String, Codable, CaseIterable, Identifiable {
     var id: Self { self }
     var title: String {
         switch self {
+        case .hook: return appLocalized("开场 Hook")
+        case .problem: return appLocalized("问题背景")
+        case .demo: return appLocalized("产品演示")
+        case .benefits: return appLocalized("核心收益")
+        case .architecture: return appLocalized("方案与架构")
+        case .callToAction: return appLocalized("行动召唤")
+        case .lowerThird: return appLocalized("讲者信息")
         case .chapters: return appLocalized("章节")
         case .steps: return appLocalized("步骤标签")
         case .captions: return appLocalized("字幕")
@@ -49,6 +63,13 @@ enum AutoOrganizeSection: String, Codable, CaseIterable, Identifiable {
     }
     var symbol: String {
         switch self {
+        case .hook: return "sparkles"
+        case .problem: return "questionmark.bubble"
+        case .demo: return "play.rectangle"
+        case .benefits: return "checkmark.seal"
+        case .architecture: return "point.3.connected.trianglepath.dotted"
+        case .callToAction: return "arrow.right.circle"
+        case .lowerThird: return "person.text.rectangle"
         case .chapters: return "square.split.2x1"
         case .steps: return "list.number"
         case .captions: return "captions.bubble"
@@ -149,6 +170,9 @@ struct AutoOrganizePlanItem: Codable, Identifiable, Equatable {
 
 struct AutoOrganizePlan: Codable, Equatable {
     var style: AutoOrganizeStyle
+    /// The content mode is optional for backward compatibility with drafts
+    /// created before the unified orchestration contract existed.
+    var contentMode: SRECContentMode? = .tutorial
     var prompt: String
     var duration: Double
     var narration: [SOPCCardNarration]
@@ -156,6 +180,7 @@ struct AutoOrganizePlan: Codable, Equatable {
     var captions: [SubtitleCue]
     var basis: String
     var semanticSource: String
+    var orchestration: SRECContentOrchestrationPlan? = nil
 
     var selectedRecipeItems: [TutorialRecipeItem] {
         items.compactMap { item in
@@ -179,6 +204,7 @@ struct AutoOrganizePlan: Codable, Equatable {
 enum AutoOrganizePlanner {
     @MainActor
     static func makePlan(style: AutoOrganizeStyle, prompt: String, language: String,
+                         mode: SRECContentMode = .tutorial,
                          store: EditorStore, media: EditorMediaSession, package: URL,
                          progress: @escaping @MainActor @Sendable (String) -> Void) async throws -> AutoOrganizePlan {
         guard let prepared = media.prepared else {
@@ -190,21 +216,44 @@ enum AutoOrganizePlanner {
         try Task.checkCancellation()
         progress(appLocalized("正在安排章节、停顿和运镜…"))
         let occupied = TutorialRecipePlanner.occupied(in: project.timeline)
-        let fallbackRecipeItems = try TutorialRecipePlanner.plan(recipe: style.recipe, prompt: prompt,
+        let modeDirection: String = switch mode {
+        case .tutorial: "围绕可执行步骤和教学顺序组织。"
+        case .productIntroduction: "围绕产品的 Hook、问题、演示、能力收益和行动召唤组织。"
+        case .projectIntroduction: "围绕项目背景、问题、方案、架构或流程、成果和下一步组织。"
+        case .talkingHead: "围绕口播主题、自然停顿、关键屏幕证据和讲者表达组织。"
+        }
+        let fallbackRecipeItems = try TutorialRecipePlanner.plan(recipe: style.recipe,
+            prompt: modeDirection + prompt,
             narration: evidence.cues, duration: prepared.outputDuration, occupied: occupied)
         let pointerEvents = media.pointerEventsBySource.values.flatMap { $0 }
             .sorted { $0.time < $1.time }
         progress(appLocalized("正在让本机 AI 理解教程结构…"))
         let semantic = evidence.cues.isEmpty ? nil : await AutoOrganizeSemanticAI.suggest(.init(
-            duration: prepared.outputDuration, prompt: prompt, narration: evidence.cues,
+            duration: prepared.outputDuration, prompt: prompt, mode: mode, narration: evidence.cues,
             occupied: occupied, pointerEvents: pointerEvents))
-        let recipeItems = semantic.map {
-            AutoOrganizeSemanticAI.recipeItems(from: $0, duration: prepared.outputDuration,
-                                               narration: evidence.cues, occupied: occupied,
-                                               fallback: fallbackRecipeItems,
-                                               validEvidenceIDs: Set(evidence.cues.indices.map { "cue-\($0 + 1)" }
-                                                   + pointerEvents.indices.map { "pointer-\($0 + 1)" }))
-        } ?? fallbackRecipeItems
+        let validEvidenceIDs = Set(evidence.cues.indices.map { "cue-\($0 + 1)" }
+            + pointerEvents.indices.map { "pointer-\($0 + 1)" })
+        let presentationItems = semantic.map {
+            AutoOrganizeSemanticAI.presentationItems(from: $0, mode: mode,
+                                                     duration: prepared.outputDuration,
+                                                     occupied: occupied,
+                                                     validEvidenceIDs: validEvidenceIDs)
+        } ?? []
+        let recipeItems: [TutorialRecipeItem]
+        if mode == .tutorial {
+            recipeItems = semantic.map {
+                AutoOrganizeSemanticAI.recipeItems(from: $0, duration: prepared.outputDuration,
+                                                   narration: evidence.cues, occupied: occupied,
+                                                   fallback: fallbackRecipeItems,
+                                                   validEvidenceIDs: validEvidenceIDs)
+            } ?? fallbackRecipeItems
+        } else if presentationItems.isEmpty {
+            // Keep the product usable when the model is unavailable or returns
+            // no recognized intent. The local planner remains the safe fallback.
+            recipeItems = fallbackRecipeItems
+        } else {
+            recipeItems = []
+        }
         let rawCaptions = evidence.cues.map { cue in
             SubtitleCue(timing: .init(startTime: cue.start, duration: max(0.01, cue.end - cue.start)), text: cue.text)
         }
@@ -253,15 +302,62 @@ enum AutoOrganizePlanner {
                 evidence: "", selected: true, duration: clip.duration, subtitle: nil,
                 pause: nil, zoom: clip, recipeItem: nil)
         }
-        let items = recipeItems.map(AutoOrganizePlanItem.recipe) + captionItems + pauseItems + motionItems
+        let items = recipeItems.map(AutoOrganizePlanItem.recipe) + presentationItems + captionItems + pauseItems + motionItems
         guard !items.isEmpty || !captions.isEmpty else {
             throw SOPCComparisonError(appLocalized("没有找到可整理的讲解，请检查录音声音或先生成字幕。"))
         }
         let basis = (try? TutorialRecipeWorkspace.basis(project: project, package: package,
             duration: prepared.outputDuration)) ?? ""
-        return AutoOrganizePlan(style: style, prompt: prompt, duration: prepared.outputDuration,
+        let brief = SRECContentBrief(mode: mode, prompt: prompt, language: language,
+                                     preserveNaturalPauses: true,
+                                     maximumMotionCount: mode == .talkingHead ? 3 : 4)
+        let evidenceGraph = evidence.cues.enumerated().map { index, cue in
+            SRECEvidence(id: "cue-\(index + 1)", kind: .narration, start: cue.start,
+                         duration: max(0.01, cue.end - cue.start), text: cue.text,
+                         confidence: 0.9, source: "local-transcription")
+        } + pointerEvents.enumerated().map { index, event in
+            SRECEvidence(id: "pointer-\(index + 1)", kind: .pointer, start: event.time,
+                         duration: 0.1, confidence: 0.85, source: "pointer-track",
+                         metadata: ["kind": event.kind.rawValue,
+                                    "x": String(event.location.x),
+                                    "y": String(event.location.y)])
+        }
+        let beats = recipeItems.map { item in
+            let kind: SRECBeatKind = switch item.kind {
+                case .chapter: .context
+                case .step: mode == .productIntroduction ? .demo : .step
+                case .summary: mode == .projectIntroduction ? .recap : .outro
+            }
+            return SRECBeat(kind: kind, start: item.start, duration: item.duration, title: item.title,
+                     summary: item.detail, evidenceIDs: item.evidenceIDs,
+                     confidence: item.confidence, selected: item.isSelected)
+        }
+        let visuals = items.map { item in
+            let intent: SRECVisualIntent = switch item.section {
+                case .hook, .problem: .chapterCard
+                case .demo, .benefits, .architecture: .callout
+                case .callToAction: .outro
+                case .lowerThird: .lowerThird
+                case .chapters: .chapterCard
+                case .steps: .stepLabel
+                case .captions: .caption
+                case .pauses: .audioDuck
+                case .motion: .zoom
+                case .outro: .outro
+            }
+            return SRECVisualPlanItem(intent: intent, start: item.start, duration: item.duration, title: item.title,
+                                evidenceIDs: item.evidenceIDs, confidence: item.confidence,
+                                selected: item.selected)
+        }
+        let orchestration = SRECContentOrchestrationPlan(brief: brief, evidence: evidenceGraph,
+                                                         beats: beats, visuals: visuals,
+                                                         render: .init(engine: "native",
+                                                                       outputs: [SRECOutputVariant(id: "master-16x9", width: 1920, height: 1080)]),
+                                                         source: semantic?.source ?? "local-fallback")
+        return AutoOrganizePlan(style: style, contentMode: mode, prompt: prompt, duration: prepared.outputDuration,
             narration: evidence.cues, items: items, captions: captions, basis: basis,
-            semanticSource: semantic?.source ?? appLocalized("本机规则规划（AI 不可用时的保底）"))
+            semanticSource: semantic?.source ?? appLocalized("本机规则规划（AI 不可用时的保底）"),
+            orchestration: orchestration)
     }
 }
 
@@ -275,6 +371,7 @@ struct AutoOrganizeWorkspace: View {
 
     @AppStorage("srec.captions.language") private var language = Locale.preferredLanguages.first ?? "zh-CN"
     @State private var style: AutoOrganizeStyle = .sopcWalkthrough
+    @State private var contentMode: SRECContentMode = .tutorial
     @State private var prompt = "突出关键操作，保留自然讲解，片尾总结本期要点"
     @State private var plan: AutoOrganizePlan?
     @State private var status = ""
@@ -317,7 +414,7 @@ struct AutoOrganizeWorkspace: View {
             Image(systemName: "wand.and.stars").font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(EditorTheme.accent)
             VStack(alignment: .leading, spacing: 2) {
-                Text(appLocalized("自动整理这段教程")).font(.title3.weight(.semibold))
+                Text(appLocalized("自动编排这段内容")).font(.title3.weight(.semibold))
                 Text(appLocalized("先预览，再一次应用到时间线")).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -348,7 +445,13 @@ struct AutoOrganizeWorkspace: View {
                 .padding(12)
                 .background(EditorTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
             }
-            Text(appLocalized("选一个教程风格")).font(.headline)
+            Text(appLocalized("内容类型")).font(.headline)
+            Picker(appLocalized("内容类型"), selection: $contentMode) {
+                ForEach(SRECContentMode.allCases) { item in Text(item.title).tag(item) }
+            }
+            .pickerStyle(.segmented)
+            Text(contentMode.description).font(.caption).foregroundStyle(.secondary)
+            Text(appLocalized("选择一个视觉风格")).font(.headline)
             Picker(appLocalized("教程风格"), selection: $style) {
                 ForEach(AutoOrganizeStyle.allCases) { item in Text(item.title).tag(item) }
             }
@@ -363,7 +466,7 @@ struct AutoOrganizeWorkspace: View {
             VStack(alignment: .leading, spacing: 7) {
                 Label(appLocalized("SREC 会根据讲解找位置并生成一份可修改的方案"), systemImage: "sparkles")
                     .font(.subheadline)
-                Text(appLocalized("章节、步骤标签、字幕、停顿、运镜和片尾都会先列在方案里。插件在后台按需调用。"))
+            Text(appLocalized("章节、步骤标签、字幕、停顿、运镜和片尾会先列在方案里。插件在后台按需调用。"))
                     .font(.caption).foregroundStyle(.secondary)
             }
             if working { ProgressView(status).controlSize(.small) }
@@ -417,6 +520,13 @@ struct AutoOrganizeWorkspace: View {
 
     private func emptySectionView(_ section: AutoOrganizeSection) -> some View {
         let message: String = switch section {
+        case .hook: appLocalized("没有识别到适合的开场观点。")
+        case .problem: appLocalized("没有识别到清晰的问题或背景。")
+        case .demo: appLocalized("没有识别到足够的演示或结果证据。")
+        case .benefits: appLocalized("没有识别到明确的收益表达。")
+        case .architecture: appLocalized("没有识别到方案、架构或流程说明。")
+        case .callToAction: appLocalized("没有识别到行动召唤。")
+        case .lowerThird: appLocalized("没有识别到适合的讲者信息位置。")
         case .chapters: appLocalized("没有新增章节，已有章节位置已跳过。")
         case .steps: appLocalized("没有新增步骤标签，已有包装位置已跳过。")
         case .captions: appLocalized("没有识别到可用字幕。")
@@ -534,6 +644,7 @@ struct AutoOrganizeWorkspace: View {
     private func restoreDraft() {
         guard let draftRecord else { return }
         style = draftRecord.plan.style
+        contentMode = draftRecord.plan.contentMode ?? .tutorial
         prompt = draftRecord.plan.prompt
         plan = draftRecord.plan
         status = appLocalized("已恢复上次方案，请检查后再应用。")
@@ -567,6 +678,7 @@ struct AutoOrganizeWorkspace: View {
         generation = UUID()
         let id = generation
         let selectedStyle = style
+        let selectedMode = contentMode
         let requestedPrompt = prompt
         let selectedLanguage = language
         let currentPackage = package
@@ -574,16 +686,16 @@ struct AutoOrganizeWorkspace: View {
         plan = nil
         error = ""
         status = appLocalized("正在读取讲解和画面…")
-        Task { await runGeneration(id: id, style: selectedStyle, prompt: requestedPrompt,
+        Task { await runGeneration(id: id, style: selectedStyle, mode: selectedMode, prompt: requestedPrompt,
                                    language: selectedLanguage, package: currentPackage) }
     }
 
     @MainActor
-    private func runGeneration(id: UUID, style: AutoOrganizeStyle, prompt: String,
+    private func runGeneration(id: UUID, style: AutoOrganizeStyle, mode: SRECContentMode, prompt: String,
                                language: String, package: URL) async {
         do {
             let result = try await AutoOrganizePlanner.makePlan(style: style, prompt: prompt,
-                language: language, store: store, media: media, package: package, progress: { _ in })
+                language: language, mode: mode, store: store, media: media, package: package, progress: { _ in })
             guard id == generation else { return }
             plan = result
             persist(result)

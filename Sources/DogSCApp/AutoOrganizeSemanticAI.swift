@@ -98,6 +98,7 @@ enum AutoOrganizeSemanticAI {
     struct Context: Sendable {
         var duration: Double
         var prompt: String
+        var mode: SRECContentMode = .tutorial
         var narration: [SOPCCardNarration]
         var occupied: [OverlayTiming]
         var pointerEvents: [PointerEventRecord]
@@ -192,10 +193,15 @@ enum AutoOrganizeSemanticAI {
         }
         return """
         You are the semantic editor inside SREC. Return JSON only. Do not use markdown fences.
-        You are planning a screen-recorded tutorial of \(String(format: "%.2f", context.duration)) seconds.
+        You are planning a screen-recorded piece of content of \(String(format: "%.2f", context.duration)) seconds.
+        The content mode is \(context.mode.rawValue). Use the mode's editorial structure and do not force tutorial step labels when another mode is more appropriate.
         The user's overall direction is: \(context.prompt)
         Infer the teaching structure from the transcript, preserve the authored timing, and avoid repeating occupied intervals.
-        Prefer real narrated actions over generic commentary. Chapters orient the viewer, steps name concrete actions, and outro recaps the whole tutorial.
+        Prefer real narrated actions over generic commentary.
+        For productIntroduction, prefer hook, problem, product demo, benefit and call-to-action beats.
+        For projectIntroduction, prefer background, problem, approach, architecture or workflow, result and next-step beats.
+        For talkingHead, prefer concise topic chapters, natural pauses, lower-third moments and evidence-backed screen focus.
+        For tutorial, chapters orient the viewer, steps name concrete actions, and outro recaps the whole tutorial.
         Motion suggestions should be subtle and only cover meaningful UI actions. Use pointer coordinates when available. If there are no pointer events, return at most one centered motion suggestion for a clearly narrated action.
         Return this exact shape with numeric seconds. Every suggestion must cite cueID or evidenceIDs and include confidence from 0 to 1:
         {"chapters":[{"start":0,"title":"...","detail":"...","reason":"...","confidence":0.86,"cueID":"cue-1","evidenceIDs":["pointer-1"],"intent":"orient"}],"steps":[{"start":0,"title":"...","detail":"...","reason":"...","confidence":0.86,"cueID":"cue-2","evidenceIDs":["pointer-2"],"intent":"action"}],"outro":{"start":0,"title":"本期要点","detail":"...","reason":"...","confidence":0.8,"cueID":"cue-3","evidenceIDs":[],"intent":"recap"},"motion":[{"start":0,"duration":2.4,"scale":1.35,"x":0.5,"y":0.5,"reason":"...","confidence":0.8,"evidenceIDs":["pointer-2"],"pointerTime":0}]}
@@ -269,6 +275,87 @@ enum AutoOrganizeSemanticAI {
             if !duplicate { merged.append(item) }
         }
         return merged.sorted { $0.start < $1.start }
+    }
+
+    /// Converts model intents into product/project/talking-head sections while
+    /// keeping the existing tutorial application path. Each item still owns a
+    /// TutorialRecipeItem so the same atomic timeline transaction and undo
+    /// behavior apply to every content mode.
+    static func presentationItems(from response: Response, mode: SRECContentMode,
+                                  duration: Double, occupied: [OverlayTiming],
+                                  validEvidenceIDs: Set<String>) -> [AutoOrganizePlanItem] {
+        guard mode != .tutorial else { return [] }
+        let suggestions = response.chapters + response.steps + (response.outro.map { [$0] } ?? [])
+        var result: [AutoOrganizePlanItem] = []
+        var used = occupied
+        for suggestion in suggestions {
+            let intent = suggestion.intent.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard let section = section(for: intent, mode: mode) else { continue }
+            guard suggestion.start.isFinite, suggestion.start >= 0 else { continue }
+            let kind: TutorialRecipeKind = switch section {
+            case .hook, .problem, .chapters, .architecture, .lowerThird: .chapter
+            case .demo, .benefits, .steps: .step
+            case .callToAction, .outro: .summary
+            default: .step
+            }
+            let start = suggestion.start
+            guard start + kind.duration <= duration + 0.000_001 else { continue }
+            let references = suggestion.evidenceIDs + (suggestion.cueID.isEmpty ? [] : [suggestion.cueID])
+            let validReferences = references.filter { validEvidenceIDs.contains($0) }
+            let confidence = validReferences.isEmpty ? min(suggestion.confidence, 0.45) : suggestion.confidence
+            let timing = OverlayTiming(startTime: start, duration: kind.duration)
+            guard !used.contains(where: { timing.startTime < $0.endTime && $0.startTime < timing.endTime }) else { continue }
+            let recipe = TutorialRecipeItem(kind: kind, start: start,
+                                            title: suggestion.title,
+                                            detail: suggestion.detail,
+                                            evidence: suggestion.reason,
+                                            isSelected: confidence >= 0.55,
+                                            confidence: confidence,
+                                            evidenceIDs: validReferences)
+            result.append(AutoOrganizePlanItem(id: recipe.id, section: section, start: start,
+                                               title: suggestion.title, detail: suggestion.detail,
+                                               evidence: suggestion.reason, selected: recipe.isSelected,
+                                               duration: kind.duration, confidence: confidence,
+                                               evidenceIDs: validReferences, evidenceInvalid: validReferences.isEmpty,
+                                               recipeItem: recipe))
+            used.append(timing)
+        }
+        return result
+    }
+
+    private static func section(for intent: String, mode: SRECContentMode) -> AutoOrganizeSection? {
+        switch mode {
+        case .productIntroduction:
+            switch intent {
+            case "hook", "opening": return .hook
+            case "problem", "pain", "context": return .problem
+            case "demo", "proof", "evidence": return .demo
+            case "benefit", "benefits", "value": return .benefits
+            case "cta", "calltoaction", "call_to_action": return .callToAction
+            default: return nil
+            }
+        case .projectIntroduction:
+            switch intent {
+            case "hook", "opening", "background": return .hook
+            case "problem", "pain": return .problem
+            case "approach", "solution", "workflow": return .architecture
+            case "architecture", "system": return .architecture
+            case "demo", "proof", "evidence", "result", "results": return .demo
+            case "benefit", "benefits", "value": return .benefits
+            case "next", "cta", "calltoaction", "call_to_action": return .callToAction
+            default: return nil
+            }
+        case .talkingHead:
+            switch intent {
+            case "lowerthird", "lower_third", "speaker": return .lowerThird
+            case "hook", "opening", "topic": return .hook
+            case "screenfocus", "screen_focus", "demo", "evidence": return .demo
+            case "cta", "calltoaction", "call_to_action": return .callToAction
+            default: return nil
+            }
+        case .tutorial:
+            return nil
+        }
     }
 
     static func motionClips(from response: Response, duration: Double,

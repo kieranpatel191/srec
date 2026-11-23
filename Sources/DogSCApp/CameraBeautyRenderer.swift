@@ -264,8 +264,7 @@ enum CameraBeautyRenderer {
     private static func detailProtectedMask(_ baseMask: CIImage, source: CIImage,
                                             strength: Double, extent: CGRect) -> CIImage {
         let edges = source.clampedToExtent().applyingFilter("CIEdges", parameters: [
-            kCIInputIntensityKey: 1.0,
-            kCIInputRadiusKey: 1.0 + strength * 0.8
+            kCIInputIntensityKey: 1.0 + strength * 0.2
         ]).cropped(to: extent)
         let inverted = edges.applyingFilter("CIColorMatrix", parameters: [
             "inputRVector": CIVector(x: -0.34, y: -0.34, z: -0.34, w: 0),

@@ -69,7 +69,7 @@ enum CameraBeautyRenderer {
             return apply(to: source, settings: settings, regions: tracking.tracker.regions(for: source, frame: tracking))
         }
         guard settings.isEnabled, valid(source.extent), let mask = masks.mask(for: source) else { return source }
-        return apply(to: source, settings: settings, faceMask: mask)
+        return apply(to: source, settings: settings, faceMask: mask, regions: [])
     }
 
     /// Explicit regions also let regression tests exercise skin/feature masking
@@ -77,10 +77,11 @@ enum CameraBeautyRenderer {
     static func apply(to source: CIImage, settings: CameraBeautySettings, regions: [FaceRegion]) -> CIImage {
         guard settings.isEnabled, valid(source.extent),
               let mask = faceMask(extent: source.extent, regions: regions) else { return source }
-        return apply(to: source, settings: settings, faceMask: mask)
+        return apply(to: source, settings: settings, faceMask: mask, regions: regions)
     }
 
-    private static func apply(to source: CIImage, settings: CameraBeautySettings, faceMask: CIImage) -> CIImage {
+    private static func apply(to source: CIImage, settings: CameraBeautySettings, faceMask: CIImage,
+                              regions: [FaceRegion]) -> CIImage {
         let extent = source.extent
         // The face boundary excludes the room; this soft colour mask further
         // protects hair, clothing and highlights within that boundary.
@@ -90,14 +91,15 @@ enum CameraBeautyRenderer {
         let mask = faceMask.applyingFilter("CIMultiplyCompositing", parameters: [
             kCIInputBackgroundImageKey: skin
         ]).cropped(to: extent)
-        var adjusted = source
+        var adjusted = applyGeometry(to: source, settings: settings, regions: regions)
         if settings.smoothing > 0 {
-            let smooth = source.clampedToExtent().applyingFilter("CINoiseReduction", parameters: [
-                "inputNoiseLevel": 0.025 + settings.smoothing * 0.075,
+            let smoothStrength = min(1, settings.smoothing + settings.nasolabialSoftening * 0.35)
+            let smooth = adjusted.clampedToExtent().applyingFilter("CINoiseReduction", parameters: [
+                "inputNoiseLevel": 0.025 + smoothStrength * 0.075,
                 "inputSharpness": 0.3
             ]).cropped(to: extent)
-            adjusted = source.applyingFilter("CIDissolveTransition", parameters: [
-                kCIInputTargetImageKey: smooth, kCIInputTimeKey: settings.smoothing * 0.85
+            adjusted = adjusted.applyingFilter("CIDissolveTransition", parameters: [
+                kCIInputTargetImageKey: smooth, kCIInputTimeKey: smoothStrength * 0.85
             ])
         }
         if settings.whitening > 0 {
@@ -132,6 +134,48 @@ enum CameraBeautyRenderer {
         return adjusted.applyingFilter("CIBlendWithMask", parameters: [
             kCIInputBackgroundImageKey: source, kCIInputMaskImageKey: mask
         ]).cropped(to: extent)
+    }
+
+    /// Applies small, face-localized warps. Vision landmarks provide stable
+    /// feature rectangles, while CIBumpDistortion keeps the operation GPU
+    /// backed and avoids shipping a closed facial-shape SDK.
+    private static func applyGeometry(to source: CIImage, settings: CameraBeautySettings,
+                                      regions: [FaceRegion]) -> CIImage {
+        guard !regions.isEmpty else { return source }
+        var result = source
+        for region in regions where region.opacity > 0.01 {
+            let face = region.bounds
+            let faceCenter = CGPoint(x: face.midX, y: face.midY)
+            func center(_ index: Int, fallback: CGPoint) -> CGPoint {
+                guard index < region.protectedRegions.count else { return fallback }
+                let rect = region.protectedRegions[index]
+                return rect.isNull ? fallback : CGPoint(x: rect.midX * source.extent.width,
+                                                        y: rect.midY * source.extent.height)
+            }
+            // Landmarks from Vision are normalized, so translate them into the
+            // source image coordinate space before feeding Core Image.
+            let facePoint = CGPoint(x: faceCenter.x * source.extent.width, y: faceCenter.y * source.extent.height)
+            let leftEye = center(0, fallback: CGPoint(x: facePoint.x - face.width * source.extent.width * 0.18, y: facePoint.y))
+            let rightEye = center(1, fallback: CGPoint(x: facePoint.x + face.width * source.extent.width * 0.18, y: facePoint.y))
+            let lips = center(4, fallback: CGPoint(x: facePoint.x, y: facePoint.y - face.height * source.extent.height * 0.16))
+            func bump(_ point: CGPoint, radius: CGFloat, scale: CGFloat) {
+                guard radius > 1, abs(scale) > 0.001 else { return }
+                result = result.applyingFilter("CIBumpDistortion", parameters: [
+                    "inputCenter": CIVector(x: point.x, y: point.y),
+                    "inputRadius": radius,
+                    "inputScale": scale
+                ]).cropped(to: source.extent)
+            }
+            let faceRadius = max(face.width * source.extent.width * 0.66, face.height * source.extent.height * 0.52)
+            bump(facePoint, radius: faceRadius, scale: -0.28 * CGFloat(settings.faceSlimming) * CGFloat(region.opacity))
+            let jaw = CGPoint(x: facePoint.x, y: facePoint.y - face.height * source.extent.height * 0.22)
+            bump(jaw, radius: faceRadius * 0.62, scale: -0.22 * CGFloat(settings.jawline) * CGFloat(region.opacity))
+            bump(leftEye, radius: faceRadius * 0.23, scale: 0.18 * CGFloat(settings.eyeEnlarge) * CGFloat(region.opacity))
+            bump(rightEye, radius: faceRadius * 0.23, scale: 0.18 * CGFloat(settings.eyeEnlarge) * CGFloat(region.opacity))
+            bump(facePoint, radius: faceRadius * 0.25, scale: 0.16 * CGFloat(settings.noseWidth) * CGFloat(region.opacity))
+            bump(lips, radius: faceRadius * 0.22, scale: 0.20 * CGFloat(settings.lipFullness) * CGFloat(region.opacity))
+        }
+        return result
     }
 
     private static func valid(_ extent: CGRect) -> Bool {

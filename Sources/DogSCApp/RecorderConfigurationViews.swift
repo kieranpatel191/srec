@@ -27,6 +27,7 @@ struct RecorderInputPopover: View {
     }
     @State private var expandedResolution = false
     @State private var expandedBeautyDetails = false
+    @State private var expandedGeometryDetails = false
 
     var body: some View {
         RecorderPopoverSurface {
@@ -169,6 +170,30 @@ struct RecorderInputPopover: View {
                     beautySlider("立体对比", value: $model.recordingCameraBeauty.contrast)
                     beautySlider("细节清晰", value: $model.recordingCameraBeauty.clarity)
                         .transition(.opacity.combined(with: .move(edge: .top)))
+                    Button {
+                        withAnimation(RecorderMotion.settle) { expandedGeometryDetails.toggle() }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text("脸型与五官")
+                                .font(.appUI(size: 11, weight: .medium))
+                            Spacer()
+                            EditorSymbol("chevron.down", size: 9)
+                                .rotationEffect(.degrees(expandedGeometryDetails ? 180 : 0))
+                        }
+                        .foregroundStyle(RecorderStyle.muted)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(RecorderPlainPressButtonStyle())
+                    .accessibilityLabel(appLocalized("脸型与五官调节"))
+                    if expandedGeometryDetails {
+                        beautySlider("瘦脸", value: $model.recordingCameraBeauty.faceSlimming)
+                        beautySlider("下颌线", value: $model.recordingCameraBeauty.jawline)
+                        beautySlider("眼睛放大", value: $model.recordingCameraBeauty.eyeEnlarge)
+                        beautySlider("鼻宽调整", value: $model.recordingCameraBeauty.noseWidth)
+                        beautySlider("唇形饱满", value: $model.recordingCameraBeauty.lipFullness)
+                        beautySlider("法令纹柔化", value: $model.recordingCameraBeauty.nasolabialSoftening)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
                 }
             } else {
                 Text(appLocalized("录制原始摄像头画面，不应用美颜"))

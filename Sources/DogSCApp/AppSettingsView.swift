@@ -9,6 +9,7 @@ enum AppSettingsSection: String, CaseIterable, Identifiable {
     case editor
     case recording
     case ai
+    case orchestration
     case extensions
     case shortcuts
     case permissions
@@ -23,6 +24,7 @@ enum AppSettingsSection: String, CaseIterable, Identifiable {
         case .recording: appLocalized("录制")
         case .extensions: appLocalized("扩展")
         case .ai: "AI"
+        case .orchestration: appLocalized("内容编排")
         case .shortcuts: appLocalized("快捷键")
         case .permissions: appLocalized("权限")
         case .about: String(format: appLocalized("关于 %@"), AppIdentity.displayName)
@@ -36,6 +38,7 @@ enum AppSettingsSection: String, CaseIterable, Identifiable {
         case .recording: .record
         case .extensions: .editorLayout
         case .ai: .sparkle
+        case .orchestration: .sparkle
         case .shortcuts: nil
         case .permissions: .shield
         case .about: .info
@@ -239,6 +242,7 @@ struct AppSettingsView: View {
         case .recording: recordingPage
         case .extensions: EditingExtensionsSettings()
         case .ai: AppSettingsAIPage()
+        case .orchestration: AppSettingsOrchestrationPromptsPage()
         case .shortcuts: AppSettingsShortcutsPage()
         case .permissions: permissionsPage
         case .about: AppAboutSettingsView()

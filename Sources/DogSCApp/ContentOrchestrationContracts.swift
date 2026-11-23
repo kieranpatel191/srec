@@ -3,7 +3,7 @@ import Foundation
 /// Stable content modes shared by the planner, preview, recipe and plugin
 /// layers. Existing tutorial plans remain the storage format for the current
 /// editor. These contracts provide a forward-compatible envelope around them.
-enum SRECContentMode: String, Codable, CaseIterable, Identifiable, Sendable {
+enum SRECContentMode: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
     case tutorial
     case productIntroduction
     case projectIntroduction

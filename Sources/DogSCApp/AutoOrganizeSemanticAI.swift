@@ -99,6 +99,7 @@ enum AutoOrganizeSemanticAI {
         var duration: Double
         var prompt: String
         var mode: SRECContentMode = .tutorial
+        var style: AutoOrganizeStyle = .sopcWalkthrough
         var narration: [SOPCCardNarration]
         var occupied: [OverlayTiming]
         var pointerEvents: [PointerEventRecord]
@@ -191,11 +192,16 @@ enum AutoOrganizeSemanticAI {
             guard let data = try? encoder.data(withJSONObject: value, options: [.sortedKeys]) else { return "[]" }
             return String(decoding: data, as: UTF8.self)
         }
+        let editorialPrompt = SRECOrchestrationPromptSettings.semanticPrompt(
+            for: context.mode,
+            userPrompt: context.prompt
+        )
         return """
         You are the semantic editor inside SREC. Return JSON only. Do not use markdown fences.
         You are planning a screen-recorded piece of content of \(String(format: "%.2f", context.duration)) seconds.
         The content mode is \(context.mode.rawValue). Use the mode's editorial structure and do not force tutorial step labels when another mode is more appropriate.
-        The user's overall direction is: \(context.prompt)
+        The selected presentation direction is: \(context.style.directive(for: context.mode))
+        The combined editorial instruction is: \(editorialPrompt)
         Infer the teaching structure from the transcript, preserve the authored timing, and avoid repeating occupied intervals.
         Prefer real narrated actions over generic commentary.
         For productIntroduction, prefer hook, problem, product demo, benefit and call-to-action beats.

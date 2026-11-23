@@ -5,7 +5,7 @@ import SwiftUI
 /// A single post-recording packaging pass. The workspace deliberately keeps
 /// the backends out of the UI. The user reviews an editorial plan, then SREC
 /// commits the selected timeline changes together.
-enum AutoOrganizeStyle: String, Codable, CaseIterable, Identifiable {
+enum AutoOrganizeStyle: String, Codable, CaseIterable, Identifiable, Sendable {
     case sopcWalkthrough
     case cleanSteps
     case concise
@@ -289,6 +289,7 @@ enum AutoOrganizePlanner {
         guard let prepared = media.prepared else {
             throw SOPCComparisonError(appLocalized("录制素材尚在准备，请稍后再试。"))
         }
+        let skill = SRECContentSkillRegistry.skill(for: mode)
         let project = store.project
         let evidence = try await TutorialRecipeNarration.read(project: project, media: prepared,
             language: language, recovery: appLocalized("请在字幕面板确认录音语言和原声音量。"), onProgress: progress)
@@ -387,7 +388,7 @@ enum AutoOrganizePlanner {
             duration: prepared.outputDuration)) ?? ""
         let brief = SRECContentBrief(mode: mode, prompt: prompt, language: language,
                                      preserveNaturalPauses: true,
-                                     maximumMotionCount: mode == .talkingHead ? 3 : 4)
+                                     maximumMotionCount: skill.maximumMotionCount)
         let evidenceGraph = evidence.cues.enumerated().map { index, cue in
             SRECEvidence(id: "cue-\(index + 1)", kind: .narration, start: cue.start,
                          duration: max(0.01, cue.end - cue.start), text: cue.text,

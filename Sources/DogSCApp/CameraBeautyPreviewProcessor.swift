@@ -17,12 +17,15 @@ final class CameraBeautyPreviewProcessor: @unchecked Sendable {
     private lazy var context = profile?.makeContext(cacheIntermediates: false)
     private var pool: CVPixelBufferPool?
     private var poolSize = CGSize.zero
-    private let beautyTracker = CameraBeautyTracker()
-    private var beautyRevision: UInt64?
+    private let analysisWorker = CameraBeautyAnalysisWorker()
 
     init(sinks: [ImmediateCameraPreviewFrameSink], settings: CameraBeautySettings) {
         self.sinks = sinks
         self.settings = settings
+    }
+
+    func setDiagnosticsHandler(_ handler: (@Sendable (CameraBeautyDiagnosticsSnapshot) -> Void)?) {
+        analysisWorker.setDiagnosticsHandler(handler)
     }
 
     func setSettings(_ value: CameraBeautySettings) {
@@ -35,6 +38,7 @@ final class CameraBeautyPreviewProcessor: @unchecked Sendable {
         if togglesProcessing {
             revision &+= 1
             pending = nil
+            analysisWorker.reset()
         }
         lock.unlock()
     }
@@ -43,6 +47,7 @@ final class CameraBeautyPreviewProcessor: @unchecked Sendable {
         lock.lock()
         revision &+= 1
         pending = nil
+        analysisWorker.reset()
         lock.unlock()
         queue.async { [weak self] in self?.pool = nil }
     }
@@ -74,11 +79,11 @@ final class CameraBeautyPreviewProcessor: @unchecked Sendable {
             let settings = settings, revision = revision
             lock.unlock()
             autoreleasepool {
-                if beautyRevision != revision {
-                    beautyTracker.reset()
-                    beautyRevision = revision
-                }
-                guard let rendered = render(sample, settings: settings) else { return }
+                let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+                analysisWorker.enqueue(sample, time: time)
+                guard let source = CMSampleBufferGetImageBuffer(sample) else { return }
+                let regions = analysisWorker.latestRegions(for: CIImage(cvPixelBuffer: source).extent, time: time)
+                guard let rendered = render(sample, settings: settings, regions: regions) else { return }
                 lock.lock()
                 if self.revision == revision { sinks.forEach { $0.enqueue(rendered) } }
                 lock.unlock()
@@ -86,7 +91,8 @@ final class CameraBeautyPreviewProcessor: @unchecked Sendable {
         }
     }
 
-    private func render(_ sample: CMSampleBuffer, settings: CameraBeautySettings) -> CMSampleBuffer? {
+    private func render(_ sample: CMSampleBuffer, settings: CameraBeautySettings,
+                        regions: [CameraBeautyRenderer.FaceRegion]) -> CMSampleBuffer? {
         guard let source = CMSampleBufferGetImageBuffer(sample), let context, let profile else { return nil }
         let size = CGSize(width: CVPixelBufferGetWidth(source), height: CVPixelBufferGetHeight(source))
         if pool == nil || poolSize != size {
@@ -115,7 +121,7 @@ final class CameraBeautyPreviewProcessor: @unchecked Sendable {
         }
         profile.applyAttachments(to: buffer)
         let image = CameraBeautyRenderer.apply(to: CIImage(cvPixelBuffer: source), settings: settings,
-            tracking: CameraBeautyFrame(tracker: beautyTracker, time: CMSampleBufferGetPresentationTimeStamp(sample).seconds))
+                                               regions: regions)
         context.render(image, to: buffer, bounds: CGRect(origin: .zero, size: size), colorSpace: profile.outputColorSpace)
         var format: CMVideoFormatDescription?
         guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: buffer,

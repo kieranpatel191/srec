@@ -54,6 +54,7 @@ struct CameraBeautyContinuity {
                 }
                 next.landmarks = region.landmarks
                 next.faceContour = region.faceContour
+                next.mesh = region.mesh
                 tracks[index].target = next
                 tracks[index].lastDetection = time
             } else {
@@ -134,7 +135,47 @@ struct CameraBeautyContinuity {
             CGPoint(x: bounds.minX + (point.x - b.minX) / b.width * bounds.width,
                     y: bounds.minY + (point.y - b.minY) / b.height * bounds.height)
         }
+        result.mesh = stabilizeMesh(old.mesh, target: target.mesh,
+                                    oldBounds: a, targetBounds: b, resultBounds: bounds,
+                                    alpha: featureAlpha)
         return result
+    }
+
+    private static func stabilizeMesh(_ old: CameraBeautyRenderer.FacialMesh,
+                                      target: CameraBeautyRenderer.FacialMesh,
+                                      oldBounds: CGRect, targetBounds: CGRect,
+                                      resultBounds: CGRect, alpha: Double)
+        -> CameraBeautyRenderer.FacialMesh {
+        func blend(_ previous: [CGPoint], _ next: [CGPoint]) -> [CGPoint] {
+            guard !next.isEmpty else { return remapPoints(previous, from: oldBounds, to: resultBounds) }
+            guard !previous.isEmpty else { return remapPoints(next, from: targetBounds, to: resultBounds) }
+            guard previous.count == next.count else {
+                return remapPoints(next, from: targetBounds, to: resultBounds)
+            }
+            let remappedPrevious = remapPoints(previous, from: oldBounds, to: targetBounds)
+            let blended = zip(remappedPrevious, next).map { lhs, rhs in
+                CGPoint(x: lhs.x + (rhs.x - lhs.x) * alpha,
+                        y: lhs.y + (rhs.y - lhs.y) * alpha)
+            }
+            return remapPoints(blended, from: targetBounds, to: resultBounds)
+        }
+        return CameraBeautyRenderer.FacialMesh(
+            leftEye: blend(old.leftEye, target.leftEye),
+            rightEye: blend(old.rightEye, target.rightEye),
+            leftEyebrow: blend(old.leftEyebrow, target.leftEyebrow),
+            rightEyebrow: blend(old.rightEyebrow, target.rightEyebrow),
+            nose: blend(old.nose, target.nose),
+            noseCrest: blend(old.noseCrest, target.noseCrest),
+            lips: blend(old.lips, target.lips),
+            contour: blend(old.contour, target.contour))
+    }
+
+    private static func remapPoints(_ points: [CGPoint], from old: CGRect, to new: CGRect) -> [CGPoint] {
+        guard old.width > 0, old.height > 0 else { return points }
+        return points.map { point in
+            CGPoint(x: new.minX + (point.x - old.minX) / old.width * new.width,
+                    y: new.minY + (point.y - old.minY) / old.height * new.height)
+        }
     }
 
     private static func distance(_ a: CGRect, _ b: CGRect) -> Double {
@@ -165,6 +206,15 @@ struct CameraBeautyContinuity {
             CGPoint(x: bounds.minX + ($0.x - old.minX) / old.width * bounds.width,
                     y: bounds.minY + ($0.y - old.minY) / old.height * bounds.height)
         }
+        result.mesh = CameraBeautyRenderer.FacialMesh(
+            leftEye: remapPoints(region.mesh.leftEye, from: old, to: bounds),
+            rightEye: remapPoints(region.mesh.rightEye, from: old, to: bounds),
+            leftEyebrow: remapPoints(region.mesh.leftEyebrow, from: old, to: bounds),
+            rightEyebrow: remapPoints(region.mesh.rightEyebrow, from: old, to: bounds),
+            nose: remapPoints(region.mesh.nose, from: old, to: bounds),
+            noseCrest: remapPoints(region.mesh.noseCrest, from: old, to: bounds),
+            lips: remapPoints(region.mesh.lips, from: old, to: bounds),
+            contour: remapPoints(region.mesh.contour, from: old, to: bounds))
         return result
     }
 }

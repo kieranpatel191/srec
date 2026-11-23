@@ -28,6 +28,7 @@ struct RecorderInputPopover: View {
     @State private var expandedResolution = false
     @State private var expandedBeautyDetails = false
     @State private var expandedGeometryDetails = false
+    @State private var expandedBeautyDiagnostics = false
 
     var body: some View {
         RecorderPopoverSurface {
@@ -147,6 +148,37 @@ struct RecorderInputPopover: View {
                 Text(String(format: appLocalized("当前：%@ · 录制与导出沿用此效果"), model.recordingCameraBeautyPreset.label))
                     .font(.appUI(size: 11))
                     .foregroundStyle(RecorderStyle.faint)
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(cameraBeautyDiagnosticsColor)
+                        .frame(width: 6, height: 6)
+                    Text(model.cameraBeautyDiagnostics.detail)
+                        .font(.appUI(size: 10, weight: .medium))
+                        .foregroundStyle(RecorderStyle.faint)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(appLocalized("美颜分析状态"))
+                .accessibilityValue(appLocalized(model.cameraBeautyDiagnostics.detail))
+                Button {
+                    withAnimation(RecorderMotion.settle) { expandedBeautyDiagnostics.toggle() }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text("分析诊断")
+                            .font(.appUI(size: 10, weight: .medium))
+                        Spacer()
+                        EditorSymbol("chevron.down", size: 8)
+                            .rotationEffect(.degrees(expandedBeautyDiagnostics ? 180 : 0))
+                    }
+                    .foregroundStyle(RecorderStyle.muted)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RecorderPlainPressButtonStyle())
+                if expandedBeautyDiagnostics {
+                    cameraBeautyDiagnosticsPanel
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
                 beautySlider("磨皮", value: $model.recordingCameraBeauty.smoothing)
                 beautySlider("提亮", value: $model.recordingCameraBeauty.whitening)
                 Button {
@@ -205,6 +237,46 @@ struct RecorderInputPopover: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 10)
         .disabled(model.phase != .setup)
+    }
+
+    private var cameraBeautyDiagnosticsColor: Color {
+        switch model.cameraBeautyDiagnostics.state {
+        case .ready: RecorderStyle.mint
+        case .analysing: .orange
+        case .degraded: .yellow
+        case .noFace, .idle: RecorderStyle.faint
+        }
+    }
+
+    private var cameraBeautyDiagnosticsPanel: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text("分析后端")
+                Spacer()
+                Text(model.cameraBeautyDiagnostics.provider)
+            }
+            HStack {
+                Text("网格点")
+                Spacer()
+                Text("\(model.cameraBeautyDiagnostics.meshPointCount)")
+            }
+            HStack {
+                Text("分析耗时")
+                Spacer()
+                Text(String(format: "%.0f ms · %.1f fps", model.cameraBeautyDiagnostics.analysisMilliseconds,
+                            model.cameraBeautyDiagnostics.analysisFramesPerSecond))
+            }
+            HStack {
+                Text("队列")
+                Spacer()
+                Text("\(model.cameraBeautyDiagnostics.queueDepth) · 丢弃旧帧 \(model.cameraBeautyDiagnostics.replacedFrames)")
+            }
+        }
+        .font(.appUI(size: 10))
+        .foregroundStyle(RecorderStyle.faint)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 7)
+        .background(RecorderStyle.well, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
     private func beautyPresetButton(_ preset: CameraBeautyPreset) -> some View {

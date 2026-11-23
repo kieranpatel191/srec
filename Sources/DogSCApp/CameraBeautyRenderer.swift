@@ -7,6 +7,27 @@ import Vision
 /// The same image operation is used by live preview, the editor and export.
 /// Each playback/capture stream owns its tracking state; still images use frame-local detection.
 enum CameraBeautyRenderer {
+    /// Feature points in image-normalized coordinates. Vision exposes each
+    /// region as a small contour, which is more useful for local warps than a
+    /// single bounding box. The arrays stay optional in practice because
+    /// older frames and rectangle-only fallback observations have no mesh.
+    struct FacialMesh {
+        var leftEye: [CGPoint] = []
+        var rightEye: [CGPoint] = []
+        var leftEyebrow: [CGPoint] = []
+        var rightEyebrow: [CGPoint] = []
+        var nose: [CGPoint] = []
+        var noseCrest: [CGPoint] = []
+        var lips: [CGPoint] = []
+        var contour: [CGPoint] = []
+
+        var isEmpty: Bool {
+            leftEye.isEmpty && rightEye.isEmpty && leftEyebrow.isEmpty &&
+            rightEyebrow.isEmpty && nose.isEmpty && noseCrest.isEmpty &&
+            lips.isEmpty && contour.isEmpty
+        }
+    }
+
     struct FaceRegion {
         var bounds: CGRect
         var protectedRegions: [CGRect] = []
@@ -15,6 +36,21 @@ enum CameraBeautyRenderer {
         /// polygon alongside the box lets masks follow the jaw and cheeks.
         var faceContour: [CGPoint] = []
         var opacity: Double = 1
+        var mesh: FacialMesh = .init()
+
+        init(bounds: CGRect,
+             protectedRegions: [CGRect] = [],
+             landmarks: [CGRect] = [],
+             faceContour: [CGPoint] = [],
+             opacity: Double = 1,
+             mesh: FacialMesh = .init()) {
+            self.bounds = bounds
+            self.protectedRegions = protectedRegions
+            self.landmarks = landmarks
+            self.faceContour = faceContour
+            self.opacity = opacity
+            self.mesh = mesh
+        }
     }
 
     private final class FaceMasks: @unchecked Sendable {
@@ -84,14 +120,27 @@ enum CameraBeautyRenderer {
                 .insetBy(dx: -box.width * 0.035, dy: -box.height * 0.025)
         }
         let geometry = geometryRegions.map(rect(for:)).filter { !$0.isNull }
-        let contour = contourRegion?.normalizedPoints.map { point in
-            CGPoint(x: face.boundingBox.minX + point.x * face.boundingBox.width,
-                    y: face.boundingBox.minY + point.y * face.boundingBox.height)
-        } ?? []
+        func points(for region: VNFaceLandmarkRegion2D?) -> [CGPoint] {
+            region?.normalizedPoints.map { point in
+                CGPoint(x: face.boundingBox.minX + point.x * face.boundingBox.width,
+                        y: face.boundingBox.minY + point.y * face.boundingBox.height)
+            } ?? []
+        }
+        let contour = points(for: contourRegion)
+        let mesh = FacialMesh(
+            leftEye: points(for: face.landmarks?.leftEye),
+            rightEye: points(for: face.landmarks?.rightEye),
+            leftEyebrow: points(for: face.landmarks?.leftEyebrow),
+            rightEyebrow: points(for: face.landmarks?.rightEyebrow),
+            nose: points(for: face.landmarks?.nose),
+            noseCrest: points(for: face.landmarks?.noseCrest),
+            lips: points(for: face.landmarks?.outerLips),
+            contour: contour)
         return FaceRegion(bounds: face.boundingBox,
                           protectedRegions: features.map(rect(for:)),
                           landmarks: geometry,
-                          faceContour: contour)
+                          faceContour: contour,
+                          mesh: mesh)
     }
 
     /// Adds rectangle-only observations for faces whose landmarks are
@@ -134,11 +183,10 @@ enum CameraBeautyRenderer {
     private static func apply(to source: CIImage, settings: CameraBeautySettings, faceMask: CIImage,
                               regions: [FaceRegion]) -> CIImage {
         let extent = source.extent
-        // The face boundary excludes the room; this soft colour mask further
-        // protects hair, clothing and highlights within that boundary.
-        let skin = source.applyingFilter("CIColorCube", parameters: [
-            "inputCubeDimension": 32, "inputCubeData": skinCube
-        ])
+        // The face boundary excludes the room. A union of YCbCr and HSL
+        // colour masks further protects hair, clothing and highlights within
+        // that boundary while retaining a wider range of skin tones.
+        let skin = skinColorMask(for: source)
         let skinMask = faceMask.applyingFilter("CIMultiplyCompositing", parameters: [
             kCIInputBackgroundImageKey: skin
         ]).cropped(to: extent)
@@ -236,59 +284,182 @@ enum CameraBeautyRenderer {
         ]).cropped(to: extent)
     }
 
+    /// Builds a colour-only skin confidence map. The YCbCr cube is useful for
+    /// separating neutral highlights from skin. The HSL-style cube keeps warm
+    /// low-saturation tones that a single YCbCr window can reject under mixed
+    /// lighting. Taking the maximum of both maps avoids punching holes into
+    /// the face mask when a webcam changes exposure.
+    private static func skinColorMask(for source: CIImage) -> CIImage {
+        let ycbcr = source.applyingFilter("CIColorCube", parameters: [
+            "inputCubeDimension": 32, "inputCubeData": skinCube
+        ])
+        let hsl = source.applyingFilter("CIColorCube", parameters: [
+            "inputCubeDimension": 32, "inputCubeData": hslSkinCube
+        ])
+        return hsl.applyingFilter("CIMaxCompositing", parameters: [
+            kCIInputBackgroundImageKey: ycbcr
+        ]).cropped(to: source.extent)
+    }
+
     /// Applies small, face-localized warps. Vision landmarks provide stable
-    /// feature rectangles, while CIBumpDistortion keeps the operation GPU
-    /// backed and avoids shipping a closed facial-shape SDK.
+    /// feature contours. Landmark frames use the native local mesh kernel,
+    /// while rectangle-only fallback observations use CIBumpDistortion.
     private static func applyGeometry(to source: CIImage, settings: CameraBeautySettings,
                                       regions: [FaceRegion]) -> CIImage {
         guard !regions.isEmpty else { return source }
         var result = source
         for region in regions where region.opacity > 0.01 {
             let face = region.bounds
-            let faceCenter = CGPoint(x: face.midX, y: face.midY)
             let origin = source.extent.origin
+            let width = source.extent.width
+            let height = source.extent.height
+            let facePixels = CGRect(x: origin.x + face.minX * width,
+                                    y: origin.y + face.minY * height,
+                                    width: face.width * width,
+                                    height: face.height * height)
+            func pixel(_ point: CGPoint) -> CGPoint {
+                CGPoint(x: origin.x + point.x * width, y: origin.y + point.y * height)
+            }
             func center(_ index: Int, fallback: CGPoint) -> CGPoint {
                 guard index < region.protectedRegions.count else { return fallback }
                 let rect = region.protectedRegions[index]
-                return rect.isNull ? fallback : CGPoint(x: origin.x + rect.midX * source.extent.width,
-                                                        y: origin.y + rect.midY * source.extent.height)
+                return rect.isNull ? fallback : pixel(CGPoint(x: rect.midX, y: rect.midY))
             }
-            // Landmarks from Vision are normalized, so translate them into the
-            // source image coordinate space before feeding Core Image.
-            let facePoint = CGPoint(x: origin.x + faceCenter.x * source.extent.width,
-                                    y: origin.y + faceCenter.y * source.extent.height)
-            let leftEye = center(0, fallback: CGPoint(x: facePoint.x - face.width * source.extent.width * 0.18, y: facePoint.y))
-            let rightEye = center(1, fallback: CGPoint(x: facePoint.x + face.width * source.extent.width * 0.18, y: facePoint.y))
-            let lips = center(4, fallback: CGPoint(x: facePoint.x, y: facePoint.y - face.height * source.extent.height * 0.16))
-            let leftBrow = center(2, fallback: CGPoint(x: leftEye.x, y: leftEye.y + face.height * source.extent.height * 0.12))
-            let rightBrow = center(3, fallback: CGPoint(x: rightEye.x, y: rightEye.y + face.height * source.extent.height * 0.12))
-            let nose = region.landmarks.prefix(2).map { CGPoint(x: origin.x + $0.midX * source.extent.width,
-                                                                  y: origin.y + $0.midY * source.extent.height) }
-            let noseCenter = nose.isEmpty ? CGPoint(x: facePoint.x, y: facePoint.y + face.height * source.extent.height * 0.02)
-                                          : CGPoint(x: nose.map(\.x).reduce(0, +) / CGFloat(nose.count),
-                                                    y: nose.map(\.y).reduce(0, +) / CGFloat(nose.count))
+            func mean(_ points: [CGPoint], fallback: CGPoint) -> CGPoint {
+                guard !points.isEmpty else { return fallback }
+                let x = points.map(\.x).reduce(0, +) / CGFloat(points.count)
+                let y = points.map(\.y).reduce(0, +) / CGFloat(points.count)
+                return pixel(CGPoint(x: x, y: y))
+            }
+            func localRadius(_ points: [CGPoint], fallback: CGFloat) -> CGFloat {
+                guard !points.isEmpty else { return fallback }
+                let xs = points.map(\.x), ys = points.map(\.y)
+                let xSpan = (xs.max() ?? 0) - (xs.min() ?? 0)
+                let ySpan = (ys.max() ?? 0) - (ys.min() ?? 0)
+                let radius = Swift.max(xSpan, ySpan)
+                let imageScale = Swift.max(width, height)
+                return Swift.max(fallback * 0.55, radius * imageScale * 1.8)
+            }
+            let facePoint = pixel(CGPoint(x: face.midX, y: face.midY))
+            let leftEye = mean(region.mesh.leftEye,
+                               fallback: center(0, fallback: CGPoint(x: facePoint.x - facePixels.width * 0.18,
+                                                                      y: facePoint.y + facePixels.height * 0.08)))
+            let rightEye = mean(region.mesh.rightEye,
+                                fallback: center(1, fallback: CGPoint(x: facePoint.x + facePixels.width * 0.18,
+                                                                       y: facePoint.y + facePixels.height * 0.08)))
+            let lips = mean(region.mesh.lips,
+                            fallback: center(4, fallback: CGPoint(x: facePoint.x,
+                                                                   y: facePoint.y - facePixels.height * 0.16)))
+            let leftBrow = mean(region.mesh.leftEyebrow,
+                                fallback: center(2, fallback: CGPoint(x: leftEye.x,
+                                                                       y: leftEye.y + facePixels.height * 0.12)))
+            let rightBrow = mean(region.mesh.rightEyebrow,
+                                 fallback: center(3, fallback: CGPoint(x: rightEye.x,
+                                                                        y: rightEye.y + facePixels.height * 0.12)))
+            let nosePoints = region.mesh.nose + region.mesh.noseCrest
+            let noseFallback = CGPoint(x: facePoint.x, y: facePoint.y + facePixels.height * 0.02)
+            let noseCenter = mean(nosePoints, fallback: region.landmarks.prefix(2).map {
+                pixel(CGPoint(x: $0.midX, y: $0.midY))
+            }.first ?? noseFallback)
+            let contour = region.mesh.contour.isEmpty ? region.faceContour : region.mesh.contour
+            func nearestContour(_ target: CGPoint, fallback: CGPoint) -> CGPoint {
+                guard let point = contour.min(by: { lhs, rhs in
+                    let ldx = lhs.x - target.x, ldy = lhs.y - target.y
+                    let rdx = rhs.x - target.x, rdy = rhs.y - target.y
+                    return ldx * ldx + ldy * ldy < rdx * rdx + rdy * rdy
+                }) else { return fallback }
+                return pixel(point)
+            }
+            let leftCheek = nearestContour(CGPoint(x: face.minX + face.width * 0.24,
+                                                    y: face.minY + face.height * 0.48),
+                                           fallback: CGPoint(x: facePixels.minX + facePixels.width * 0.23,
+                                                             y: facePixels.minY + facePixels.height * 0.48))
+            let rightCheek = nearestContour(CGPoint(x: face.minX + face.width * 0.76,
+                                                     y: face.minY + face.height * 0.48),
+                                            fallback: CGPoint(x: facePixels.minX + facePixels.width * 0.77,
+                                                              y: facePixels.minY + facePixels.height * 0.48))
+            let leftJaw = nearestContour(CGPoint(x: face.minX + face.width * 0.28,
+                                                  y: face.minY + face.height * 0.27),
+                                         fallback: CGPoint(x: facePixels.minX + facePixels.width * 0.28,
+                                                           y: facePixels.minY + facePixels.height * 0.27))
+            let rightJaw = nearestContour(CGPoint(x: face.minX + face.width * 0.72,
+                                                   y: face.minY + face.height * 0.27),
+                                          fallback: CGPoint(x: facePixels.minX + facePixels.width * 0.72,
+                                                            y: facePixels.minY + facePixels.height * 0.27))
             func bump(_ point: CGPoint, radius: CGFloat, scale: CGFloat) {
                 guard radius > 1, abs(scale) > 0.001 else { return }
+                if !region.mesh.isEmpty,
+                   let warped = localMeshWarp(result, center: point, radius: radius,
+                                              displacement: CGPoint(
+                                                x: (facePoint.x - point.x) * scale * 0.25,
+                                                y: (facePoint.y - point.y) * scale * 0.25)) {
+                    result = warped
+                    return
+                }
                 result = result.applyingFilter("CIBumpDistortion", parameters: [
                     "inputCenter": CIVector(x: point.x, y: point.y),
                     "inputRadius": radius,
                     "inputScale": scale
                 ]).cropped(to: source.extent)
             }
-            let faceRadius = max(face.width * source.extent.width * 0.66, face.height * source.extent.height * 0.52)
-            bump(facePoint, radius: faceRadius, scale: -0.28 * CGFloat(settings.faceSlimming) * CGFloat(region.opacity))
-            let jaw = CGPoint(x: facePoint.x, y: facePoint.y - face.height * source.extent.height * 0.22)
-            bump(jaw, radius: faceRadius * 0.62, scale: -0.22 * CGFloat(settings.jawline) * CGFloat(region.opacity))
-            bump(leftEye, radius: faceRadius * 0.23, scale: 0.18 * CGFloat(settings.eyeEnlarge) * CGFloat(region.opacity))
-            bump(rightEye, radius: faceRadius * 0.23, scale: 0.18 * CGFloat(settings.eyeEnlarge) * CGFloat(region.opacity))
-            bump(noseCenter, radius: faceRadius * 0.22, scale: 0.16 * CGFloat(settings.noseWidth) * CGFloat(region.opacity))
-            bump(lips, radius: faceRadius * 0.22, scale: 0.20 * CGFloat(settings.lipFullness) * CGFloat(region.opacity))
-            bump(leftBrow, radius: faceRadius * 0.15, scale: 0.10 * CGFloat(settings.browEyeDistance) * CGFloat(region.opacity))
-            bump(rightBrow, radius: faceRadius * 0.15, scale: 0.10 * CGFloat(settings.browEyeDistance) * CGFloat(region.opacity))
-            let chin = CGPoint(x: facePoint.x, y: origin.y + (face.minY + face.height * 0.10) * source.extent.height)
-            bump(chin, radius: faceRadius * 0.28, scale: 0.18 * CGFloat(settings.chinLength) * CGFloat(region.opacity))
+            let faceRadius = max(facePixels.width * 0.58, facePixels.height * 0.48)
+            let localFeatureRadius = faceRadius * 0.23
+            let opacity = CGFloat(region.opacity)
+            // Split slimming into cheek and jaw lobes. This keeps the eyes,
+            // nose and mouth stable and avoids the rubber-sheet look of a
+            // single full-face bump.
+            bump(leftCheek, radius: faceRadius * 0.42,
+                 scale: -0.15 * CGFloat(settings.faceSlimming) * opacity)
+            bump(rightCheek, radius: faceRadius * 0.42,
+                 scale: -0.15 * CGFloat(settings.faceSlimming) * opacity)
+            bump(leftJaw, radius: faceRadius * 0.38,
+                 scale: -0.12 * CGFloat(settings.jawline) * opacity)
+            bump(rightJaw, radius: faceRadius * 0.38,
+                 scale: -0.12 * CGFloat(settings.jawline) * opacity)
+            bump(leftEye, radius: localRadius(region.mesh.leftEye, fallback: localFeatureRadius),
+                 scale: 0.18 * CGFloat(settings.eyeEnlarge) * opacity)
+            bump(rightEye, radius: localRadius(region.mesh.rightEye, fallback: localFeatureRadius),
+                 scale: 0.18 * CGFloat(settings.eyeEnlarge) * opacity)
+            bump(noseCenter, radius: localRadius(nosePoints, fallback: faceRadius * 0.19),
+                 scale: 0.16 * CGFloat(settings.noseWidth) * opacity)
+            bump(lips, radius: localRadius(region.mesh.lips, fallback: faceRadius * 0.20),
+                 scale: 0.20 * CGFloat(settings.lipFullness) * opacity)
+            bump(leftBrow, radius: localRadius(region.mesh.leftEyebrow, fallback: faceRadius * 0.15),
+                 scale: 0.10 * CGFloat(settings.browEyeDistance) * opacity)
+            bump(rightBrow, radius: localRadius(region.mesh.rightEyebrow, fallback: faceRadius * 0.15),
+                 scale: 0.10 * CGFloat(settings.browEyeDistance) * opacity)
+            let chin = nearestContour(CGPoint(x: face.midX, y: face.minY + face.height * 0.10),
+                                      fallback: CGPoint(x: facePixels.midX,
+                                                        y: facePixels.minY + facePixels.height * 0.10))
+            bump(chin, radius: faceRadius * 0.28,
+                 scale: 0.18 * CGFloat(settings.chinLength) * opacity)
         }
         return result
+    }
+
+    /// One GPU warp pass per landmark handle. This is the local mesh path for
+    /// Vision landmark frames. Rectangle-only observations keep the older
+    /// CIBumpDistortion fallback above, so camera startup remains resilient.
+    private static let localMeshWarpKernel: CIWarpKernel? = CIWarpKernel(source: """
+        kernel vec2 srecLocalMeshWarp(vec2 center, vec2 radius, vec2 displacement) {
+            vec2 delta = destCoord() - center;
+            vec2 normalized = delta / radius;
+            float distance = length(normalized);
+            float falloff = 1.0 - smoothstep(0.0, 1.0, distance);
+            return destCoord() - displacement * falloff;
+        }
+        """)
+
+    private static func localMeshWarp(_ image: CIImage, center: CGPoint, radius: CGFloat,
+                                      displacement: CGPoint) -> CIImage? {
+        guard let kernel = localMeshWarpKernel, radius.isFinite, radius > 1 else { return nil }
+        let extent = image.extent
+        let vectorRadius = CIVector(x: radius, y: radius)
+        let vectorCenter = CIVector(x: center.x, y: center.y)
+        let vectorDisplacement = CIVector(x: displacement.x, y: displacement.y)
+        return kernel.apply(extent: extent, roiCallback: { _, rect in
+            rect.insetBy(dx: -radius, dy: -radius)
+        }, image: image, arguments: [vectorCenter, vectorRadius, vectorDisplacement])
     }
 
     /// Frequency-separated smoothing keeps a low-frequency skin base while
@@ -300,12 +471,20 @@ enum CameraBeautyRenderer {
         let base = source.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [
             kCIInputRadiusKey: 1.2 + amount * 2.8
         ]).cropped(to: extent)
-        let detail = source.clampedToExtent().applyingFilter("CIUnsharpMask", parameters: [
-            kCIInputRadiusKey: 1.0,
-            kCIInputIntensityKey: 0.16 + (1 - amount) * 0.12
+        // Reconstruct a low-frequency base and put a measured amount of the
+        // source's high-frequency texture back on top. This keeps pores and
+        // fine hair visible without making the smoothing layer itself sharp.
+        let highPass = source.clampedToExtent().applyingFilter("CIDifferenceBlendMode", parameters: [
+            kCIInputBackgroundImageKey: base
         ]).cropped(to: extent)
-        return base.applyingFilter("CISoftLightBlendMode", parameters: [
-            kCIInputBackgroundImageKey: detail
+        let texture = highPass.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: 0.16 + (1 - amount) * 0.10, y: 0, z: 0, w: 0),
+            "inputGVector": CIVector(x: 0, y: 0.16 + (1 - amount) * 0.10, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: 0.16 + (1 - amount) * 0.10, w: 0),
+            "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 0)
+        ]).cropped(to: extent)
+        return texture.applyingFilter("CIAdditionCompositing", parameters: [
+            kCIInputBackgroundImageKey: base
         ]).cropped(to: extent)
     }
 
@@ -414,4 +593,50 @@ enum CameraBeautyRenderer {
         } } }
         return values.withUnsafeBufferPointer { Data(buffer: $0) }
     }()
+
+    /// HSL companion confidence cube. It complements the YCbCr thresholds for
+    /// warm low-contrast webcam lighting while remaining a soft mask.
+    private static let hslSkinCube: Data = {
+        let dimension = 32
+        var values = [Float]()
+        values.reserveCapacity(dimension * dimension * dimension * 4)
+        func smooth(_ lo: Double, _ hi: Double, _ value: Double) -> Double {
+            let t = min(max((value - lo) / max(hi - lo, 0.0001), 0), 1)
+            return t * t * (3 - 2 * t)
+        }
+        func hueDistance(_ a: Double, _ b: Double) -> Double {
+            let distance = abs(a - b)
+            return min(distance, 1 - distance)
+        }
+        func hue(_ red: Double, _ green: Double, _ blue: Double) -> Double {
+            let maximum = max(red, green, blue)
+            let minimum = min(red, green, blue)
+            let delta = maximum - minimum
+            guard delta > 0.0001 else { return 0 }
+            var value: Double
+            if maximum == red { value = (green - blue) / delta }
+            else if maximum == green { value = 2 + (blue - red) / delta }
+            else { value = 4 + (red - green) / delta }
+            value /= 6
+            return value < 0 ? value + 1 : value
+        }
+        for b in 0..<dimension { for g in 0..<dimension { for r in 0..<dimension {
+            let red = Double(r) / Double(dimension - 1)
+            let green = Double(g) / Double(dimension - 1)
+            let blue = Double(b) / Double(dimension - 1)
+            let maximum = max(red, green, blue)
+            let minimum = min(red, green, blue)
+            let delta = maximum - minimum
+            let lightness = (maximum + minimum) * 0.5
+            let saturation = delta < 0.0001 ? 0 : delta / max(0.0001, 1 - abs(2 * lightness - 1))
+            let warm = 1 - smooth(0.075, 0.16, hueDistance(hue(red, green, blue), 0.055))
+            let saturationWeight = smooth(0.06, 0.18, saturation) * (1 - smooth(0.82, 0.95, saturation))
+            let luma = 0.299 * red + 0.587 * green + 0.114 * blue
+            let lumaWeight = smooth(0.06, 0.20, luma) * (1 - smooth(0.90, 0.99, luma))
+            let confidence = Float(max(0, min(1, warm * saturationWeight * lumaWeight)))
+            values.append(contentsOf: [confidence, confidence, confidence, 1])
+        } } }
+        return values.withUnsafeBufferPointer { Data(buffer: $0) }
+    }()
+
 }

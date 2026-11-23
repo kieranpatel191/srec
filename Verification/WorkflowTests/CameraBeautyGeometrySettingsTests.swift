@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreImage
 import XCTest
 @testable import RecorderCore
@@ -66,6 +67,32 @@ final class CameraBeautyGeometrySettingsTests: XCTestCase {
         XCTAssertNotNil(CIContext(options: [.cacheIntermediates: false]).createCGImage(output, from: sourceExtent))
     }
 
+    func testRendererAcceptsLocalMeshFeaturePoints() {
+        let extent = CGRect(x: 0, y: 0, width: 160, height: 120)
+        let source = CIImage(color: CIColor(red: 0.55, green: 0.39, blue: 0.31)).cropped(to: extent)
+        let bounds = CGRect(x: 0.20, y: 0.16, width: 0.60, height: 0.70)
+        let mesh = CameraBeautyRenderer.FacialMesh(
+            leftEye: [CGPoint(x: 0.31, y: 0.57), CGPoint(x: 0.36, y: 0.57), CGPoint(x: 0.335, y: 0.59)],
+            rightEye: [CGPoint(x: 0.64, y: 0.57), CGPoint(x: 0.69, y: 0.57), CGPoint(x: 0.665, y: 0.59)],
+            leftEyebrow: [CGPoint(x: 0.30, y: 0.65), CGPoint(x: 0.37, y: 0.66)],
+            rightEyebrow: [CGPoint(x: 0.63, y: 0.66), CGPoint(x: 0.70, y: 0.65)],
+            nose: [CGPoint(x: 0.47, y: 0.46), CGPoint(x: 0.53, y: 0.46)],
+            lips: [CGPoint(x: 0.44, y: 0.35), CGPoint(x: 0.56, y: 0.35)],
+            contour: [CGPoint(x: 0.24, y: 0.46), CGPoint(x: 0.31, y: 0.22),
+                      CGPoint(x: 0.50, y: 0.16), CGPoint(x: 0.69, y: 0.22),
+                      CGPoint(x: 0.76, y: 0.46), CGPoint(x: 0.68, y: 0.78),
+                      CGPoint(x: 0.32, y: 0.78)])
+        let region = CameraBeautyRenderer.FaceRegion(bounds: bounds,
+                                                     faceContour: mesh.contour,
+                                                     mesh: mesh)
+        let settings = CameraBeautySettings(captureMode: .beauty, faceSlimming: 0.3,
+                                            eyeEnlarge: 0.25, noseWidth: 0.15,
+                                            lipFullness: 0.2, browEyeDistance: 0.1)
+        let output = CameraBeautyRenderer.apply(to: source, settings: settings, regions: [region])
+        XCTAssertEqual(output.extent, extent)
+        XCTAssertNotNil(CIContext(options: [.cacheIntermediates: false]).createCGImage(output, from: extent))
+    }
+
     func testAnalysisPreviewUses640PixelLongSide() {
         let source = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 1600, height: 900))
         let preview = CameraBeautyRenderer.analysisImage(source)
@@ -84,9 +111,77 @@ final class CameraBeautyGeometrySettingsTests: XCTestCase {
         XCTAssertEqual(merged[1].faceContour.count, 0)
     }
 
+    func testMeshTrackingFollowsFaceBoundsAndStaysFinite() {
+        var continuity = CameraBeautyContinuity()
+        let firstBounds = CGRect(x: 0.20, y: 0.20, width: 0.40, height: 0.56)
+        let firstMesh = CameraBeautyRenderer.FacialMesh(
+            leftEye: [CGPoint(x: 0.30, y: 0.52), CGPoint(x: 0.34, y: 0.52)],
+            rightEye: [CGPoint(x: 0.46, y: 0.52), CGPoint(x: 0.50, y: 0.52)],
+            contour: [CGPoint(x: 0.24, y: 0.28), CGPoint(x: 0.56, y: 0.28)])
+        _ = continuity.update(at: 0, detected: [
+            CameraBeautyRenderer.FaceRegion(bounds: firstBounds, mesh: firstMesh)
+        ])
+
+        let nextBounds = CGRect(x: 0.30, y: 0.22, width: 0.36, height: 0.50)
+        let nextMesh = CameraBeautyRenderer.FacialMesh(
+            leftEye: [CGPoint(x: 0.38, y: 0.55), CGPoint(x: 0.42, y: 0.55)],
+            rightEye: [CGPoint(x: 0.52, y: 0.55), CGPoint(x: 0.56, y: 0.55)],
+            contour: [CGPoint(x: 0.33, y: 0.30), CGPoint(x: 0.63, y: 0.30)])
+        let tracks = continuity.update(at: 1.0 / 30.0, detected: [
+            CameraBeautyRenderer.FaceRegion(bounds: nextBounds, mesh: nextMesh)
+        ])
+        guard let region = tracks.first?.region else {
+            return XCTFail("mesh track should survive a normal detection update")
+        }
+        XCTAssertEqual(region.mesh.leftEye.count, 2)
+        XCTAssertEqual(region.mesh.contour.count, 2)
+        for point in region.mesh.leftEye + region.mesh.rightEye + region.mesh.contour {
+            XCTAssertTrue(point.x.isFinite && point.y.isFinite)
+            XCTAssertGreaterThanOrEqual(point.x, nextBounds.minX - 0.05)
+            XCTAssertLessThanOrEqual(point.x, nextBounds.maxX + 0.05)
+            XCTAssertGreaterThanOrEqual(point.y, nextBounds.minY - 0.05)
+            XCTAssertLessThanOrEqual(point.y, nextBounds.maxY + 0.05)
+        }
+    }
+
     func testBlankFrameDetectionFallsBackSafely() {
         let blank = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: 640, height: 360))
         let result = CameraBeautyRenderer.detectFaces(in: blank, context: CIContext(options: [.cacheIntermediates: false]))
         XCTAssertTrue(result.isEmpty)
+    }
+
+    func testAnalysisWorkerPublishesNoFaceDiagnostics() throws {
+        let attributes: [CFString: Any] = [
+            kCVPixelBufferCGImageCompatibilityKey: true,
+            kCVPixelBufferCGBitmapContextCompatibilityKey: true
+        ]
+        var pixelBuffer: CVPixelBuffer?
+        XCTAssertEqual(CVPixelBufferCreate(kCFAllocatorDefault, 320, 180,
+                                           kCVPixelFormatType_32BGRA,
+                                           attributes as CFDictionary, &pixelBuffer), kCVReturnSuccess)
+        guard let pixelBuffer else { return XCTFail("pixel buffer") }
+        var format: CMVideoFormatDescription?
+        XCTAssertEqual(CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil,
+                                                                      imageBuffer: pixelBuffer,
+                                                                      formatDescriptionOut: &format), noErr)
+        guard let format else { return XCTFail("format") }
+        var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 30),
+                                        presentationTimeStamp: .zero,
+                                        decodeTimeStamp: .invalid)
+        var sample: CMSampleBuffer?
+        XCTAssertEqual(CMSampleBufferCreateReadyWithImageBuffer(allocator: nil,
+                                                                 imageBuffer: pixelBuffer,
+                                                                 formatDescription: format,
+                                                                 sampleTiming: &timing,
+                                                                 sampleBufferOut: &sample), noErr)
+        guard let sample else { return XCTFail("sample") }
+
+        let worker = CameraBeautyAnalysisWorker()
+        let expectation = expectation(description: "worker diagnostics")
+        worker.setDiagnosticsHandler { snapshot in
+            if snapshot.state == .noFace && snapshot.processedFrames > 0 { expectation.fulfill() }
+        }
+        worker.enqueue(sample, time: 0)
+        wait(for: [expectation], timeout: 2)
     }
 }

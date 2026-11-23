@@ -152,6 +152,7 @@ final class AppModel: ObservableObject {
     @Published var availableMicrophones: [CaptureDeviceInfo] = []
     @Published var availableCameraResolutions: [CameraCaptureResolution] = []
     @Published var cameraRuntimeFormat: CameraRuntimeFormat?
+    @Published private(set) var cameraBeautyDiagnostics = CameraBeautyDiagnosticsSnapshot()
     @Published var errorMessage: String?
     /// Completion decisions own the current project until their persistence
     /// barrier finishes. Keep the completion card present and disable repeat
@@ -290,9 +291,18 @@ final class AppModel: ObservableObject {
     lazy var deviceRecorder = CameraRecorder(role: .iosDevice)
     lazy var microphoneRecorder = MicrophoneRecorder()
     lazy var cameraPreviewController = CameraPreviewWindowController()
-    lazy var cameraBeautyPreviewProcessor = CameraBeautyPreviewProcessor(
-        sinks: [cameraPreviewController.frameSink, configurationCameraFrameSink], settings: recordingCameraBeauty
-    )
+    lazy var cameraBeautyPreviewProcessor: CameraBeautyPreviewProcessor = {
+        let processor = CameraBeautyPreviewProcessor(
+            sinks: [cameraPreviewController.frameSink, configurationCameraFrameSink],
+            settings: recordingCameraBeauty
+        )
+        processor.setDiagnosticsHandler { [weak self] snapshot in
+            Task { @MainActor [weak self] in
+                self?.cameraBeautyDiagnostics = snapshot
+            }
+        }
+        return processor
+    }()
     lazy var pointerRecorder = PointerEventRecorder()
     lazy var trackFinalizer = RecordingTrackFinalizer(operations: .live(
         screenRecorder: recorder,

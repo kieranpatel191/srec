@@ -50,7 +50,13 @@ final class CameraBeautyGeometrySettingsTests: XCTestCase {
                 CGRect(x: 0.58, y: 0.67, width: 0.13, height: 0.04),
                 CGRect(x: 0.42, y: 0.35, width: 0.16, height: 0.08),
             ],
-            landmarks: [CGRect(x: 0.44, y: 0.48, width: 0.08, height: 0.08)]
+            landmarks: [CGRect(x: 0.44, y: 0.48, width: 0.08, height: 0.08)],
+            faceContour: [
+                CGPoint(x: 0.24, y: 0.48), CGPoint(x: 0.28, y: 0.72),
+                CGPoint(x: 0.40, y: 0.84), CGPoint(x: 0.60, y: 0.84),
+                CGPoint(x: 0.72, y: 0.72), CGPoint(x: 0.76, y: 0.48),
+                CGPoint(x: 0.60, y: 0.20), CGPoint(x: 0.40, y: 0.20)
+            ]
         )
         let settings = CameraBeautySettings(captureMode: .beauty, faceSlimming: 0.25,
                                             eyeEnlarge: 0.2, noseWidth: 0.15,
@@ -58,5 +64,12 @@ final class CameraBeautyGeometrySettingsTests: XCTestCase {
         let output = CameraBeautyRenderer.apply(to: source, settings: settings, regions: [region])
         XCTAssertEqual(output.extent, sourceExtent)
         XCTAssertNotNil(CIContext(options: [.cacheIntermediates: false]).createCGImage(output, from: sourceExtent))
+    }
+
+    func testAnalysisPreviewUses640PixelLongSide() {
+        let source = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 1600, height: 900))
+        let preview = CameraBeautyRenderer.analysisImage(source)
+        XCTAssertEqual(preview.extent.width, 640, accuracy: 0.5)
+        XCTAssertEqual(preview.extent.height, 360, accuracy: 0.5)
     }
 }

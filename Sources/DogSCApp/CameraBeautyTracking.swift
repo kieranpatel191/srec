@@ -52,6 +52,8 @@ struct CameraBeautyContinuity {
                     if slot >= next.protectedRegions.count { next.protectedRegions.append(feature) }
                     else if !feature.isNull { next.protectedRegions[slot] = feature }
                 }
+                next.landmarks = region.landmarks
+                next.faceContour = region.faceContour
                 tracks[index].target = next
                 tracks[index].lastDetection = time
             } else {
@@ -128,6 +130,10 @@ struct CameraBeautyContinuity {
                           width: value.width * bounds.width,
                           height: value.height * bounds.height)
         }
+        result.faceContour = target.faceContour.map { point in
+            CGPoint(x: bounds.minX + (point.x - b.minX) / b.width * bounds.width,
+                    y: bounds.minY + (point.y - b.minY) / b.height * bounds.height)
+        }
         return result
     }
 
@@ -154,6 +160,10 @@ struct CameraBeautyContinuity {
                           y: bounds.minY + ($0.minY - old.minY) / old.height * bounds.height,
                           width: $0.width / old.width * bounds.width,
                           height: $0.height / old.height * bounds.height)
+        }
+        result.faceContour = region.faceContour.map {
+            CGPoint(x: bounds.minX + ($0.x - old.minX) / old.width * bounds.width,
+                    y: bounds.minY + ($0.y - old.minY) / old.height * bounds.height)
         }
         return result
     }

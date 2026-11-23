@@ -11,6 +11,9 @@ enum CameraBeautyRenderer {
         var bounds: CGRect
         var protectedRegions: [CGRect] = []
         var landmarks: [CGRect] = []
+        /// Face contour points in image-normalized coordinates. Keeping the
+        /// polygon alongside the box lets masks follow the jaw and cheeks.
+        var faceContour: [CGPoint] = []
         var opacity: Double = 1
     }
 
@@ -59,11 +62,16 @@ enum CameraBeautyRenderer {
                               height: ((ys.max() ?? 0) - (ys.min() ?? 0)) * box.height)
                     .insetBy(dx: -box.width * 0.035, dy: -box.height * 0.025)
             }
-            let geometry = [face.landmarks?.nose, face.landmarks?.noseCrest, face.landmarks?.faceContour]
+            let geometry = [face.landmarks?.nose, face.landmarks?.noseCrest]
                 .map(rect(for:)).filter { !$0.isNull }
+            let contour = face.landmarks?.faceContour?.normalizedPoints.map { point in
+                CGPoint(x: face.boundingBox.minX + point.x * face.boundingBox.width,
+                        y: face.boundingBox.minY + point.y * face.boundingBox.height)
+            } ?? []
             return FaceRegion(bounds: face.boundingBox,
                               protectedRegions: features.map(rect(for:)),
-                              landmarks: geometry)
+                              landmarks: geometry,
+                              faceContour: contour)
         }
     }
 
@@ -112,20 +120,14 @@ enum CameraBeautyRenderer {
         }
         var adjusted = geometryBase
         if settings.smoothing > 0 {
-            let smooth = adjusted.clampedToExtent().applyingFilter("CINoiseReduction", parameters: [
-                "inputNoiseLevel": 0.025 + settings.smoothing * 0.075,
-                "inputSharpness": 0.3
-            ]).cropped(to: extent)
+            let smooth = frequencySeparatedSmooth(adjusted, strength: settings.smoothing, extent: extent)
             adjusted = adjusted.applyingFilter("CIDissolveTransition", parameters: [
                 kCIInputTargetImageKey: smooth, kCIInputTimeKey: settings.smoothing * 0.85
             ])
         }
         if settings.nasolabialSoftening > 0,
            let localMask = nasolabialMask(extent: extent, regions: regions, strength: settings.nasolabialSoftening) {
-            let soft = geometryBase.clampedToExtent().applyingFilter("CINoiseReduction", parameters: [
-                "inputNoiseLevel": 0.035 + settings.nasolabialSoftening * 0.06,
-                "inputSharpness": 0.22
-            ]).cropped(to: extent)
+            let soft = frequencySeparatedSmooth(geometryBase, strength: settings.nasolabialSoftening, extent: extent)
             adjusted = soft.applyingFilter("CIBlendWithMask", parameters: [
                 kCIInputBackgroundImageKey: adjusted,
                 kCIInputMaskImageKey: localMask
@@ -223,6 +225,24 @@ enum CameraBeautyRenderer {
         return result
     }
 
+    /// Frequency-separated smoothing keeps a low-frequency skin base while
+    /// restoring a controlled high-frequency detail layer. This avoids the
+    /// waxy result of applying full-frame noise reduction directly.
+    private static func frequencySeparatedSmooth(_ source: CIImage, strength: Double,
+                                                 extent: CGRect) -> CIImage {
+        let amount = min(max(strength, 0), 1)
+        let base = source.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [
+            kCIInputRadiusKey: 1.2 + amount * 2.8
+        ]).cropped(to: extent)
+        let detail = source.clampedToExtent().applyingFilter("CIUnsharpMask", parameters: [
+            kCIInputRadiusKey: 1.0,
+            kCIInputIntensityKey: 0.16 + (1 - amount) * 0.12
+        ]).cropped(to: extent)
+        return base.applyingFilter("CISoftLightBlendMode", parameters: [
+            kCIInputBackgroundImageKey: detail
+        ]).cropped(to: extent)
+    }
+
     private static func nasolabialMask(extent: CGRect, regions: [FaceRegion], strength: Double) -> CIImage? {
         guard !regions.isEmpty else { return nil }
         let size = analysisSize(for: extent)
@@ -263,7 +283,7 @@ enum CameraBeautyRenderer {
     }
 
     private static func analysisSize(for extent: CGRect) -> CGSize {
-        let scale = min(1, 320 / max(extent.width, extent.height))
+        let scale = min(1, 640 / max(extent.width, extent.height))
         return CGSize(width: max(2, (extent.width * scale).rounded()),
                       height: max(2, (extent.height * scale).rounded()))
     }
@@ -282,8 +302,20 @@ enum CameraBeautyRenderer {
         }
         for region in regions {
             context.setFillColor(gray: min(max(region.opacity, 0), 1), alpha: 1)
-            let face = pixels(region.bounds)
-            context.fillEllipse(in: face.insetBy(dx: face.width * 0.04, dy: 0))
+            if region.faceContour.count >= 3 {
+                let path = CGMutablePath()
+                for (index, point) in region.faceContour.enumerated() {
+                    let pixel = CGPoint(x: point.x * size.width, y: point.y * size.height)
+                    if index == 0 { path.move(to: pixel) }
+                    else { path.addLine(to: pixel) }
+                }
+                path.closeSubpath()
+                context.addPath(path)
+                context.fillPath()
+            } else {
+                let face = pixels(region.bounds)
+                context.fillEllipse(in: face.insetBy(dx: face.width * 0.04, dy: 0))
+            }
             context.setFillColor(gray: 0, alpha: 1)
             for feature in region.protectedRegions where !feature.isNull { context.fillEllipse(in: pixels(feature)) }
         }

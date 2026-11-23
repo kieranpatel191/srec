@@ -10,7 +10,9 @@ final class CameraBeautyGeometrySettingsTests: XCTestCase {
             eyeEnlarge: 0.15,
             noseWidth: 0.1,
             lipFullness: 0.12,
-            nasolabialSoftening: 0.25
+            nasolabialSoftening: 0.25,
+            browEyeDistance: 0.1,
+            chinLength: 0.2
         )
         let data = try JSONEncoder().encode(settings)
         let decoded = try JSONDecoder().decode(CameraBeautySettings.self, from: data)
@@ -24,6 +26,8 @@ final class CameraBeautyGeometrySettingsTests: XCTestCase {
         XCTAssertEqual(settings.captureMode, .beauty)
         XCTAssertEqual(settings.faceSlimming, 0)
         XCTAssertEqual(settings.nasolabialSoftening, 0)
+        XCTAssertEqual(settings.browEyeDistance, 0)
+        XCTAssertEqual(settings.chinLength, 0)
     }
 
     func testPresetsIncludeSubtleGeometry() {

@@ -189,8 +189,10 @@ struct RecorderInputPopover: View {
                         beautySlider("瘦脸", value: $model.recordingCameraBeauty.faceSlimming)
                         beautySlider("下颌线", value: $model.recordingCameraBeauty.jawline)
                         beautySlider("眼睛放大", value: $model.recordingCameraBeauty.eyeEnlarge)
+                        beautySlider("眉眼间距", value: $model.recordingCameraBeauty.browEyeDistance)
                         beautySlider("鼻宽调整", value: $model.recordingCameraBeauty.noseWidth)
                         beautySlider("唇形饱满", value: $model.recordingCameraBeauty.lipFullness)
+                        beautySlider("下巴长度", value: $model.recordingCameraBeauty.chinLength)
                         beautySlider("法令纹柔化", value: $model.recordingCameraBeauty.nasolabialSoftening)
                             .transition(.opacity.combined(with: .move(edge: .top)))
                     }

@@ -43,12 +43,14 @@ public enum CameraBeautyPreset: String, Codable, CaseIterable, Identifiable, Sen
             CameraBeautySettings(captureMode: .beauty, smoothing: 0.30, whitening: 0.12,
                                  brightness: 0.05, warmth: 0.10, contrast: 0.06, clarity: 0.08,
                                  faceSlimming: 0.08, jawline: 0.04, eyeEnlarge: 0.03,
-                                 noseWidth: 0.02, lipFullness: 0.02, nasolabialSoftening: 0.10)
+                                 noseWidth: 0.02, lipFullness: 0.02, nasolabialSoftening: 0.10,
+                                 browEyeDistance: 0.02, chinLength: 0.03)
         case .cameraReady:
             CameraBeautySettings(captureMode: .beauty, smoothing: 0.46, whitening: 0.22,
                                  brightness: 0.09, warmth: 0.18, contrast: 0.12, clarity: 0.12,
                                  faceSlimming: 0.15, jawline: 0.08, eyeEnlarge: 0.06,
-                                 noseWidth: 0.04, lipFullness: 0.05, nasolabialSoftening: 0.16)
+                                 noseWidth: 0.04, lipFullness: 0.05, nasolabialSoftening: 0.16,
+                                 browEyeDistance: 0.05, chinLength: 0.06)
         case .custom:
             CameraBeautySettings(captureMode: .beauty)
         }
@@ -70,12 +72,14 @@ public struct CameraBeautySettings: Codable, Equatable, Sendable {
     public var noseWidth: Double { didSet { noseWidth = Self.strength(noseWidth) } }
     public var lipFullness: Double { didSet { lipFullness = Self.strength(lipFullness) } }
     public var nasolabialSoftening: Double { didSet { nasolabialSoftening = Self.strength(nasolabialSoftening) } }
+    public var browEyeDistance: Double { didSet { browEyeDistance = Self.strength(browEyeDistance) } }
+    public var chinLength: Double { didSet { chinLength = Self.strength(chinLength) } }
     public var captureMode: CameraBeautyCaptureMode
     public var isEnabled: Bool {
         captureMode == .beauty
             && [smoothing, whitening, brightness, warmth, contrast, clarity,
                 faceSlimming, jawline, eyeEnlarge, noseWidth, lipFullness,
-                nasolabialSoftening].contains { $0 > 0 }
+                nasolabialSoftening, browEyeDistance, chinLength].contains { $0 > 0 }
     }
 
     public init(
@@ -91,7 +95,9 @@ public struct CameraBeautySettings: Codable, Equatable, Sendable {
         eyeEnlarge: Double = 0,
         noseWidth: Double = 0,
         lipFullness: Double = 0,
-        nasolabialSoftening: Double = 0
+        nasolabialSoftening: Double = 0,
+        browEyeDistance: Double = 0,
+        chinLength: Double = 0
     ) {
         self.captureMode = captureMode
         self.smoothing = Self.strength(smoothing)
@@ -106,11 +112,14 @@ public struct CameraBeautySettings: Codable, Equatable, Sendable {
         self.noseWidth = Self.strength(noseWidth)
         self.lipFullness = Self.strength(lipFullness)
         self.nasolabialSoftening = Self.strength(nasolabialSoftening)
+        self.browEyeDistance = Self.strength(browEyeDistance)
+        self.chinLength = Self.strength(chinLength)
     }
 
     private enum CodingKeys: String, CodingKey {
         case smoothing, whitening, brightness, warmth, contrast, clarity
         case faceSlimming, jawline, eyeEnlarge, noseWidth, lipFullness, nasolabialSoftening
+        case browEyeDistance, chinLength
         case captureMode
     }
     public init(from decoder: any Decoder) throws {
@@ -127,15 +136,18 @@ public struct CameraBeautySettings: Codable, Equatable, Sendable {
         let noseWidth = try c.decodeIfPresent(Double.self, forKey: .noseWidth) ?? 0
         let lipFullness = try c.decodeIfPresent(Double.self, forKey: .lipFullness) ?? 0
         let nasolabialSoftening = try c.decodeIfPresent(Double.self, forKey: .nasolabialSoftening) ?? 0
+        let browEyeDistance = try c.decodeIfPresent(Double.self, forKey: .browEyeDistance) ?? 0
+        let chinLength = try c.decodeIfPresent(Double.self, forKey: .chinLength) ?? 0
         let mode = try c.decodeIfPresent(CameraBeautyCaptureMode.self, forKey: .captureMode)
             ?? ([smoothing, whitening, brightness, warmth, contrast, clarity,
                  faceSlimming, jawline, eyeEnlarge, noseWidth, lipFullness,
-                 nasolabialSoftening].contains { $0 > 0 } ? .beauty : .original)
+                 nasolabialSoftening, browEyeDistance, chinLength].contains { $0 > 0 } ? .beauty : .original)
         self.init(captureMode: mode, smoothing: smoothing, whitening: whitening,
                   brightness: brightness, warmth: warmth, contrast: contrast, clarity: clarity,
                   faceSlimming: faceSlimming, jawline: jawline, eyeEnlarge: eyeEnlarge,
                   noseWidth: noseWidth, lipFullness: lipFullness,
-                  nasolabialSoftening: nasolabialSoftening)
+                  nasolabialSoftening: nasolabialSoftening, browEyeDistance: browEyeDistance,
+                  chinLength: chinLength)
     }
 
     public func withCaptureMode(_ mode: CameraBeautyCaptureMode) -> Self {
@@ -143,7 +155,8 @@ public struct CameraBeautySettings: Codable, Equatable, Sendable {
              brightness: brightness, warmth: warmth, contrast: contrast, clarity: clarity,
              faceSlimming: faceSlimming, jawline: jawline, eyeEnlarge: eyeEnlarge,
              noseWidth: noseWidth, lipFullness: lipFullness,
-             nasolabialSoftening: nasolabialSoftening)
+             nasolabialSoftening: nasolabialSoftening, browEyeDistance: browEyeDistance,
+             chinLength: chinLength)
     }
 
     public func matches(_ preset: CameraBeautyPreset) -> Bool {
@@ -162,6 +175,8 @@ public struct CameraBeautySettings: Codable, Equatable, Sendable {
             && abs(noseWidth - candidate.noseWidth) < 0.0001
             && abs(lipFullness - candidate.lipFullness) < 0.0001
             && abs(nasolabialSoftening - candidate.nasolabialSoftening) < 0.0001
+            && abs(browEyeDistance - candidate.browEyeDistance) < 0.0001
+            && abs(chinLength - candidate.chinLength) < 0.0001
     }
 
     private static func strength(_ value: Double) -> Double {

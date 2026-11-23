@@ -326,6 +326,26 @@ extension EditorInspectorView {
                               range: 0...1, format: .percent)
                     sliderRow("美白", value: cameraBinding(\.beauty.whitening, actionName: "调整美白"),
                               range: 0...1, format: .percent)
+                    EditorDisclosure("美型") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            sliderRow("瘦脸", value: cameraBinding(\.beauty.faceSlimming, actionName: "调整瘦脸"),
+                                      range: 0...1, format: .percent)
+                            sliderRow("下颌线", value: cameraBinding(\.beauty.jawline, actionName: "调整下颌线"),
+                                      range: 0...1, format: .percent)
+                            sliderRow("眼睛放大", value: cameraBinding(\.beauty.eyeEnlarge, actionName: "调整眼睛大小"),
+                                      range: 0...1, format: .percent)
+                            sliderRow("眉眼间距", value: cameraBinding(\.beauty.browEyeDistance, actionName: "调整眉眼间距"),
+                                      range: 0...1, format: .percent)
+                            sliderRow("鼻宽调整", value: cameraBinding(\.beauty.noseWidth, actionName: "调整鼻宽"),
+                                      range: 0...1, format: .percent)
+                            sliderRow("唇形饱满", value: cameraBinding(\.beauty.lipFullness, actionName: "调整唇形"),
+                                      range: 0...1, format: .percent)
+                            sliderRow("下巴长度", value: cameraBinding(\.beauty.chinLength, actionName: "调整下巴长度"),
+                                      range: 0...1, format: .percent)
+                            sliderRow("法令纹柔化", value: cameraBinding(\.beauty.nasolabialSoftening, actionName: "调整法令纹柔化"),
+                                      range: 0...1, format: .percent)
+                        }
+                    }
                 }
 
                 cameraLayoutAnimationSection

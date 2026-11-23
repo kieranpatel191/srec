@@ -117,6 +117,17 @@ struct CameraBeautyContinuity {
             return CGRect(x: bounds.minX + value.minX * bounds.width, y: bounds.minY + value.minY * bounds.height,
                           width: value.width * bounds.width, height: value.height * bounds.height)
         }
+        result.landmarks = target.landmarks.map { feature in
+            guard !feature.isNull else { return .null }
+            let value = CGRect(x: (feature.minX - b.minX) / b.width,
+                               y: (feature.minY - b.minY) / b.height,
+                               width: feature.width / b.width,
+                               height: feature.height / b.height)
+            return CGRect(x: bounds.minX + value.minX * bounds.width,
+                          y: bounds.minY + value.minY * bounds.height,
+                          width: value.width * bounds.width,
+                          height: value.height * bounds.height)
+        }
         return result
     }
 
@@ -136,6 +147,13 @@ struct CameraBeautyContinuity {
             return CGRect(x: bounds.minX + ($0.minX - old.minX) / old.width * bounds.width,
                    y: bounds.minY + ($0.minY - old.minY) / old.height * bounds.height,
                    width: $0.width / old.width * bounds.width, height: $0.height / old.height * bounds.height)
+        }
+        result.landmarks = region.landmarks.map {
+            guard !$0.isNull else { return .null }
+            return CGRect(x: bounds.minX + ($0.minX - old.minX) / old.width * bounds.width,
+                          y: bounds.minY + ($0.minY - old.minY) / old.height * bounds.height,
+                          width: $0.width / old.width * bounds.width,
+                          height: $0.height / old.height * bounds.height)
         }
         return result
     }

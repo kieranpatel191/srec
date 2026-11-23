@@ -2,12 +2,13 @@ import AVFoundation
 import CoreImage
 import RecorderCore
 
-/// Applies the selected camera look on the writer boundary. Preview remains a
-/// separate latest-frame pipeline, while the writer receives the same recipe
-/// synchronously so a beautified take does not silently fall back to raw pixels.
+/// Applies the selected camera look without blocking AVCapture's callback queue.
+/// Vision analysis runs in a one-slot worker. The writer callback only reuses
+/// the newest mesh result and renders the current frame. If analysis is late,
+/// the current frame passes through unchanged rather than stalling capture.
 final class CameraBeautyRecordingProcessor: @unchecked Sendable {
     private let settings: CameraBeautySettings
-    private let tracker = CameraBeautyTracker()
+    private let analysisWorker = CameraBeautyAnalysisWorker(maxResultAge: 0.15)
     private let lock = NSLock()
     private var pool: CVPixelBufferPool?
     private var poolSize = CGSize.zero
@@ -51,10 +52,12 @@ final class CameraBeautyRecordingProcessor: @unchecked Sendable {
         }
         profile.applyAttachments(to: buffer)
         let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+        analysisWorker.enqueue(sample, time: time)
+        let regions = analysisWorker.latestRegions(for: CIImage(cvPixelBuffer: source).extent, time: time)
         let image = CameraBeautyRenderer.apply(
             to: CIImage(cvPixelBuffer: source),
             settings: settings,
-            tracking: CameraBeautyFrame(tracker: tracker, time: time)
+            regions: regions
         )
         context.render(
             image,

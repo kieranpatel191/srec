@@ -66,6 +66,7 @@ final class CameraBeautyAnalysisWorker: @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "local.srec.app.camera-beauty-analysis",
                                        qos: .userInitiated)
+    private let maxResultAge: TimeInterval
     private let lock = NSLock()
     private var pending: (sample: CMSampleBuffer, time: TimeInterval)?
     private var scheduled = false
@@ -74,6 +75,10 @@ final class CameraBeautyAnalysisWorker: @unchecked Sendable {
     private var tracker = CameraBeautyTracker()
     private var snapshot = CameraBeautyDiagnosticsSnapshot()
     private var diagnosticsHandler: (@Sendable (CameraBeautyDiagnosticsSnapshot) -> Void)?
+
+    init(maxResultAge: TimeInterval = 0.45) {
+        self.maxResultAge = min(max(maxResultAge, 0.05), 0.45)
+    }
 
     func setDiagnosticsHandler(_ handler: (@Sendable (CameraBeautyDiagnosticsSnapshot) -> Void)?) {
         lock.lock()
@@ -119,7 +124,7 @@ final class CameraBeautyAnalysisWorker: @unchecked Sendable {
         lock.unlock()
 
         guard let result, result.extent == extent,
-              abs(time - result.time) <= 0.45 else {
+              abs(time - result.time) <= maxResultAge else {
             if result != nil {
                 current.resultAgeMilliseconds = max(0, (CACurrentMediaTime() - result!.completedAt) * 1000)
                 current.state = .analysing

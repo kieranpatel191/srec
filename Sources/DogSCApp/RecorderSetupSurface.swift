@@ -69,34 +69,34 @@ struct RecorderSetupSurface: View {
     }
 
     private var sourcePicker: some View {
-        Menu {
-            ForEach(CaptureSource.allCases) { source in
-                Button {
-                    storedMode = source.rawValue
-                    model.selectCaptureSource(source)
-                } label: {
-                    if source == mode {
-                        Label(appLocalized(Self.label(for: source)), systemImage: "checkmark")
-                    } else {
-                        Text(appLocalized(Self.label(for: source)))
-                    }
-                }
-            }
-        } label: {
+        RecorderPopoverButton(id: "source", title: "录制范围", width: 132, height: 44,
+            accessibilityValue: appLocalized(Self.label(for: mode)), accessibilityIdentifier: "recorder.source.menu", panelWidth: 190) {
             HStack(spacing: 6) {
                 RecorderModeGlyph(mode: mode)
                 Text(appLocalized(Self.label(for: mode)))
                 Image(systemName: "chevron.down").font(.system(size: 9))
             }
             .font(.appUI(size: 13, weight: .semibold))
-            .padding(.horizontal, 12).frame(height: 40)
+            .padding(.horizontal, 12).frame(width: 132, height: 40)
             .background(RecorderStyle.well, in: RoundedRectangle(cornerRadius: RecorderStyle.controlRadius))
+        } panel: {
+            RecorderPopoverSurface(width: 190) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(appLocalized("录制范围"))
+                        .font(.appUI(size: 12, weight: .medium))
+                        .foregroundStyle(RecorderStyle.muted)
+                        .padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 6)
+                    ForEach(CaptureSource.allCases) { source in
+                        RecorderChoiceRow(title: Self.label(for: source), selected: source == mode) {
+                            storedMode = source.rawValue
+                            RecorderPopoverPresenter.shared.dismissAndPerform {
+                                model.selectCaptureSource(source)
+                            }
+                        }
+                    }
+                }
+            }
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden)
-        .fixedSize()
-        .accessibilityLabel(appLocalized("录制范围"))
-        .accessibilityValue(appLocalized(Self.label(for: mode)))
-        .accessibilityIdentifier("recorder.source.menu")
     }
 
     @ViewBuilder private var recordButton: some View {

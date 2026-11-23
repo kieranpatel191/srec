@@ -558,3 +558,21 @@ stateDiagram-v2
 `AutoOrganizeStyle` 为每种模式提供呈现方向和 fallback 指令。UI、规则规划器和语义 AI 读取同一模式和风格，不再把教程风格文案误用于产品、项目或口播。生成的 `AutoOrganizePlan` 仍保存 `contentMode`、`brief` 和 `orchestration`，因此设置修改不会改变旧草稿的复现结果。
 
 预览层只渲染实际存在候选的 section，空 section 不创建卡片。可编辑标题覆盖章节、步骤、Hook、问题、演示、收益、架构、行动召唤、讲者信息和片尾。应用仍由单一撤销事务提交，提示词配置只影响下一次规划。
+
+## 21. Content Skill Registry
+
+`SRECContentSkillRegistry` 是四种内容模式的单一能力目录。`SRECContentSkillDescriptor` 保存稳定 `id`、版本、目标摘要、`beatOrder`、`capabilities`、`preferredVisualIntents`、`maximumMotionCount`、原生回退能力和可选插件 ID。Skill 描述不直接写入时间线，也不负责渲染，它只定义规划边界。
+
+`AutoOrganizePlanner` 从 registry 读取运镜预算和 Skill ID。`AutoOrganizeSemanticAI` 将 Skill 摘要、Beat 顺序、视觉意图和预算注入语义请求。插件桥接使用同一 ID 选择能力，插件缺失时继续使用 `nativeFallback`，保证录制、审阅和原生导出可用。
+
+Skill 的版本和提示词快照写入 `SRECContentBrief`。其中 `promptRevision` 用于判断本机规则是否改变，`promptDigest` 用于复核一次规划使用的完整合并提示词。旧 brief 缺失这些字段时按旧格式读取，并在预检中提示重新生成。
+
+## 22. 证据追溯与编排预检
+
+`AutoOrganizeEvidenceResolver` 把 `AutoOrganizePlanItem.evidenceIDs` 解析成可读的 `AutoOrganizeEvidenceTrace`。预览行上的信息入口展示安排理由、置信度和定位证据，点击时间码仍由播放控制器跳到原始位置。
+
+`SRECOrchestrationQualityAudit` 在应用前执行只读检查。阻断项包括重复候选 ID、非法时间范围和空选择。建议项包括依据缺失、依据失效、低置信、视觉意图偏离和超过模式运镜预算。质量报告只决定是否允许提交，不修改候选和时间线。
+
+## 23. 提示词快照一致性
+
+生成开始时创建 `SRECOrchestrationPromptSettings.Snapshot`，把通用准则、模式规则和本次要求合并成不可变文本。规则规划器和语义 AI 共用这份 snapshot，避免用户在后台设置页修改内容时，正在运行的任务前后使用两套规则。快照摘要与 Skill ID 随方案保存，旧草稿继续使用当时的原始 prompt。

@@ -18,7 +18,7 @@ final class ContentSkillRegistryTests: XCTestCase {
             XCTAssertTrue(skill.nativeFallback.enabled)
             XCTAssertFalse(skill.nativeFallback.label.isEmpty)
             XCTAssertTrue(skill.nativeFallback.preservedCapabilities.contains(.captions))
-            XCTAssertTrue(skill.supports(.captions))
+            XCTAssertTrue(skill.supports(SRECContentSkillCapability.captions))
             XCTAssertGreaterThan(skill.maximumMotionCount, 0)
             XCTAssertLessThanOrEqual(skill.maximumMotionCount, 8)
             XCTAssertFalse(skill.beatOrder.isEmpty)

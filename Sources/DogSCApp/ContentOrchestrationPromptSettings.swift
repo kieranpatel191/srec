@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SwiftUI
 
@@ -10,6 +11,18 @@ import SwiftUI
 enum SRECOrchestrationPromptSettings {
     static let storageKey = "srec.content-orchestration.prompt-settings.v1"
     static let didChangeNotification = Notification.Name("srec.content-orchestration.prompt-settings-did-change")
+    private static let revisionKey = "_revision"
+    private static let updatedAtKey = "_updatedAt"
+
+    struct Snapshot: Equatable, Sendable {
+        let revision: Int
+        let mode: SRECContentMode
+        let globalPrompt: String
+        let modePrompt: String
+        let userPrompt: String
+        let mergedPrompt: String
+        let digest: String
+    }
 
     static let defaultGlobalPrompt = "以清晰、克制、证据驱动的方式组织内容。优先保留真实讲解和画面证据，避免装饰性包装、重复字幕和过度运镜。所有建议先进入预览，用户确认后才应用。"
 
@@ -51,6 +64,26 @@ enum SRECOrchestrationPromptSettings {
         return parts.joined(separator: "\n")
     }
 
+    /// Captures the exact prompt inputs used for one planning pass. The digest
+    /// is stored in the orchestration envelope so a future review can tell
+    /// whether a result was produced with a different local skill profile.
+    static func snapshot(for mode: SRECContentMode, userPrompt: String) -> Snapshot {
+        let global = globalPrompt
+        let modePrompt = prompt(for: mode)
+        let user = userPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let merged = semanticPrompt(for: mode, userPrompt: user)
+        let digest = SHA256.hash(data: Data(merged.utf8))
+            .map { String(format: "%02x", $0) }
+            .joined()
+        return Snapshot(revision: revision, mode: mode, globalPrompt: global,
+                        modePrompt: modePrompt, userPrompt: user,
+                        mergedPrompt: merged, digest: digest)
+    }
+
+    static var revision: Int {
+        Int(storedValues()[revisionKey] ?? "0") ?? 0
+    }
+
     static func saveGlobalPrompt(_ value: String) {
         update { $0["global"] = value }
     }
@@ -78,7 +111,11 @@ enum SRECOrchestrationPromptSettings {
 
     private static func update(_ change: (inout [String: String]) -> Void) {
         var values = storedValues()
+        let original = values
         change(&values)
+        guard values != original else { return }
+        values[revisionKey] = String((Int(original[revisionKey] ?? "0") ?? 0) + 1)
+        values[updatedAtKey] = ISO8601DateFormatter().string(from: Date())
         UserDefaults.standard.set(values, forKey: storageKey)
         NotificationCenter.default.post(name: didChangeNotification, object: nil)
     }
@@ -151,6 +188,39 @@ struct AppSettingsOrchestrationPromptsPage: View {
             .padding(.vertical, 8)
         }
 
+        SettingsGroup("技能能力") {
+            let skill = SRECContentSkillRegistry.skill(for: selectedMode)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(skill.title).font(.appUI(size: 14, weight: .medium))
+                    Text("v\(skill.version)").font(.appUI(size: 11.5, design: .monospaced))
+                        .foregroundStyle(EditorTheme.tertiaryText)
+                    Spacer()
+                }
+                Text(skill.summary)
+                    .font(.appUI(size: 12.5))
+                    .foregroundStyle(EditorTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    ForEach(Array(skill.beatOrder.enumerated()), id: \.offset) { _, beat in
+                        Text(beatLabel(beat))
+                            .font(.appUI(size: 11.5, weight: .medium))
+                            .foregroundStyle(EditorTheme.secondaryText)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 4)
+                            .background(EditorTheme.chrome(0.06), in: Capsule())
+                    }
+                }
+                Text(String(format: appLocalized("原生保底：%@ · 可选插件：%@"),
+                            skill.nativeFallback.label,
+                            skill.optionalPluginIDs.isEmpty ? appLocalized("无") : skill.optionalPluginIDs.joined(separator: "、")))
+                    .font(.appUI(size: 12))
+                    .foregroundStyle(EditorTheme.tertiaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.vertical, 10)
+        }
+
         SettingsGroup("生效方式") {
             Text(appLocalized("新建整理方案时，SREC 会把通用规则、当前模式规则和你在录制完成页写的整体要求合并后交给本机 AI。已经生成的方案保留当时的提示词，不会被这里的修改悄悄重写。"))
                 .font(.appUI(size: 13))
@@ -199,5 +269,20 @@ struct AppSettingsOrchestrationPromptsPage: View {
         globalPrompt = SRECOrchestrationPromptSettings.globalPrompt
         modePrompt = SRECOrchestrationPromptSettings.prompt(for: selectedMode)
         savedMessage = ""
+    }
+
+    private func beatLabel(_ beat: SRECBeatKind) -> String {
+        switch beat {
+        case .hook: return appLocalized("开场")
+        case .problem: return appLocalized("问题")
+        case .context: return appLocalized("背景")
+        case .demo: return appLocalized("演示")
+        case .step: return appLocalized("步骤")
+        case .evidence: return appLocalized("证据")
+        case .benefit: return appLocalized("收益")
+        case .recap: return appLocalized("回顾")
+        case .callToAction: return appLocalized("下一步")
+        case .outro: return appLocalized("片尾")
+        }
     }
 }

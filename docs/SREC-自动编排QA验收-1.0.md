@@ -100,7 +100,7 @@ swift test
 - `createdAt`
 - `requestID`
 
-当前 UI 已保存 `contentMode`、`brief` 和 `orchestration`。发布前还应检查 `promptHash` 和 `modelIdentifier` 是否进入草稿或交付清单。
+当前 UI 已保存 `contentMode`、`brief` 和 `orchestration`。`brief` 已包含 `skillID`、`promptRevision` 和 `promptDigest`。语义后端来源继续记录在 `semanticSource` 和 `orchestration.source`，后续接入更多模型时再扩展独立的模型版本字段。
 
 ## 4. 预览、应用和回滚验收
 
@@ -204,3 +204,11 @@ swift test
 - 长时录制、网络盘和多次暂停侧车的断电后自动重拼需要独立测试。
 - HyperFrames、OpenMotion 和 Remotion 的真实桥接仍应逐插件验收，研究文档中的协议不能代替实际渲染证据。
 - 字幕的专业术语和产品名仍需要人工复核，离线识别结果不能直接当作事实。
+
+## 10. 本轮工程升级验收
+
+- `ContentSkillRegistryTests` 覆盖四个稳定 Skill、能力声明、原生回退、插件清单和运镜预算。
+- `AutoOrganizeEvidenceReviewTests` 覆盖证据解析、置信度分级和低证据候选默认不推荐。
+- `ContentOrchestrationQualityTests` 覆盖重复候选、非法时间、空选择、证据支持和运镜预算预检。
+- `ContentOrchestrationPromptSettingsTests` 覆盖四模式提示词、覆盖恢复和提示词摘要随规则变化。
+- 语义提示词使用生成开始时捕获的 snapshot，避免任务运行中规则变更造成结果不可复现。

@@ -290,16 +290,17 @@ enum AutoOrganizePlanner {
             throw SOPCComparisonError(appLocalized("录制素材尚在准备，请稍后再试。"))
         }
         let skill = SRECContentSkillRegistry.skill(for: mode)
+        let promptSnapshot = SRECOrchestrationPromptSettings.snapshot(for: mode, userPrompt: prompt)
         let project = store.project
         let evidence = try await TutorialRecipeNarration.read(project: project, media: prepared,
             language: language, recovery: appLocalized("请在字幕面板确认录音语言和原声音量。"), onProgress: progress)
         try Task.checkCancellation()
         progress(appLocalized("正在安排章节、停顿和运镜…"))
         let occupied = TutorialRecipePlanner.occupied(in: project.timeline)
-        let modeDirection = SRECOrchestrationPromptSettings.semanticPrompt(
-            for: mode,
-            userPrompt: [style.directive(for: mode), prompt].joined(separator: "\n")
-        )
+        let modeDirection = [
+            promptSnapshot.mergedPrompt,
+            "呈现方向：\(style.directive(for: mode))"
+        ].joined(separator: "\n")
         let fallbackRecipeItems = try TutorialRecipePlanner.plan(recipe: style.recipe,
             prompt: modeDirection,
             narration: evidence.cues, duration: prepared.outputDuration, occupied: occupied)
@@ -307,7 +308,8 @@ enum AutoOrganizePlanner {
             .sorted { $0.time < $1.time }
         progress(appLocalized("正在让本机 AI 理解教程结构…"))
         let semantic = evidence.cues.isEmpty ? nil : await AutoOrganizeSemanticAI.suggest(.init(
-            duration: prepared.outputDuration, prompt: prompt, mode: mode, style: style, narration: evidence.cues,
+            duration: prepared.outputDuration, prompt: prompt, mode: mode, style: style,
+            promptSnapshot: promptSnapshot, narration: evidence.cues,
             occupied: occupied, pointerEvents: pointerEvents))
         let validEvidenceIDs = Set(evidence.cues.indices.map { "cue-\($0 + 1)" }
             + pointerEvents.indices.map { "pointer-\($0 + 1)" })
@@ -372,12 +374,26 @@ enum AutoOrganizePlanner {
             existing: existingZooms,
             duration: prepared.outputDuration
         )
+        func evidenceIDs(for clip: ZoomAnimationClip) -> [String] {
+            let cueIDs = evidence.cues.enumerated().compactMap { index, cue in
+                cue.end >= clip.startTime && cue.start <= clip.endTime ? "cue-\(index + 1)" : nil
+            }
+            let pointerIDs = pointerEvents.enumerated().compactMap { index, event in
+                event.time >= clip.startTime && event.time <= clip.endTime ? "pointer-\(index + 1)" : nil
+            }
+            return Array((cueIDs + pointerIDs).prefix(4))
+        }
         let motionItems = motionCandidates.map { clip in
-            AutoOrganizePlanItem(id: clip.id, section: .motion, start: clip.startTime,
+            let ids = evidenceIDs(for: clip)
+            return AutoOrganizePlanItem(id: clip.id, section: .motion, start: clip.startTime,
                 title: appLocalized("聚焦操作位置"), detail: semantic == nil && pointerEvents.isEmpty
                     ? appLocalized("根据讲解中的操作动词安排轻微放大")
                     : appLocalized("根据讲解、点击和指针活动安排轻微放大"),
-                evidence: "", selected: true, duration: clip.duration, subtitle: nil,
+                evidence: ids.isEmpty
+                    ? appLocalized("根据讲解中的操作动词安排轻微放大")
+                    : appLocalized("依据对应讲解和指针活动安排"), selected: true, duration: clip.duration,
+                confidence: ids.isEmpty ? 0.58 : 0.78,
+                evidenceIDs: ids, subtitle: nil,
                 pause: nil, zoom: clip, recipeItem: nil)
         }
         let items = recipeItems.map(AutoOrganizePlanItem.recipe) + presentationItems + captionItems + pauseItems + motionItems
@@ -388,7 +404,10 @@ enum AutoOrganizePlanner {
             duration: prepared.outputDuration)) ?? ""
         let brief = SRECContentBrief(mode: mode, prompt: prompt, language: language,
                                      preserveNaturalPauses: true,
-                                     maximumMotionCount: skill.maximumMotionCount)
+                                     maximumMotionCount: skill.maximumMotionCount,
+                                     skillID: skill.id,
+                                     promptRevision: promptSnapshot.revision,
+                                     promptDigest: promptSnapshot.digest)
         let evidenceGraph = evidence.cues.enumerated().map { index, cue in
             SRECEvidence(id: "cue-\(index + 1)", kind: .narration, start: cue.start,
                          duration: max(0.01, cue.end - cue.start), text: cue.text,
@@ -474,6 +493,11 @@ struct AutoOrganizeWorkspace: View {
         AutoOrganizeSection.allCases.filter { section in
             plan?.items.contains(where: { $0.section == section }) == true
         }
+    }
+
+    private var qualityReport: SRECOrchestrationQualityReport? {
+        guard let orchestration = plan?.orchestration else { return nil }
+        return SRECOrchestrationQualityAudit.inspect(orchestration)
     }
 
     var body: some View {
@@ -641,6 +665,9 @@ struct AutoOrganizeWorkspace: View {
                 Spacer()
                 Button(appLocalized("重新生成")) { generate() }.disabled(working || applying)
             }
+            if let qualityReport {
+                AutoOrganizeQualityBanner(report: qualityReport)
+            }
             ForEach(visibleSections) { section in
                 let rows = plan?.items.filter { $0.section == section } ?? []
                 sectionView(section, rows: rows)
@@ -736,7 +763,7 @@ struct AutoOrganizeWorkspace: View {
                     .accessibilityIdentifier("auto-organize.generate")
             } else {
                 Button(appLocalized("一键应用"), action: apply)
-                    .buttonStyle(.appSheet(.primary, large: true)).disabled(applying || working || selectedCount == 0)
+                    .buttonStyle(.appSheet(.primary, large: true)).disabled(applying || working || !canApply)
                     .accessibilityIdentifier("auto-organize.apply")
             }
         }
@@ -744,6 +771,9 @@ struct AutoOrganizeWorkspace: View {
     }
 
     private var selectedCount: Int { plan?.items.filter(\.selected).count ?? 0 }
+    private var canApply: Bool {
+        selectedCount > 0 && (qualityReport?.isReadyToApply ?? true)
+    }
     private var summaryText: String {
         guard let plan else { return "" }
         let captions = plan.captions.count
@@ -861,6 +891,11 @@ struct AutoOrganizeWorkspace: View {
 
     private func apply() {
         guard !applying, let plan, let prepared = media.prepared else { return }
+        if let orchestration = plan.orchestration,
+           !SRECOrchestrationQualityAudit.inspect(orchestration).isReadyToApply {
+            error = appLocalized("请先处理编排检查中的问题，再应用到时间线。")
+            return
+        }
         applying = true
         error = ""
         status = appLocalized("正在应用整理方案…")

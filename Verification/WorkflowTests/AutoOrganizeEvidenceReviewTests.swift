@@ -1,5 +1,5 @@
 import XCTest
-@testable import DogSCApp
+@testable import SRECApp
 
 final class AutoOrganizeEvidenceReviewTests: XCTestCase {
     func testTraceResolvesSourceEvidenceAndQuality() throws {

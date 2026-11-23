@@ -100,6 +100,9 @@ enum AutoOrganizeSemanticAI {
         var prompt: String
         var mode: SRECContentMode = .tutorial
         var style: AutoOrganizeStyle = .sopcWalkthrough
+        /// Captured before generation so changing Settings while a request is
+        /// running cannot silently mix two editorial profiles.
+        var promptSnapshot: SRECOrchestrationPromptSettings.Snapshot?
         var narration: [SOPCCardNarration]
         var occupied: [OverlayTiming]
         var pointerEvents: [PointerEventRecord]
@@ -193,10 +196,8 @@ enum AutoOrganizeSemanticAI {
             guard let data = try? encoder.data(withJSONObject: value, options: [.sortedKeys]) else { return "[]" }
             return String(decoding: data, as: UTF8.self)
         }
-        let editorialPrompt = SRECOrchestrationPromptSettings.semanticPrompt(
-            for: context.mode,
-            userPrompt: context.prompt
-        )
+        let editorialPrompt = context.promptSnapshot?.mergedPrompt
+            ?? SRECOrchestrationPromptSettings.semanticPrompt(for: context.mode, userPrompt: context.prompt)
         return """
         You are the semantic editor inside SREC. Return JSON only. Do not use markdown fences.
         You are planning a screen-recorded piece of content of \(String(format: "%.2f", context.duration)) seconds.

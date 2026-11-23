@@ -46,4 +46,28 @@ final class ContentOrchestrationPromptSettingsTests: XCTestCase {
         XCTAssertEqual(SRECOrchestrationPromptSettings.globalPrompt, SRECOrchestrationPromptSettings.defaultGlobalPrompt)
         XCTAssertEqual(SRECOrchestrationPromptSettings.prompt(for: .tutorial), SRECOrchestrationPromptSettings.defaultModePrompts[.tutorial])
     }
+
+    func testSnapshotChangesWhenTheLocalSkillChanges() {
+        let originalGlobal = SRECOrchestrationPromptSettings.globalPrompt
+        let originalMode = SRECOrchestrationPromptSettings.prompt(for: .projectIntroduction)
+        defer {
+            SRECOrchestrationPromptSettings.saveGlobalPrompt(originalGlobal)
+            SRECOrchestrationPromptSettings.savePrompt(originalMode, for: .projectIntroduction)
+        }
+
+        let initial = SRECOrchestrationPromptSettings.snapshot(
+            for: .projectIntroduction,
+            userPrompt: "突出架构决策"
+        )
+        SRECOrchestrationPromptSettings.savePrompt("只保留可以核对的架构证据", for: .projectIntroduction)
+        let changed = SRECOrchestrationPromptSettings.snapshot(
+            for: .projectIntroduction,
+            userPrompt: "突出架构决策"
+        )
+
+        XCTAssertGreaterThan(changed.revision, initial.revision)
+        XCTAssertNotEqual(changed.digest, initial.digest)
+        XCTAssertEqual(changed.mode, .projectIntroduction)
+        XCTAssertTrue(changed.mergedPrompt.contains("只保留可以核对的架构证据"))
+    }
 }

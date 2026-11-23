@@ -42,6 +42,11 @@ struct SRECContentBrief: Codable, Equatable, Sendable {
     var brandKitID: String?
     var preserveNaturalPauses: Bool
     var maximumMotionCount: Int?
+    /// Stable profile identity and prompt snapshot metadata. These are
+    /// optional so projects created before configurable skills remain readable.
+    var skillID: String?
+    var promptRevision: Int?
+    var promptDigest: String?
 
     init(
         schemaVersion: Int = 1,
@@ -52,7 +57,10 @@ struct SRECContentBrief: Codable, Equatable, Sendable {
         platform: String? = nil,
         brandKitID: String? = nil,
         preserveNaturalPauses: Bool = true,
-        maximumMotionCount: Int? = nil
+        maximumMotionCount: Int? = nil,
+        skillID: String? = nil,
+        promptRevision: Int? = nil,
+        promptDigest: String? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.mode = mode
@@ -63,11 +71,14 @@ struct SRECContentBrief: Codable, Equatable, Sendable {
         self.brandKitID = brandKitID
         self.preserveNaturalPauses = preserveNaturalPauses
         self.maximumMotionCount = maximumMotionCount
+        self.skillID = skillID
+        self.promptRevision = promptRevision
+        self.promptDigest = promptDigest
     }
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, mode, prompt, language, audience, platform, brandKitID
-        case preserveNaturalPauses, maximumMotionCount
+        case preserveNaturalPauses, maximumMotionCount, skillID, promptRevision, promptDigest
     }
 
     init(from decoder: Decoder) throws {
@@ -81,6 +92,9 @@ struct SRECContentBrief: Codable, Equatable, Sendable {
         brandKitID = try container.decodeIfPresent(String.self, forKey: .brandKitID)
         preserveNaturalPauses = try container.decodeIfPresent(Bool.self, forKey: .preserveNaturalPauses) ?? true
         maximumMotionCount = try container.decodeIfPresent(Int.self, forKey: .maximumMotionCount)
+        skillID = try container.decodeIfPresent(String.self, forKey: .skillID)
+        promptRevision = try container.decodeIfPresent(Int.self, forKey: .promptRevision)
+        promptDigest = try container.decodeIfPresent(String.self, forKey: .promptDigest)
     }
 }
 

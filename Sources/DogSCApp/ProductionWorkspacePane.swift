@@ -8,13 +8,11 @@ struct ProductionWorkspacePane: View {
     let package: URL?
     let allowsEditing: Bool
     let openAutoOrganize: () -> Void
-    let openRecipe: () -> Void
     let openExport: () -> Void
     let navigate: (ProductionOutlineItem) -> Void
 
     @AppStorage("srec.captions.language") private var language = Locale.preferredLanguages.first ?? "zh-CN"
     @AppStorage("srec.plugins.whisper") private var offline = false
-    @State private var hasDraft = false
     @State private var catalog: [ProductionOutlineItem] = []
     @State private var query = ""
     @State private var speechTab = false
@@ -47,20 +45,17 @@ struct ProductionWorkspacePane: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Button(action: openAutoOrganize) {
-                    Label(appLocalized("自动整理这段教程"), systemImage: "wand.and.stars")
+                    Label(appLocalized("自动编排这段内容"), systemImage: "wand.and.stars")
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .controlSize(.large)
                 .buttonStyle(.borderedProminent)
                 .disabled(!allowsEditing || package == nil || media.prepared == nil)
                 .accessibilityIdentifier("production.auto-organize")
-                Button(action: openRecipe) {
-                    Label(appLocalized(hasDraft ? "继续教程草稿" : "编排教程"), systemImage: "list.bullet.rectangle")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .controlSize(.large)
-                .disabled(!allowsEditing || package == nil)
-                .accessibilityIdentifier("production.recipe")
+                Text(appLocalized("教程 · AI 产品介绍 · 口播录屏 · 项目介绍"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
                 if let package { ProjectDeliveryHistoryView(packageURL: package) }
                 HStack {
                     Text(appLocalized("成片目录")).font(.headline)
@@ -150,16 +145,13 @@ struct ProductionWorkspacePane: View {
         .onReceive(NotificationCenter.default.publisher(for: ProductionNarrationIndex.changed)) { note in
             if let url = note.object as? URL, url == package { indexVersion += 1 }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .tutorialRecipeDraftDidChange)) { note in
-            if let url = note.object as? URL, url == package { hasDraft = TutorialRecipeWorkspace.hasDraft(in: url) }
-        }
     }
 
     @State private var hasCompleteIndex = false
 
     private func reload() async {
         let identity = input
-        guard let package else { catalog = []; hasDraft = false; loaded = identity; return }
+        guard let package else { catalog = []; loaded = identity; return }
         let project = store.project, map = media.prepared?.plan.timelineMap
         let temporary = temporaryNarration
         let result = await Task.detached(priority: .utility) {
@@ -173,10 +165,10 @@ struct ProductionWorkspacePane: View {
             let existing = project.timeline.subtitleCues.map { SOPCCardNarration(start: $0.timing.startTime,
                 end: $0.timing.endTime, text: $0.text) }.sorted { $0.start < $1.start }
             let complete = index != nil || recent != nil || (map.map { !TutorialRecipeNarration.needsRecognition(cues: existing, duration: $0.outputDuration) } ?? false)
-            return (rows, TutorialRecipeWorkspace.hasDraft(in: package), complete)
+            return (rows, complete)
         }.value
         guard !Task.isCancelled, identity == input else { return }
-        (catalog, hasDraft, hasCompleteIndex) = result
+        (catalog, hasCompleteIndex) = result
         loaded = identity
     }
 }

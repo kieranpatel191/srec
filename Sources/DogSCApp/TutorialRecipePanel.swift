@@ -78,7 +78,7 @@ struct TutorialRecipePanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
-                        Text(appLocalized("教程配方")).font(.headline)
+                        Text(appLocalized("手工教程配方")).font(.headline)
                             .accessibilityIdentifier("tutorial.recipe.panel")
                         Spacer()
                         if snapshot.hasWork {
@@ -89,7 +89,7 @@ struct TutorialRecipePanel: View {
                                     .accessibilityIdentifier("tutorial.recipe.discard")
                             } label: { Image(systemName: "ellipsis.circle") }
                                 .menuStyle(.borderlessButton).fixedSize()
-                                .accessibilityLabel(appLocalized("管理教程配方")).accessibilityIdentifier("tutorial.recipe.manage")
+                                .accessibilityLabel(appLocalized("管理手工教程配方")).accessibilityIdentifier("tutorial.recipe.manage")
                                 .disabled(work != nil || !loaded)
                         }
                     }

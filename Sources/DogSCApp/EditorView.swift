@@ -1368,7 +1368,6 @@ struct EditorView: View {
     private var productionPane: ProductionWorkspacePane {
         ProductionWorkspacePane(store: editorStore, media: mediaSession, package: hostActions.projectPackageURL(),
                                 allowsEditing: !isCropping, openAutoOrganize: { showsAutoOrganize = true },
-                                openRecipe: openTutorialRecipe,
                                 openExport: { presentExport(scope: .fullProject) }) { item in
             guard !isCropping else { return }
             assetMonitor.returnToProgramme()
@@ -1397,7 +1396,7 @@ struct EditorView: View {
     private var overlayActions: [RecorderMenuItem] {
         let saved = hostActions.projectPackageURL() != nil
         var items: [RecorderMenuItem] = [
-            .action("教程配方…", systemImage: "list.bullet.rectangle", isEnabled: saved) { openTutorialRecipe() },
+            .action("手工教程配方…", systemImage: "list.bullet.rectangle", isEnabled: saved) { openTutorialRecipe() },
             .separator,
             .action("快捷键提示", systemImage: "keyboard", isEnabled: saved) { addTutorialOverlayAtPlayhead(.keycap) },
             .action("步骤标签", systemImage: "list.number", isEnabled: saved) { addTutorialOverlayAtPlayhead(.step) },

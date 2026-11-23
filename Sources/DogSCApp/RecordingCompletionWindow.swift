@@ -505,7 +505,7 @@ private struct RecordingCompletionCard: View {
             }
             HStack(spacing: 8) {
                 Button(action: autoOrganize) {
-                    Label(appLocalized("自动整理这段教程"), systemImage: "wand.and.stars")
+                    Label(appLocalized("自动编排这段内容"), systemImage: "wand.and.stars")
                         .lineLimit(1).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(CompletionButtonStyle(primary: true))

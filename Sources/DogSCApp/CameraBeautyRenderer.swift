@@ -110,6 +110,25 @@ enum CameraBeautyRenderer {
                 "inputPoint4": CIVector(x: 1, y: 1)
             ])
         }
+        if settings.brightness > 0 || settings.warmth > 0 || settings.contrast > 0 {
+            let tone = adjusted.applyingFilter("CIColorControls", parameters: [
+                kCIInputBrightnessKey: settings.brightness * 0.12,
+                kCIInputContrastKey: 1 + settings.contrast * 0.18,
+                kCIInputSaturationKey: 1 + settings.warmth * 0.06,
+            ])
+            // A modest temperature shift gives a warmer, healthier look while
+            // keeping the slider range normalized and avoiding neon skin tones.
+            adjusted = tone.applyingFilter("CITemperatureAndTint", parameters: [
+                "inputNeutral": CIVector(x: 6500, y: 0),
+                "inputTargetNeutral": CIVector(x: 6500 - settings.warmth * 850, y: settings.warmth * 4),
+            ])
+        }
+        if settings.clarity > 0 {
+            adjusted = adjusted.applyingFilter("CISharpenLuminance", parameters: [
+                kCIInputSharpnessKey: settings.clarity * 0.28,
+                kCIInputRadiusKey: 1.0,
+            ])
+        }
         return adjusted.applyingFilter("CIBlendWithMask", parameters: [
             kCIInputBackgroundImageKey: source, kCIInputMaskImageKey: mask
         ]).cropped(to: extent)

@@ -26,6 +26,7 @@ struct RecorderInputPopover: View {
         })
     }
     @State private var expandedResolution = false
+    @State private var expandedBeautyDetails = false
 
     var body: some View {
         RecorderPopoverSurface {
@@ -147,6 +148,28 @@ struct RecorderInputPopover: View {
                     .foregroundStyle(RecorderStyle.faint)
                 beautySlider("磨皮", value: $model.recordingCameraBeauty.smoothing)
                 beautySlider("提亮", value: $model.recordingCameraBeauty.whitening)
+                Button {
+                    withAnimation(RecorderMotion.settle) { expandedBeautyDetails.toggle() }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text("更多调节")
+                            .font(.appUI(size: 11, weight: .medium))
+                        Spacer()
+                        EditorSymbol("chevron.down", size: 9)
+                            .rotationEffect(.degrees(expandedBeautyDetails ? 180 : 0))
+                    }
+                    .foregroundStyle(RecorderStyle.muted)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RecorderPlainPressButtonStyle())
+                .accessibilityLabel(appLocalized("更多美颜调节"))
+                if expandedBeautyDetails {
+                    beautySlider("肤色提亮", value: $model.recordingCameraBeauty.brightness)
+                    beautySlider("暖色氛围", value: $model.recordingCameraBeauty.warmth)
+                    beautySlider("立体对比", value: $model.recordingCameraBeauty.contrast)
+                    beautySlider("细节清晰", value: $model.recordingCameraBeauty.clarity)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
             } else {
                 Text(appLocalized("录制原始摄像头画面，不应用美颜"))
                     .font(.appUI(size: 11))

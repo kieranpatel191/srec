@@ -581,6 +581,46 @@ enum CameraBeautyRenderer {
             context.move(to: pixel(rightStart))
             context.addQuadCurve(to: pixel(rightEnd), control: pixel(rightControl))
             context.strokePath()
+
+            // The fold continues upward beside the nose for some faces. Add a
+            // lighter inner-eye-to-nose stroke so the same control also covers
+            // the under-eye/nasojugal groove without touching the eye itself.
+            let leftEye = region.mesh.leftEye
+            let rightEye = region.mesh.rightEye
+            guard !leftEye.isEmpty, !rightEye.isEmpty else { continue }
+            let leftInner = leftEye.max(by: { $0.x < $1.x }) ?? mouthCenter
+            let rightInner = rightEye.min(by: { $0.x < $1.x }) ?? mouthCenter
+            let leftEyeLowerY = leftEye.map(\.y).min() ?? leftInner.y
+            let rightEyeLowerY = rightEye.map(\.y).min() ?? rightInner.y
+            let eyeLineStrength = amount * 0.55
+            context.setStrokeColor(gray: eyeLineStrength, alpha: 1)
+            context.setLineWidth(max(3, min(12, face.width * size.width * 0.024)))
+            let leftUnderEyeStart = clamp(
+                CGPoint(x: leftInner.x - face.width * 0.012,
+                        y: leftEyeLowerY - face.height * 0.025), to: face)
+            let rightUnderEyeStart = clamp(
+                CGPoint(x: rightInner.x + face.width * 0.012,
+                        y: rightEyeLowerY - face.height * 0.025), to: face)
+            let leftUnderEyeEnd = clamp(
+                CGPoint(x: noseCenter.x - noseHalfWidth * 1.15,
+                        y: min(leftEyeLowerY, noseCenter.y) + verticalSpan * 0.18), to: face)
+            let rightUnderEyeEnd = clamp(
+                CGPoint(x: noseCenter.x + noseHalfWidth * 1.15,
+                        y: min(rightEyeLowerY, noseCenter.y) + verticalSpan * 0.18), to: face)
+            context.beginPath()
+            context.move(to: pixel(leftUnderEyeStart))
+            context.addQuadCurve(
+                to: pixel(leftUnderEyeEnd),
+                control: pixel(CGPoint(x: (leftUnderEyeStart.x + leftUnderEyeEnd.x) * 0.5,
+                                       y: (leftUnderEyeStart.y + leftUnderEyeEnd.y) * 0.5)))
+            context.strokePath()
+            context.beginPath()
+            context.move(to: pixel(rightUnderEyeStart))
+            context.addQuadCurve(
+                to: pixel(rightUnderEyeEnd),
+                control: pixel(CGPoint(x: (rightUnderEyeStart.x + rightUnderEyeEnd.x) * 0.5,
+                                       y: (rightUnderEyeStart.y + rightUnderEyeEnd.y) * 0.5)))
+            context.strokePath()
         }
         guard let image = context.makeImage() else { return nil }
         return CIImage(cgImage: image).clampedToExtent()

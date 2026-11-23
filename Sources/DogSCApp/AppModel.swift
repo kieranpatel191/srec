@@ -210,7 +210,23 @@ final class AppModel: ObservableObject {
     }
 
     func setRecordingCameraBeautyEnabled(_ enabled: Bool) {
-        recordingCameraBeauty = recordingCameraBeauty.withCaptureMode(enabled ? .beauty : .original)
+        if enabled {
+            // A fresh install starts with the original mode and zeroed values.
+            // Turning the switch on must produce an immediately visible,
+            // useful look instead of enabling a no-op recipe.
+            if [recordingCameraBeauty.smoothing,
+                recordingCameraBeauty.whitening,
+                recordingCameraBeauty.brightness,
+                recordingCameraBeauty.warmth,
+                recordingCameraBeauty.contrast,
+                recordingCameraBeauty.clarity].allSatisfy({ $0 == 0 }) {
+                recordingCameraBeauty = CameraBeautyPreset.natural.settings
+            } else {
+                recordingCameraBeauty = recordingCameraBeauty.withCaptureMode(.beauty)
+            }
+        } else {
+            recordingCameraBeauty = recordingCameraBeauty.withCaptureMode(.original)
+        }
     }
 
     func applyRecordingCameraBeautyPreset(_ preset: CameraBeautyPreset) {
@@ -659,7 +675,8 @@ final class AppModel: ObservableObject {
                         try await cameraRecorder.start(
                             to: session.cameraRecordingURL,
                             deviceUniqueID: plan.configuration.cameraDeviceID,
-                            captureResolution: plan.configuration.cameraCaptureResolution
+                            captureResolution: plan.configuration.cameraCaptureResolution,
+                            beautySettings: project.camera.beauty
                         )
                         guard recordingRuns.isCurrent(run.id) else { return }
                         recordingRuns.markStarted(.camera, for: run.id)

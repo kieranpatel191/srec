@@ -37,6 +37,7 @@ final class CameraRecorder: NSObject,
     private var configuredCaptureResolution: CameraCaptureResolution?
     private var runtimeFormatHandler: (@MainActor (CameraRuntimeFormat) -> Void)?
     private var previewSampleHandler: (@Sendable (CMSampleBuffer) -> Void)?
+    private var recordingVideoProcessor: CameraBeautyRecordingProcessor?
     private let runtimeFormatMonitor = CameraRuntimeFormatMonitor()
     private let sampleIntegrityGate = CameraSampleIntegrityGate()
     private var unexpectedStopHandler: (@MainActor (any Error) -> Void)?
@@ -237,7 +238,8 @@ final class CameraRecorder: NSObject,
         deviceUniqueID: String? = nil,
         capturesDeviceAudio: Bool = false,
         captureResolution: CameraCaptureResolution? = nil,
-        captureCodec: CaptureCodec = .h264
+        captureCodec: CaptureCodec = .h264,
+        beautySettings: CameraBeautySettings? = nil
     ) async throws {
         guard await requestPermission() else {
             throw CameraRecorderError.permissionDenied(role.displayName)
@@ -283,6 +285,8 @@ final class CameraRecorder: NSObject,
                         self.captureCodec = role == .iosDevice ? captureCodec : .h264
                         cameraDiagnostics.beginRecording()
                         sampleWriterOutputURL = outputURL
+                        recordingVideoProcessor = beautySettings
+                            .flatMap { $0.isEnabled ? CameraBeautyRecordingProcessor(settings: $0) : nil }
                         deviceAudioWriter = audioWriter
                         deviceVideoURL = role == .iosDevice ? outputURL : nil
                         deviceLastAudioTime = nil
@@ -390,10 +394,21 @@ final class CameraRecorder: NSObject,
             hostTime: hostTime
         )
         previewSampleHandler?(sampleBuffer)
+        let writerSample: CMSampleBuffer
+        let writerImageBuffer: CVPixelBuffer
+        if let recordingVideoProcessor,
+           let processed = recordingVideoProcessor.process(sampleBuffer),
+           let processedImageBuffer = CMSampleBufferGetImageBuffer(processed) {
+            writerSample = processed
+            writerImageBuffer = processedImageBuffer
+        } else {
+            writerSample = sampleBuffer
+            writerImageBuffer = validated.imageBuffer
+        }
         appendSynchronizedCameraSampleLocked(
-            sampleBuffer,
-            imageBuffer: validated.imageBuffer,
-            layout: validated.layout,
+            writerSample,
+            imageBuffer: writerImageBuffer,
+            layout: CameraPixelBufferLayout(writerImageBuffer),
             rawTime: hostTime
         )
     }
@@ -992,6 +1007,7 @@ final class CameraRecorder: NSObject,
         sampleWriter = nil
         sampleWriterInput = nil
         sampleWriterAdaptor = nil
+        recordingVideoProcessor = nil
         sampleWriterFrameNormalizer.reset()
         sampleWriterOutputURL = nil
         sampleWriterFirstHostTime = nil

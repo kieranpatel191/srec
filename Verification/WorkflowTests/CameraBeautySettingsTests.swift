@@ -32,6 +32,18 @@ final class CameraBeautySettingsTests: XCTestCase {
         XCTAssertFalse(cameraReady.matches(.natural))
     }
 
+    func testPresetsIncludeAdvancedToneControls() throws {
+        let settings = CameraBeautyPreset.cameraReady.settings
+        XCTAssertGreaterThan(settings.brightness, 0)
+        XCTAssertGreaterThan(settings.warmth, 0)
+        XCTAssertGreaterThan(settings.contrast, 0)
+        XCTAssertGreaterThan(settings.clarity, 0)
+
+        let data = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(CameraBeautySettings.self, from: data)
+        XCTAssertEqual(decoded, settings)
+    }
+
     func testCaptureConfigurationPersistsBeautyMode() throws {
         var configuration = CaptureConfiguration(recordsCamera: true)
         configuration.cameraBeautyMode = .beauty

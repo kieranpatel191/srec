@@ -47,8 +47,13 @@ enum CameraBeautyRenderer {
     static func detectFaces(in thumbnail: CIImage, context: CIContext) -> [FaceRegion] {
         let request = VNDetectFaceLandmarksRequest()
         let handler = VNImageRequestHandler(ciImage: thumbnail, orientation: .up, options: [.ciContext: context])
-        do { try handler.perform([request]) } catch { return [] }
-        let landmarkResults = request.results ?? []
+        let landmarkResults: [VNFaceObservation]
+        do {
+            try handler.perform([request])
+            landmarkResults = request.results ?? []
+        } catch {
+            landmarkResults = []
+        }
         let regions = landmarkResults.compactMap(faceRegion(from:))
         guard regions.count != landmarkResults.count || regions.isEmpty else { return regions }
 

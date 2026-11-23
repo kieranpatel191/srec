@@ -2,6 +2,16 @@ import XCTest
 @testable import SRECApp
 
 final class ContentOrchestrationPromptSettingsTests: XCTestCase {
+    func testEveryContentModeHasAUserFacingDefault() {
+        for mode in SRECContentMode.allCases {
+            XCTAssertFalse(SRECOrchestrationPromptSettings.defaultUserPrompt(for: mode).isEmpty, mode.rawValue)
+            XCTAssertNotEqual(
+                SRECOrchestrationPromptSettings.defaultUserPrompt(for: mode),
+                SRECOrchestrationPromptSettings.prompt(for: mode)
+            )
+        }
+    }
+
     func testEveryContentModeHasAnEditorialPrompt() {
         for mode in SRECContentMode.allCases {
             XCTAssertFalse(SRECOrchestrationPromptSettings.prompt(for: mode).isEmpty, mode.rawValue)

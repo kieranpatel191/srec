@@ -25,6 +25,85 @@ enum AutoOrganizeStyle: String, Codable, CaseIterable, Identifiable {
         case .concise: return appLocalized("只留下少量关键章节和步骤，适合快速发布。")
         }
     }
+
+    func title(for mode: SRECContentMode) -> String {
+        switch mode {
+        case .tutorial:
+            return title
+        case .productIntroduction:
+            switch self {
+            case .sopcWalkthrough: return appLocalized("品牌演示")
+            case .cleanSteps: return appLocalized("价值优先")
+            case .concise: return appLocalized("快速发布")
+            }
+        case .projectIntroduction:
+            switch self {
+            case .sopcWalkthrough: return appLocalized("方案叙事")
+            case .cleanSteps: return appLocalized("架构清晰")
+            case .concise: return appLocalized("项目快报")
+            }
+        case .talkingHead:
+            switch self {
+            case .sopcWalkthrough: return appLocalized("自然口播")
+            case .cleanSteps: return appLocalized("重点提炼")
+            case .concise: return appLocalized("短视频节奏")
+            }
+        }
+    }
+
+    func description(for mode: SRECContentMode) -> String {
+        switch mode {
+        case .tutorial:
+            return description
+        case .productIntroduction:
+            switch self {
+            case .sopcWalkthrough: return appLocalized("完整讲清问题、演示、收益和下一步。")
+            case .cleanSteps: return appLocalized("减少装饰，把产品证据和价值放在前面。")
+            case .concise: return appLocalized("压缩成适合快速发布的一条产品介绍。")
+            }
+        case .projectIntroduction:
+            switch self {
+            case .sopcWalkthrough: return appLocalized("从背景讲到方案、架构、成果和下一步。")
+            case .cleanSteps: return appLocalized("突出系统关系和可验证的项目结果。")
+            case .concise: return appLocalized("用最少章节交代项目价值和进展。")
+            }
+        case .talkingHead:
+            switch self {
+            case .sopcWalkthrough: return appLocalized("保留自然表达，用字幕和少量包装辅助理解。")
+            case .cleanSteps: return appLocalized("只强调观点、证据和关键屏幕画面。")
+            case .concise: return appLocalized("减少切换，适合短而直接的口播内容。")
+            }
+        }
+    }
+
+    func directive(for mode: SRECContentMode) -> String {
+        switch mode {
+        case .tutorial:
+            switch self {
+            case .sopcWalkthrough: return appLocalized("完整保留章节、步骤、字幕和片尾，包装服务于教学顺序。")
+            case .cleanSteps: return appLocalized("突出真实操作节点，减少装饰，保留自然讲解。")
+            case .concise: return appLocalized("只保留少量关键章节和步骤，节奏紧凑。")
+            }
+        case .productIntroduction:
+            switch self {
+            case .sopcWalkthrough: return appLocalized("按价值、问题、演示、收益和行动召唤组织完整产品叙事。")
+            case .cleanSteps: return appLocalized("按问题到证据的顺序组织，避免堆叠卖点。")
+            case .concise: return appLocalized("优先保留一句价值、一个演示和一个下一步。")
+            }
+        case .projectIntroduction:
+            switch self {
+            case .sopcWalkthrough: return appLocalized("完整交代背景、方案、架构或流程、成果和下一步。")
+            case .cleanSteps: return appLocalized("优先呈现系统关系、关键决策和可验证结果。")
+            case .concise: return appLocalized("压缩成背景、方案、结果三段清晰叙事。")
+            }
+        case .talkingHead:
+            switch self {
+            case .sopcWalkthrough: return appLocalized("围绕主题推进，保留自然停顿，适度加入讲者信息和屏幕证据。")
+            case .cleanSteps: return appLocalized("只在观点或证据出现时加字幕、屏幕聚焦和少量运镜。")
+            case .concise: return appLocalized("保留最有信息量的表达，减少切换和装饰。")
+            }
+        }
+    }
     var recipe: TutorialRecipe { self == .concise ? .concise : .walkthrough }
 }
 
@@ -216,20 +295,18 @@ enum AutoOrganizePlanner {
         try Task.checkCancellation()
         progress(appLocalized("正在安排章节、停顿和运镜…"))
         let occupied = TutorialRecipePlanner.occupied(in: project.timeline)
-        let modeDirection: String = switch mode {
-        case .tutorial: "围绕可执行步骤和教学顺序组织。"
-        case .productIntroduction: "围绕产品的 Hook、问题、演示、能力收益和行动召唤组织。"
-        case .projectIntroduction: "围绕项目背景、问题、方案、架构或流程、成果和下一步组织。"
-        case .talkingHead: "围绕口播主题、自然停顿、关键屏幕证据和讲者表达组织。"
-        }
+        let modeDirection = SRECOrchestrationPromptSettings.semanticPrompt(
+            for: mode,
+            userPrompt: [style.directive(for: mode), prompt].joined(separator: "\n")
+        )
         let fallbackRecipeItems = try TutorialRecipePlanner.plan(recipe: style.recipe,
-            prompt: modeDirection + prompt,
+            prompt: modeDirection,
             narration: evidence.cues, duration: prepared.outputDuration, occupied: occupied)
         let pointerEvents = media.pointerEventsBySource.values.flatMap { $0 }
             .sorted { $0.time < $1.time }
         progress(appLocalized("正在让本机 AI 理解教程结构…"))
         let semantic = evidence.cues.isEmpty ? nil : await AutoOrganizeSemanticAI.suggest(.init(
-            duration: prepared.outputDuration, prompt: prompt, mode: mode, narration: evidence.cues,
+            duration: prepared.outputDuration, prompt: prompt, mode: mode, style: style, narration: evidence.cues,
             occupied: occupied, pointerEvents: pointerEvents))
         let validEvidenceIDs = Set(evidence.cues.indices.map { "cue-\($0 + 1)" }
             + pointerEvents.indices.map { "pointer-\($0 + 1)" })
@@ -372,7 +449,7 @@ struct AutoOrganizeWorkspace: View {
     @AppStorage("srec.captions.language") private var language = Locale.preferredLanguages.first ?? "zh-CN"
     @State private var style: AutoOrganizeStyle = .sopcWalkthrough
     @State private var contentMode: SRECContentMode = .tutorial
-    @State private var prompt = "突出关键操作，保留自然讲解，片尾总结本期要点"
+    @State private var prompt = SRECOrchestrationPromptSettings.defaultUserPrompt(for: .tutorial)
     @State private var plan: AutoOrganizePlan?
     @State private var status = ""
     @State private var error = ""
@@ -388,6 +465,12 @@ struct AutoOrganizeWorkspace: View {
         return AutoOrganizeSection.allCases.compactMap { section in
             let rows = plan.items.filter { $0.section == section }
             return rows.isEmpty ? nil : (section, rows)
+        }
+    }
+
+    private var visibleSections: [AutoOrganizeSection] {
+        AutoOrganizeSection.allCases.filter { section in
+            plan?.items.contains(where: { $0.section == section }) == true
         }
     }
 
@@ -431,7 +514,7 @@ struct AutoOrganizeWorkspace: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(appLocalized("有一份未应用的整理方案")).font(.subheadline.weight(.semibold))
                         Text(String(format: appLocalized("%@ · %d 个候选 · %@"),
-                                    draftRecord.plan.style.title,
+                                    draftRecord.plan.style.title(for: draftRecord.plan.contentMode ?? .tutorial),
                                     draftRecord.plan.items.count,
                                     draftRecord.plan.semanticSource))
                             .font(.caption).foregroundStyle(.secondary)
@@ -446,17 +529,11 @@ struct AutoOrganizeWorkspace: View {
                 .background(EditorTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
             }
             Text(appLocalized("内容类型")).font(.headline)
-            Picker(appLocalized("内容类型"), selection: $contentMode) {
-                ForEach(SRECContentMode.allCases) { item in Text(item.title).tag(item) }
-            }
-            .pickerStyle(.segmented)
+            modeChooser
             Text(contentMode.description).font(.caption).foregroundStyle(.secondary)
-            Text(appLocalized("选择一个视觉风格")).font(.headline)
-            Picker(appLocalized("教程风格"), selection: $style) {
-                ForEach(AutoOrganizeStyle.allCases) { item in Text(item.title).tag(item) }
-            }
-            .pickerStyle(.segmented)
-            Text(style.description).font(.caption).foregroundStyle(.secondary)
+            Text(appLocalized("呈现方向")).font(.headline)
+            styleChooser
+            Text(style.description(for: contentMode)).font(.caption).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 7) {
                 Text(appLocalized("整体要求")).font(.headline)
                 TextField(appLocalized("例如：突出快捷键，少用片头，保持节奏紧凑"), text: $prompt, axis: .vertical)
@@ -474,6 +551,80 @@ struct AutoOrganizeWorkspace: View {
         }
     }
 
+    private var modeChooser: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            ForEach(SRECContentMode.allCases) { mode in
+                Button {
+                    let oldDefault = SRECOrchestrationPromptSettings.defaultUserPrompt(for: contentMode)
+                    contentMode = mode
+                    if prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || prompt == oldDefault {
+                        prompt = SRECOrchestrationPromptSettings.defaultUserPrompt(for: mode)
+                    }
+                } label: {
+                    HStack(alignment: .top, spacing: 9) {
+                        Image(systemName: symbol(for: mode))
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(width: 20)
+                            .foregroundStyle(mode == contentMode ? EditorTheme.accent : EditorTheme.secondaryText)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(mode.title).font(.subheadline.weight(.semibold))
+                            Text(mode.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(11)
+                    .frame(maxWidth: .infinity, minHeight: 67, alignment: .leading)
+                    .background(mode == contentMode ? EditorTheme.accent.opacity(0.10) : Color.primary.opacity(0.035),
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(mode == contentMode ? EditorTheme.accent.opacity(0.65) : Color.primary.opacity(0.08), lineWidth: mode == contentMode ? 1.5 : 1)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(mode.title)
+                .accessibilityValue(mode == contentMode ? appLocalized("已选择") : "")
+                .accessibilityAddTraits(mode == contentMode ? .isSelected : [])
+            }
+        }
+    }
+
+    private var styleChooser: some View {
+        HStack(spacing: 10) {
+            ForEach(AutoOrganizeStyle.allCases) { candidate in
+                Button {
+                    style = candidate
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(candidate.title(for: contentMode)).font(.subheadline.weight(.semibold))
+                        Text(candidate.description(for: contentMode)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    .padding(11)
+                    .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+                    .background(candidate == style ? EditorTheme.accent.opacity(0.10) : Color.primary.opacity(0.035),
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(candidate == style ? EditorTheme.accent.opacity(0.65) : Color.primary.opacity(0.08), lineWidth: candidate == style ? 1.5 : 1)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(candidate.title(for: contentMode))
+                .accessibilityValue(candidate == style ? appLocalized("已选择") : "")
+                .accessibilityAddTraits(candidate == style ? .isSelected : [])
+            }
+        }
+    }
+
+    private func symbol(for mode: SRECContentMode) -> String {
+        switch mode {
+        case .tutorial: return "book.pages"
+        case .productIntroduction: return "sparkles.rectangle.stack"
+        case .projectIntroduction: return "square.stack.3d.up"
+        case .talkingHead: return "person.wave.2"
+        }
+    }
+
     private var preview: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -488,13 +639,14 @@ struct AutoOrganizeWorkspace: View {
                 Spacer()
                 Button(appLocalized("重新生成")) { generate() }.disabled(working || applying)
             }
-            ForEach(AutoOrganizeSection.allCases) { section in
+            ForEach(visibleSections) { section in
                 let rows = plan?.items.filter { $0.section == section } ?? []
-                if rows.isEmpty {
-                    emptySectionView(section)
-                } else {
-                    sectionView(section, rows: rows)
-                }
+                sectionView(section, rows: rows)
+            }
+            if visibleSections.count < AutoOrganizeSection.allCases.count {
+                Label(appLocalized("没有候选的包装类型已隐藏，避免干扰预览。"), systemImage: "line.3.horizontal.decrease.circle")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
             }
             if !error.isEmpty { errorView }
             if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary) }
@@ -518,34 +670,6 @@ struct AutoOrganizeWorkspace: View {
         .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
-    private func emptySectionView(_ section: AutoOrganizeSection) -> some View {
-        let message: String = switch section {
-        case .hook: appLocalized("没有识别到适合的开场观点。")
-        case .problem: appLocalized("没有识别到清晰的问题或背景。")
-        case .demo: appLocalized("没有识别到足够的演示或结果证据。")
-        case .benefits: appLocalized("没有识别到明确的收益表达。")
-        case .architecture: appLocalized("没有识别到方案、架构或流程说明。")
-        case .callToAction: appLocalized("没有识别到行动召唤。")
-        case .lowerThird: appLocalized("没有识别到适合的讲者信息位置。")
-        case .chapters: appLocalized("没有新增章节，已有章节位置已跳过。")
-        case .steps: appLocalized("没有新增步骤标签，已有包装位置已跳过。")
-        case .captions: appLocalized("没有识别到可用字幕。")
-        case .pauses: appLocalized("没有发现适合缩短的停顿，原始节奏已保留。")
-        case .motion: appLocalized("没有新增运镜候选，原有运镜已保留。")
-        case .outro: appLocalized("没有新增片尾，已有片尾位置已跳过。")
-        }
-        return HStack(spacing: 8) {
-            Image(systemName: section.symbol).frame(width: 18).foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(section.title).font(.subheadline.weight(.semibold))
-                Text(message).font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-        }
-        .padding(12)
-        .background(Color.primary.opacity(0.02), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-
     private func rowView(_ row: AutoOrganizePlanItem) -> some View {
         let binding = Binding<Bool>(
             get: { plan?.items.first(where: { $0.id == row.id })?.selected ?? false },
@@ -564,7 +688,7 @@ struct AutoOrganizeWorkspace: View {
                         Text(row.evidenceInvalid ? appLocalized("依据已失效") : appLocalized("低置信"))
                             .font(.caption2.weight(.medium)).foregroundStyle(.orange)
                     }
-                    if row.section == .chapters || row.section == .steps || row.section == .outro {
+                    if isEditableTitle(row.section) {
                         TextField(appLocalized("标题"), text: Binding(
                             get: { plan?.items.first(where: { $0.id == row.id })?.title ?? row.title },
                             set: { value in update(row.id) { $0.title = value } }
@@ -591,11 +715,11 @@ struct AutoOrganizeWorkspace: View {
             Spacer()
             if plan == nil {
                 Button(appLocalized("生成整理方案"), action: generate)
-                    .buttonStyle(.borderedProminent).disabled(working)
+                    .buttonStyle(.appSheet(.primary, large: true)).disabled(working)
                     .accessibilityIdentifier("auto-organize.generate")
             } else {
                 Button(appLocalized("一键应用"), action: apply)
-                    .buttonStyle(.borderedProminent).disabled(applying || working || selectedCount == 0)
+                    .buttonStyle(.appSheet(.primary, large: true)).disabled(applying || working || selectedCount == 0)
                     .accessibilityIdentifier("auto-organize.apply")
             }
         }
@@ -607,10 +731,21 @@ struct AutoOrganizeWorkspace: View {
         guard let plan else { return "" }
         let captions = plan.captions.count
         let selected = plan.items.filter(\.selected).count
-        let counts = AutoOrganizeSection.allCases.map { section in
+        let counts = visibleSections.map { section in
             "\(section.title) \(plan.items.filter { $0.section == section }.count)"
         }.joined(separator: " · ")
-        return String(format: appLocalized("%d 个包装片段 · %d 条字幕 · 已选 %d 项"), plan.items.count, captions, selected) + " · " + counts
+        let summary = String(format: appLocalized("%d 个包装片段 · %d 条字幕 · 已选 %d 项"), plan.items.count, captions, selected)
+        return counts.isEmpty ? summary : summary + " · " + counts
+    }
+
+    private func isEditableTitle(_ section: AutoOrganizeSection) -> Bool {
+        switch section {
+        case .hook, .problem, .demo, .benefits, .architecture, .callToAction,
+             .lowerThird, .chapters, .steps, .outro:
+            return true
+        case .captions, .pauses, .motion:
+            return false
+        }
     }
 
     private var errorView: some View {

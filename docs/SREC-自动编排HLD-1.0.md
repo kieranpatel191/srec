@@ -550,3 +550,11 @@ stateDiagram-v2
 - [HyperFrames](https://github.com/heygen-com/hyperframes)
 - [OpenMotion](https://github.com/nexu-io/openmotion)
 - [Remotion 许可证说明](https://github.com/remotion-dev/remotion/blob/main/LICENSE.md)
+
+## 20. 提示词配置与技能边界
+
+`SRECOrchestrationPromptSettings` 是本机级配置边界，使用带版本的 UserDefaults 字典保存通用准则和四种模式规则。设置页只修改该配置，不修改工程包。`AutoOrganizeSemanticAI.makePrompt` 在请求前按“通用准则 → 模式规则 → 当前 brief”合并，并以明确分隔符传递编辑指令、转写证据和指针证据。
+
+`AutoOrganizeStyle` 为每种模式提供呈现方向和 fallback 指令。UI、规则规划器和语义 AI 读取同一模式和风格，不再把教程风格文案误用于产品、项目或口播。生成的 `AutoOrganizePlan` 仍保存 `contentMode`、`brief` 和 `orchestration`，因此设置修改不会改变旧草稿的复现结果。
+
+预览层只渲染实际存在候选的 section，空 section 不创建卡片。可编辑标题覆盖章节、步骤、Hook、问题、演示、收益、架构、行动召唤、讲者信息和片尾。应用仍由单一撤销事务提交，提示词配置只影响下一次规划。

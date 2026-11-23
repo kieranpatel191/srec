@@ -20,6 +20,20 @@ enum SRECOrchestrationPromptSettings {
         .talkingHead: "围绕口播主题和表达节奏组织。保留自然停顿，使用简洁字幕、少量讲者信息和必要的屏幕证据，避免频繁切换。",
     ]
 
+    /// Short, user-facing starting points for the one-line brief in the
+    /// recording completion sheet. These stay separate from mode rules so
+    /// ordinary users never mistake policy text for a request they must edit.
+    static let defaultUserPrompts: [SRECContentMode: String] = [
+        .tutorial: "突出关键操作，保留自然讲解，片尾总结本期要点",
+        .productIntroduction: "先讲清用户为什么需要它，再展示最有说服力的功能和结果",
+        .projectIntroduction: "讲清项目背景、解决方案、关键架构和最终成果",
+        .talkingHead: "保留口播的自然感，突出观点，少用装饰和频繁运镜",
+    ]
+
+    static func defaultUserPrompt(for mode: SRECContentMode) -> String {
+        defaultUserPrompts[mode] ?? "保持内容清晰、自然、克制"
+    }
+
     static var globalPrompt: String {
         let value = storedValues()["global"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return value.isEmpty ? defaultGlobalPrompt : value

@@ -16,7 +16,7 @@ private struct ManagedProject: Identifiable, Hashable, Sendable {
               let file = attributes[.systemFileNumber] as? NSNumber,
               let device = attributes[.systemNumber] as? NSNumber else { return nil }
         self.url = url
-        hasDraft = TutorialRecipeWorkspace.hasDraft(in: url)
+        hasDraft = TutorialRecipeWorkspace.hasDraft(in: url) || AutoOrganizeDraftStore.hasDraft(in: url)
         fileNumber = file.uint64Value
         volume = device.uint64Value
     }

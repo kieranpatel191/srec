@@ -61,6 +61,7 @@ struct WindowSoundCheck: View {
     @State private var attempt: UInt = 0
     @State private var receiver: PreviewAudioReceiver?
     @State private var failure: RecorderAudioEvidence.Status?
+    @State private var selfPlaybackExcluded = true
 
     private var selection: WindowAudioCheckSelection {
         .init(windowID: windowID, enabled: model.configuration.recordsSystemAudio,
@@ -99,6 +100,20 @@ struct WindowSoundCheck: View {
                         status: microphoneStatus(evidence: mic, now: now), level: mic.level)
                     AudioTrackStatusLine(name: model.configuration.localizedSystemAudioSourceName,
                         status: systemStatus, level: system.level)
+                    let preflight = RecorderAudioPreflight(
+                        system: system,
+                        microphone: mic,
+                        recordsSystemAudio: selection.enabled,
+                        recordsMicrophone: model.configuration.recordsMicrophone,
+                        selfPlaybackExcluded: selfPlaybackExcluded
+                    )
+                    if selection.enabled || model.configuration.recordsMicrophone {
+                        Label(appLocalized(preflight.readiness.rawValue),
+                              systemImage: preflight.isReady ? "checkmark.shield" : "waveform.path.ecg")
+                            .font(.appUI(size: 10))
+                            .foregroundStyle(preflight.isReady ? RecorderStyle.mint : RecorderStyle.muted)
+                            .accessibilityValue(appLocalized(preflight.readiness.rawValue))
+                    }
                 }
             }
         }
@@ -123,6 +138,7 @@ struct WindowSoundCheck: View {
     @MainActor private func measure(_ selected: WindowAudioCheckSelection) async {
         receiver = nil
         failure = nil
+        selfPlaybackExcluded = true
         guard selected.enabled else { return }
         guard CGPreflightScreenCaptureAccess() else { failure = .denied; return }
         var stop: (() async -> Void)?
@@ -137,6 +153,7 @@ struct WindowSoundCheck: View {
             }
             let sink = PreviewAudioReceiver()
             if #available(macOS 15, *), selected.scope == .all {
+                selfPlaybackExcluded = !CoreAudioSystemAudioTap.selfProcessObjectIDs().isEmpty
                 let tap = SystemAudioTapSession()
                 stop = { try? await tap.stop() }
                 try await tap.start(scope: selected.scope, bundleIdentifier: selected.bundleIdentifier) {

@@ -2,7 +2,47 @@ import Foundation
 import XCTest
 @testable import SRECApp
 
+@available(macOS 14.2, *)
 final class SystemAudioTapSessionTests: XCTestCase {
+    func testAudioPreflightRequiresSignalForEveryEnabledInput() {
+        let waiting = RecorderAudioPreflight(
+            system: RecorderAudioEvidence(), microphone: RecorderAudioEvidence(),
+            recordsSystemAudio: true, recordsMicrophone: true,
+            selfPlaybackExcluded: true
+        )
+        XCTAssertEqual(waiting.readiness, .waitingForSignal)
+        XCTAssertFalse(waiting.isReady)
+
+        let signal = RecorderAudioEvidence(
+            receivedAt: 1, writtenAt: 1, measuredAt: 1, level: 0.18
+        )
+        let ready = RecorderAudioPreflight(
+            system: signal, microphone: signal,
+            recordsSystemAudio: true, recordsMicrophone: true,
+            selfPlaybackExcluded: true
+        )
+        XCTAssertEqual(ready.readiness, .ready)
+        XCTAssertTrue(ready.isReady)
+    }
+
+    func testAudioPreflightSurfacesSelfPlaybackRiskBeforeRecording() {
+        let signal = RecorderAudioEvidence(
+            receivedAt: 1, writtenAt: 1, measuredAt: 1, level: 0.18
+        )
+        let preflight = RecorderAudioPreflight(
+            system: signal, microphone: signal,
+            recordsSystemAudio: true, recordsMicrophone: true,
+            selfPlaybackExcluded: false
+        )
+        XCTAssertEqual(preflight.readiness, .selfPlaybackRisk)
+        XCTAssertFalse(preflight.isReady)
+    }
+
+    func testSelfCaptureProtectionCoversFormalAndDevelopmentBundles() {
+        XCTAssertTrue(CoreAudioSystemAudioTap.selfCaptureBundleIdentifiers.contains("local.srec.app"))
+        XCTAssertTrue(CoreAudioSystemAudioTap.selfCaptureBundleIdentifiers.contains("local.srec.app.dev"))
+    }
+
     @MainActor func testCancellingWhileDeviceWaitsForTCCReturnsBeforePermissionAndDrainsLateStart() async throws {
         let session = SystemAudioTapSession()
         let (started, startEvents) = AsyncStream<Bool>.makeStream()

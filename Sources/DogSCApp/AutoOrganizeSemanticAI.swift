@@ -11,10 +11,18 @@ enum AutoOrganizeSemanticAI {
         var title: String
         var detail: String = ""
         var reason: String = ""
+        var confidence: Double = 0.75
+        var cueID: String = ""
+        var evidenceIDs: [String] = []
+        var intent: String = ""
 
-        private enum CodingKeys: String, CodingKey { case start, title, detail, reason }
-        init(start: Double, title: String, detail: String = "", reason: String = "") {
+        private enum CodingKeys: String, CodingKey {
+            case start, title, detail, reason, confidence, cueID, evidenceIDs, intent
+        }
+        init(start: Double, title: String, detail: String = "", reason: String = "",
+             confidence: Double = 0.75, cueID: String = "", evidenceIDs: [String] = [], intent: String = "") {
             self.start = start; self.title = title; self.detail = detail; self.reason = reason
+            self.confidence = confidence; self.cueID = cueID; self.evidenceIDs = evidenceIDs; self.intent = intent
         }
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -22,6 +30,10 @@ enum AutoOrganizeSemanticAI {
             title = try container.decode(String.self, forKey: .title)
             detail = try container.decodeIfPresent(String.self, forKey: .detail) ?? ""
             reason = try container.decodeIfPresent(String.self, forKey: .reason) ?? ""
+            confidence = min(max(try container.decodeIfPresent(Double.self, forKey: .confidence) ?? 0.75, 0), 1)
+            cueID = try container.decodeIfPresent(String.self, forKey: .cueID) ?? ""
+            evidenceIDs = try container.decodeIfPresent([String].self, forKey: .evidenceIDs) ?? []
+            intent = try container.decodeIfPresent(String.self, forKey: .intent) ?? ""
         }
     }
 
@@ -32,12 +44,19 @@ enum AutoOrganizeSemanticAI {
         var x: Double = 0.5
         var y: Double = 0.5
         var reason: String = ""
+        var confidence: Double = 0.7
+        var evidenceIDs: [String] = []
+        var pointerTime: Double?
 
-        private enum CodingKeys: String, CodingKey { case start, duration, scale, x, y, reason }
+        private enum CodingKeys: String, CodingKey {
+            case start, duration, scale, x, y, reason, confidence, evidenceIDs, pointerTime
+        }
         init(start: Double, duration: Double, scale: Double = 1.35, x: Double = 0.5,
-             y: Double = 0.5, reason: String = "") {
+             y: Double = 0.5, reason: String = "", confidence: Double = 0.7,
+             evidenceIDs: [String] = [], pointerTime: Double? = nil) {
             self.start = start; self.duration = duration; self.scale = scale
-            self.x = x; self.y = y; self.reason = reason
+            self.x = x; self.y = y; self.reason = reason; self.confidence = confidence
+            self.evidenceIDs = evidenceIDs; self.pointerTime = pointerTime
         }
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -47,6 +66,9 @@ enum AutoOrganizeSemanticAI {
             x = try container.decodeIfPresent(Double.self, forKey: .x) ?? 0.5
             y = try container.decodeIfPresent(Double.self, forKey: .y) ?? 0.5
             reason = try container.decodeIfPresent(String.self, forKey: .reason) ?? ""
+            confidence = min(max(try container.decodeIfPresent(Double.self, forKey: .confidence) ?? 0.7, 0), 1)
+            evidenceIDs = try container.decodeIfPresent([String].self, forKey: .evidenceIDs) ?? []
+            pointerTime = try container.decodeIfPresent(Double.self, forKey: .pointerTime)
         }
     }
 
@@ -154,14 +176,14 @@ enum AutoOrganizeSemanticAI {
     }
 
     static func makePrompt(_ context: Context) -> String {
-        let cues = context.narration.map {
-            ["start": $0.start, "end": $0.end, "text": $0.text] as [String: Any]
+        let cues = context.narration.enumerated().map { index, cue in
+            ["cueID": "cue-\(index + 1)", "start": cue.start, "end": cue.end, "text": cue.text] as [String: Any]
         }
-        let occupied = context.occupied.map {
-            ["start": $0.startTime, "end": $0.endTime] as [String: Any]
+        let occupied = context.occupied.enumerated().map { index, timing in
+            ["occupiedID": "occupied-\(index + 1)", "start": timing.startTime, "end": timing.endTime] as [String: Any]
         }
-        let events = context.pointerEvents.map {
-            ["time": $0.time, "x": $0.location.x, "y": $0.location.y, "kind": $0.kind.rawValue] as [String: Any]
+        let events = context.pointerEvents.enumerated().map { index, event in
+            ["pointerID": "pointer-\(index + 1)", "time": event.time, "x": event.location.x, "y": event.location.y, "kind": event.kind.rawValue] as [String: Any]
         }
         let encoder = JSONSerialization.self
         func json(_ value: Any) -> String {
@@ -175,8 +197,8 @@ enum AutoOrganizeSemanticAI {
         Infer the teaching structure from the transcript, preserve the authored timing, and avoid repeating occupied intervals.
         Prefer real narrated actions over generic commentary. Chapters orient the viewer, steps name concrete actions, and outro recaps the whole tutorial.
         Motion suggestions should be subtle and only cover meaningful UI actions. Use pointer coordinates when available. If there are no pointer events, return at most one centered motion suggestion for a clearly narrated action.
-        Return this exact shape with numeric seconds:
-        {"chapters":[{"start":0,"title":"...","detail":"...","reason":"..."}],"steps":[{"start":0,"title":"...","detail":"...","reason":"..."}],"outro":{"start":0,"title":"本期要点","detail":"...","reason":"..."},"motion":[{"start":0,"duration":2.4,"scale":1.35,"x":0.5,"y":0.5,"reason":"..."}]}
+        Return this exact shape with numeric seconds. Every suggestion must cite cueID or evidenceIDs and include confidence from 0 to 1:
+        {"chapters":[{"start":0,"title":"...","detail":"...","reason":"...","confidence":0.86,"cueID":"cue-1","evidenceIDs":["pointer-1"],"intent":"orient"}],"steps":[{"start":0,"title":"...","detail":"...","reason":"...","confidence":0.86,"cueID":"cue-2","evidenceIDs":["pointer-2"],"intent":"action"}],"outro":{"start":0,"title":"本期要点","detail":"...","reason":"...","confidence":0.8,"cueID":"cue-3","evidenceIDs":[],"intent":"recap"},"motion":[{"start":0,"duration":2.4,"scale":1.35,"x":0.5,"y":0.5,"reason":"...","confidence":0.8,"evidenceIDs":["pointer-2"],"pointerTime":0}]}
         Use at most 4 chapters, 8 steps and 4 motion suggestions. Keep titles under 18 Chinese characters when possible.
         Transcript cues:
         \(json(cues))
@@ -196,7 +218,8 @@ enum AutoOrganizeSemanticAI {
 
     static func recipeItems(from response: Response, duration: Double,
                             narration: [SOPCCardNarration] = [],
-                            occupied: [OverlayTiming], fallback: [TutorialRecipeItem]) -> [TutorialRecipeItem] {
+                            occupied: [OverlayTiming], fallback: [TutorialRecipeItem],
+                            validEvidenceIDs: Set<String> = []) -> [TutorialRecipeItem] {
         let semantic: [(TutorialRecipeKind, Suggestion)] = response.chapters.map { (.chapter, $0) }
             + response.steps.map { (.step, $0) }
             + (response.outro.map { [(.summary, $0)] } ?? [])
@@ -213,9 +236,17 @@ enum AutoOrganizeSemanticAI {
             guard !title.isEmpty else { return nil }
             let timing = OverlayTiming(startTime: start, duration: kind.duration)
             guard !occupied.contains(where: { timing.startTime < $0.endTime && $0.startTime < timing.endTime }) else { return nil }
+            let references = suggestion.evidenceIDs + (suggestion.cueID.isEmpty ? [] : [suggestion.cueID])
+            let invalidEvidence = !references.isEmpty && !validEvidenceIDs.isEmpty
+                && references.contains { !validEvidenceIDs.contains($0) }
+            let confidence = invalidEvidence || references.isEmpty
+                ? min(suggestion.confidence, 0.45)
+                : suggestion.confidence
             return TutorialRecipeItem(kind: kind, start: start, title: title,
                                       detail: suggestion.detail,
-                                      evidence: suggestion.reason.isEmpty ? (evidenceCue?.text ?? "") : suggestion.reason)
+                                      evidence: suggestion.reason.isEmpty ? (evidenceCue?.text ?? "") : suggestion.reason,
+                                      confidence: confidence,
+                                      evidenceIDs: references.filter { validEvidenceIDs.isEmpty || validEvidenceIDs.contains($0) })
         }
         guard !candidates.isEmpty else { return fallback }
         var merged: [TutorialRecipeItem] = []
@@ -245,6 +276,7 @@ enum AutoOrganizeSemanticAI {
         response.motion.compactMap { suggestion in
             guard suggestion.start.isFinite, suggestion.duration.isFinite,
                   suggestion.start >= 0, suggestion.duration >= 1.2,
+                  suggestion.confidence >= 0.35,
                   suggestion.start + suggestion.duration <= duration + 0.000_001 else { return nil }
             let safeDuration = min(suggestion.duration, 6.0)
             let clip = ZoomAnimationClip(startTime: suggestion.start,

@@ -34,6 +34,8 @@ struct TutorialRecipeItem: Codable, Identifiable, Equatable, Sendable {
     var detail: String
     var evidence: String
     var isSelected = true
+    var confidence: Double = 0.65
+    var evidenceIDs: [String] = []
     var duration: Double { kind.duration }
 }
 

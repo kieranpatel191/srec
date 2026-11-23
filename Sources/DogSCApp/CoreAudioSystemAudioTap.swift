@@ -76,7 +76,13 @@ final class CoreAudioSystemAudioTap: @unchecked Sendable {
         switch scope {
         case .all:
             // The complete output mix includes playback from SREC's editor.
-            description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
+            // Excluding the app's own Core Audio processes prevents the editor
+            // preview, export-complete chime and other in-app playback from
+            // being recorded back into the tutorial. The process list can be
+            // unavailable while Core Audio is starting, so an empty result is
+            // a safe fallback and does not make recording fail.
+            let excludedProcesses = Self.selfProcessObjectIDs()
+            description = CATapDescription(stereoGlobalTapButExcludeProcesses: excludedProcesses)
         case .selectedApplication:
             guard let selectedApplicationBundleIdentifier else {
                 throw CoreAudioSystemAudioTapError.selectedApplicationUnavailable("—")
@@ -327,6 +333,29 @@ final class CoreAudioSystemAudioTap: @unchecked Sendable {
         return objectIDs.filter { objectID in
             processBundleIdentifier(for: objectID) == bundleIdentifier
         }
+    }
+
+    /// Bundle identifiers used by the installed and development SREC builds.
+    /// Keeping both here matters when an installed build is upgraded while a
+    /// development helper is still running on the same desktop session.
+    static let selfCaptureBundleIdentifiers: Set<String> = [
+        "local.srec.app",
+        "local.srec.app.dev",
+    ]
+
+    /// Returns the Core Audio process objects belonging to SREC. This helper
+    /// intentionally tolerates a transient HAL process-list failure because
+    /// excluding self is a protection improvement, not a prerequisite for
+    /// starting a recording.
+    static func selfProcessObjectIDs(
+        currentBundleIdentifier: String? = Bundle.main.bundleIdentifier
+    ) -> [AudioObjectID] {
+        var identifiers = selfCaptureBundleIdentifiers
+        if let currentBundleIdentifier, !currentBundleIdentifier.isEmpty {
+            identifiers.insert(currentBundleIdentifier)
+        }
+        let objectIDs = identifiers.flatMap { try? processObjectIDs(bundleIdentifier: $0) }.flatMap { $0 }
+        return Array(Set(objectIDs))
     }
 
     private static func processBundleIdentifier(

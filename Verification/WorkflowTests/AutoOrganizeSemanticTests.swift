@@ -17,15 +17,20 @@ final class AutoOrganizeSemanticTests: XCTestCase {
         XCTAssertTrue(prompt.contains("突出导出步骤"))
         XCTAssertTrue(prompt.contains("现在导出 MP4"))
         XCTAssertTrue(prompt.contains("leftClick"))
+        XCTAssertTrue(prompt.contains("cue-1"))
+        XCTAssertTrue(prompt.contains("pointer-1"))
         XCTAssertFalse(prompt.contains("(context.prompt)"))
         XCTAssertFalse(prompt.contains("(json(cues))"))
     }
 
     func testDecoderAcceptsWrappedModelOutput() throws {
-        let data = Data(#"assistant: {"chapters":[{"start":4,"title":"导入素材"}],"steps":[],"outro":null,"motion":[]}"#.utf8)
+        let data = Data(#"assistant: {"chapters":[{"start":4,"title":"导入素材","confidence":0.42,"cueID":"cue-2","evidenceIDs":["pointer-1"]}],"steps":[],"outro":null,"motion":[]}"#.utf8)
         let response = try XCTUnwrap(AutoOrganizeSemanticAI.decode(data))
         XCTAssertEqual(response.chapters.first?.start, 4)
         XCTAssertEqual(response.chapters.first?.title, "导入素材")
+        XCTAssertEqual(try XCTUnwrap(response.chapters.first?.confidence), 0.42, accuracy: 0.001)
+        XCTAssertEqual(response.chapters.first?.cueID, "cue-2")
+        XCTAssertEqual(response.chapters.first?.evidenceIDs, ["pointer-1"])
     }
 
     func testMotionSuggestionsAreClampedAndAvoidExistingClips() {
@@ -65,5 +70,18 @@ final class AutoOrganizeSemanticTests: XCTestCase {
             }
         }
         XCTAssertEqual(items.first?.start, 3.8)
+    }
+
+    func testInvalidEvidenceIsDemotedAndNotSelectedByDefault() {
+        let response = AutoOrganizeSemanticAI.Response(
+            chapters: [.init(start: 4, title: "无效依据", confidence: 0.95, cueID: "cue-99")],
+            steps: [], outro: nil, motion: [])
+        let items = AutoOrganizeSemanticAI.recipeItems(
+            from: response, duration: 20,
+            narration: [.init(start: 4, end: 5, text: "打开设置")],
+            occupied: [], fallback: [], validEvidenceIDs: ["cue-1"])
+        XCTAssertEqual(items.count, 1)
+        XCTAssertLessThan(items[0].confidence, 0.55)
+        XCTAssertTrue(items[0].evidenceIDs.isEmpty)
     }
 }

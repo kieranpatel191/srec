@@ -10,7 +10,7 @@ struct RecorderAudioEvidence: Equatable, Sendable {
     var measuredAt: TimeInterval?
     var level: Double?
 
-    enum Status: String {
+    enum Status: String, Equatable, Sendable {
         case checkEnded = "检测已结束"
         case off = "已关闭"
         case disabledDenied = "已关闭（未授权）"
@@ -44,6 +44,39 @@ struct RecorderAudioEvidence: Equatable, Sendable {
         guard let level, level.isFinite else { return .received }
         return level > 0 ? .signal : .silent
     }
+}
+
+/// A small, reusable decision model for the recorder's preflight surface.
+/// It deliberately describes evidence, not permissions or device discovery.
+/// Callers can use it before a recording starts and keep the same semantics
+/// while the recording is being written.
+struct RecorderAudioPreflight: Equatable, Sendable {
+    enum Readiness: String, Equatable, Sendable {
+        case ready = "声音已准备好"
+        case noInputs = "未开启声音输入"
+        case waitingForSignal = "等待声音信号"
+        case microphoneMissing = "麦克风没有采样"
+        case systemAudioMissing = "系统声音没有采样"
+        case selfPlaybackRisk = "需要排除 SREC 自身播放"
+    }
+
+    var system: RecorderAudioEvidence
+    var microphone: RecorderAudioEvidence
+    var recordsSystemAudio: Bool
+    var recordsMicrophone: Bool
+    var selfPlaybackExcluded: Bool
+
+    var readiness: Readiness {
+        guard recordsSystemAudio || recordsMicrophone else { return .noInputs }
+        if recordsSystemAudio && !selfPlaybackExcluded { return .selfPlaybackRisk }
+        if recordsSystemAudio && system.level == nil { return .waitingForSignal }
+        if recordsMicrophone && microphone.level == nil { return .waitingForSignal }
+        if recordsSystemAudio && (system.level ?? 0) <= 0 { return .systemAudioMissing }
+        if recordsMicrophone && (microphone.level ?? 0) <= 0 { return .microphoneMissing }
+        return .ready
+    }
+
+    var isReady: Bool { readiness == .ready }
 }
 
 final class RecorderAudioMeter: Sendable {

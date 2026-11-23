@@ -585,6 +585,9 @@ struct ExportSheet: View {
             if let package = mediaSession.prepared?.request.packageURL {
                 ProjectDeliveryHistoryView(packageURL: package)
             }
+            if !compositionHealthReport.issues.isEmpty {
+                compositionHealthSection
+            }
             if let message = statusMessage {
                 Text(message.text)
                     .font(.appUI(size: 12))
@@ -739,6 +742,34 @@ struct ExportSheet: View {
         if mediaSession.prepared == nil, let message = mediaSession.errorMessage { return (message, true) }
         if let disabledExportReason { return (appLocalized(disabledExportReason), false) }
         return nil
+    }
+
+    private var compositionHealthReport: CompositionHealthReport {
+        CompositionHealthReport.inspect(project: editorStore.project, duration: previewDuration)
+    }
+
+    private var compositionHealthSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(appLocalized("导出前检查"), systemImage: "checkmark.shield")
+                .font(.appUI(size: 12.5, weight: .medium))
+                .foregroundStyle(EditorTheme.primaryText)
+            ForEach(compositionHealthReport.issues.prefix(3)) { issue in
+                HStack(alignment: .top, spacing: 6) {
+                    AppLineIcon(kind: issue.severity == .blocking ? .warning : .info, size: 12)
+                        .foregroundStyle(issue.severity == .blocking ? EditorTheme.destructiveText : EditorTheme.accent)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(issue.title).font(.appUI(size: 11.5, weight: .medium))
+                        Text(issue.detail).font(.appUI(size: 10.5))
+                            .foregroundStyle(EditorTheme.tertiaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+        .padding(9)
+        .background(EditorTheme.chrome(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(appLocalized("导出前检查"))
     }
 
     // MARK: - Running and done
@@ -950,6 +981,9 @@ struct ExportSheet: View {
         if selectedOutputURL == nil {
             return "请先选择保存位置"
         }
+        if let issue = compositionHealthReport.blockingIssues.first {
+            return issue.detail
+        }
         if selectedOutputKind == .audio, !preparedMixHasAudio {
             return "当前剪辑没有可导出的声音"
         }
@@ -960,6 +994,7 @@ struct ExportSheet: View {
         mediaSession.prepared != nil
             && selectedOutputURL != nil
             && (!isEditingOutputName || outputFileNameValidationError(outputNameDraft) == nil)
+            && compositionHealthReport.blockingIssues.isEmpty
             && (selectedOutputKind == .video || preparedMixHasAudio)
     }
 

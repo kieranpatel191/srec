@@ -5,7 +5,7 @@ import SwiftUI
 /// A single post-recording packaging pass. The workspace deliberately keeps
 /// the backends out of the UI. The user reviews an editorial plan, then SREC
 /// commits the selected timeline changes together.
-enum AutoOrganizeStyle: String, CaseIterable, Identifiable {
+enum AutoOrganizeStyle: String, Codable, CaseIterable, Identifiable {
     case sopcWalkthrough
     case cleanSteps
     case concise
@@ -28,7 +28,7 @@ enum AutoOrganizeStyle: String, CaseIterable, Identifiable {
     var recipe: TutorialRecipe { self == .concise ? .concise : .walkthrough }
 }
 
-enum AutoOrganizeSection: String, CaseIterable, Identifiable {
+enum AutoOrganizeSection: String, Codable, CaseIterable, Identifiable {
     case chapters
     case steps
     case captions
@@ -59,7 +59,7 @@ enum AutoOrganizeSection: String, CaseIterable, Identifiable {
     }
 }
 
-struct AutoOrganizePlanItem: Identifiable, Equatable {
+struct AutoOrganizePlanItem: Codable, Identifiable, Equatable {
     let id: UUID
     let section: AutoOrganizeSection
     var start: Double
@@ -68,10 +68,68 @@ struct AutoOrganizePlanItem: Identifiable, Equatable {
     var evidence: String
     var selected: Bool
     var duration: Double
+    var confidence: Double = 0.75
+    var evidenceIDs: [String] = []
+    var evidenceInvalid = false
     var subtitle: SubtitleCue?
     var pause: MediaTimeRange?
     var zoom: ZoomAnimationClip?
     var recipeItem: TutorialRecipeItem?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, section, start, title, detail, evidence, selected, duration, confidence,
+             evidenceIDs, evidenceInvalid, subtitle, pauseStart, pauseDuration, zoom, recipeItem
+    }
+
+    init(id: UUID, section: AutoOrganizeSection, start: Double, title: String, detail: String,
+         evidence: String, selected: Bool, duration: Double, confidence: Double = 0.75,
+         evidenceIDs: [String] = [], evidenceInvalid: Bool = false, subtitle: SubtitleCue? = nil, pause: MediaTimeRange? = nil,
+         zoom: ZoomAnimationClip? = nil, recipeItem: TutorialRecipeItem? = nil) {
+        self.id = id; self.section = section; self.start = start; self.title = title
+        self.detail = detail; self.evidence = evidence; self.selected = selected
+        self.duration = duration; self.confidence = confidence; self.evidenceIDs = evidenceIDs
+        self.evidenceInvalid = evidenceInvalid
+        self.subtitle = subtitle; self.pause = pause; self.zoom = zoom; self.recipeItem = recipeItem
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        section = try c.decode(AutoOrganizeSection.self, forKey: .section)
+        start = try c.decode(Double.self, forKey: .start)
+        title = try c.decode(String.self, forKey: .title)
+        detail = try c.decode(String.self, forKey: .detail)
+        evidence = try c.decode(String.self, forKey: .evidence)
+        selected = try c.decode(Bool.self, forKey: .selected)
+        duration = try c.decode(Double.self, forKey: .duration)
+        confidence = try c.decodeIfPresent(Double.self, forKey: .confidence) ?? 0.75
+        evidenceIDs = try c.decodeIfPresent([String].self, forKey: .evidenceIDs) ?? []
+        evidenceInvalid = try c.decodeIfPresent(Bool.self, forKey: .evidenceInvalid) ?? false
+        subtitle = try c.decodeIfPresent(SubtitleCue.self, forKey: .subtitle)
+        if let pauseStart = try c.decodeIfPresent(Double.self, forKey: .pauseStart),
+           let pauseDuration = try c.decodeIfPresent(Double.self, forKey: .pauseDuration) {
+            pause = MediaTimeRange(start: pauseStart, duration: pauseDuration)
+        } else {
+            pause = nil
+        }
+        zoom = try c.decodeIfPresent(ZoomAnimationClip.self, forKey: .zoom)
+        recipeItem = try c.decodeIfPresent(TutorialRecipeItem.self, forKey: .recipeItem)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id); try c.encode(section, forKey: .section)
+        try c.encode(start, forKey: .start); try c.encode(title, forKey: .title)
+        try c.encode(detail, forKey: .detail); try c.encode(evidence, forKey: .evidence)
+        try c.encode(selected, forKey: .selected); try c.encode(duration, forKey: .duration)
+        try c.encode(confidence, forKey: .confidence); try c.encode(evidenceIDs, forKey: .evidenceIDs)
+        try c.encode(evidenceInvalid, forKey: .evidenceInvalid)
+        try c.encodeIfPresent(subtitle, forKey: .subtitle)
+        try c.encodeIfPresent(pause?.start, forKey: .pauseStart)
+        try c.encodeIfPresent(pause?.duration, forKey: .pauseDuration)
+        try c.encodeIfPresent(zoom, forKey: .zoom)
+        try c.encodeIfPresent(recipeItem, forKey: .recipeItem)
+    }
 
     static func recipe(_ item: TutorialRecipeItem) -> Self {
         let section: AutoOrganizeSection = switch item.kind {
@@ -80,12 +138,16 @@ struct AutoOrganizePlanItem: Identifiable, Equatable {
         case .summary: .outro
         }
         return .init(id: item.id, section: section, start: item.start, title: item.title,
-                     detail: item.detail, evidence: item.evidence, selected: item.isSelected,
-                     duration: item.duration, subtitle: nil, pause: nil, zoom: nil, recipeItem: item)
+                     detail: item.detail, evidence: item.evidence,
+                     selected: item.isSelected && item.confidence >= 0.55,
+                     duration: item.duration, confidence: item.confidence,
+                     evidenceIDs: item.evidenceIDs,
+                     evidenceInvalid: item.confidence < 0.55 && item.evidenceIDs.isEmpty,
+                     subtitle: nil, pause: nil, zoom: nil, recipeItem: item)
     }
 }
 
-struct AutoOrganizePlan {
+struct AutoOrganizePlan: Codable, Equatable {
     var style: AutoOrganizeStyle
     var prompt: String
     var duration: Double
@@ -139,11 +201,14 @@ enum AutoOrganizePlanner {
         let recipeItems = semantic.map {
             AutoOrganizeSemanticAI.recipeItems(from: $0, duration: prepared.outputDuration,
                                                narration: evidence.cues, occupied: occupied,
-                                               fallback: fallbackRecipeItems)
+                                               fallback: fallbackRecipeItems,
+                                               validEvidenceIDs: Set(evidence.cues.indices.map { "cue-\($0 + 1)" }
+                                                   + pointerEvents.indices.map { "pointer-\($0 + 1)" }))
         } ?? fallbackRecipeItems
-        let captions = evidence.cues.map { cue in
+        let rawCaptions = evidence.cues.map { cue in
             SubtitleCue(timing: .init(startTime: cue.start, duration: max(0.01, cue.end - cue.start)), text: cue.text)
         }
+        let captions = SubtitleQualityPass.normalize(rawCaptions)
         let captionItems: [AutoOrganizePlanItem] = captions.isEmpty ? [] : [
             AutoOrganizePlanItem(id: UUID(), section: .captions, start: captions[0].timing.startTime,
                 title: String(format: appLocalized("识别到 %d 条字幕"), captions.count),
@@ -171,12 +236,15 @@ enum AutoOrganizePlanner {
                 narration: evidence.cues, duration: prepared.outputDuration,
                 existing: existingZooms + semanticZooms)
             : []
-        var motionCandidates: [ZoomAnimationClip] = []
-        for candidate in semanticZooms + zooms + fallbackSemanticZooms {
-            guard !existingZooms.contains(where: { $0.startTime < candidate.endTime && candidate.startTime < $0.endTime }),
-                  !motionCandidates.contains(where: { $0.startTime < candidate.endTime && candidate.startTime < $0.endTime }) else { continue }
-            motionCandidates.append(candidate)
-        }
+        let recipeReservations = recipeItems
+            .filter { $0.isSelected && $0.confidence >= 0.55 }
+            .map { OverlayTiming(startTime: $0.start, duration: $0.duration) }
+        let motionCandidates = EditorialConflictResolver.visibleMotions(
+            semanticZooms + zooms + fallbackSemanticZooms,
+            avoiding: occupied + recipeReservations,
+            existing: existingZooms,
+            duration: prepared.outputDuration
+        )
         let motionItems = motionCandidates.map { clip in
             AutoOrganizePlanItem(id: clip.id, section: .motion, start: clip.startTime,
                 title: appLocalized("聚焦操作位置"), detail: semantic == nil && pointerEvents.isEmpty
@@ -215,6 +283,8 @@ struct AutoOrganizeWorkspace: View {
     @State private var applying = false
     @State private var generation = UUID()
     @State private var applied = false
+    @State private var draftRecord: AutoOrganizeDraftStore.Record?
+    @State private var draftToken: UUID?
 
     private var groupedSections: [(AutoOrganizeSection, [AutoOrganizePlanItem])] {
         guard let plan else { return [] }
@@ -258,6 +328,26 @@ struct AutoOrganizeWorkspace: View {
 
     private var setup: some View {
         VStack(alignment: .leading, spacing: 16) {
+            if let draftRecord, plan == nil {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "clock.arrow.circlepath").foregroundStyle(EditorTheme.accent)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(appLocalized("有一份未应用的整理方案")).font(.subheadline.weight(.semibold))
+                        Text(String(format: appLocalized("%@ · %d 个候选 · %@"),
+                                    draftRecord.plan.style.title,
+                                    draftRecord.plan.items.count,
+                                    draftRecord.plan.semanticSource))
+                            .font(.caption).foregroundStyle(.secondary)
+                        HStack(spacing: 10) {
+                            Button(appLocalized("恢复方案")) { restoreDraft() }.buttonStyle(.borderedProminent)
+                            Button(appLocalized("丢弃")) { discardDraft() }.buttonStyle(.link)
+                        }
+                    }
+                    Spacer()
+                }
+                .padding(12)
+                .background(EditorTheme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            }
             Text(appLocalized("选一个教程风格")).font(.headline)
             Picker(appLocalized("教程风格"), selection: $style) {
                 ForEach(AutoOrganizeStyle.allCases) { item in Text(item.title).tag(item) }
@@ -355,7 +445,15 @@ struct AutoOrganizeWorkspace: View {
             Toggle("", isOn: binding).toggleStyle(.checkbox).labelsHidden()
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Text(SubtitleSRTDisplay.time(row.start)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Button { playback.seek(to: row.start, pausing: true) } label: {
+                        Text(SubtitleSRTDisplay.time(row.start)).font(.caption.monospacedDigit())
+                    }
+                    .buttonStyle(.link)
+                    .help(appLocalized("跳到依据位置预览"))
+                    if row.confidence < 0.55 {
+                        Text(row.evidenceInvalid ? appLocalized("依据已失效") : appLocalized("低置信"))
+                            .font(.caption2.weight(.medium)).foregroundStyle(.orange)
+                    }
                     if row.section == .chapters || row.section == .steps || row.section == .outro {
                         TextField(appLocalized("标题"), text: Binding(
                             get: { plan?.items.first(where: { $0.id == row.id })?.title ?? row.title },
@@ -415,17 +513,50 @@ struct AutoOrganizeWorkspace: View {
         guard var plan else { return }
         for index in plan.items.indices where plan.items[index].section == section { plan.items[index].selected = value }
         self.plan = plan
+        persist(plan)
     }
 
     private func update(_ id: UUID, _ change: (inout AutoOrganizePlanItem) -> Void) {
         guard var plan, let index = plan.items.firstIndex(where: { $0.id == id }) else { return }
         change(&plan.items[index])
         self.plan = plan
+        persist(plan)
     }
 
     private func loadDraft() async {
-        // A previous unfinished pass should not silently re-apply itself. The
-        // workspace always starts with an explicit review for this recording.
+        // A previous unfinished pass never applies itself. It is offered in
+        // setup so the user can resume the review explicitly.
+        guard let record = try? AutoOrganizeDraftStore.read(in: package) else { return }
+        draftRecord = record
+        draftToken = record.token
+    }
+
+    private func restoreDraft() {
+        guard let draftRecord else { return }
+        style = draftRecord.plan.style
+        prompt = draftRecord.plan.prompt
+        plan = draftRecord.plan
+        status = appLocalized("已恢复上次方案，请检查后再应用。")
+    }
+
+    private func discardDraft() {
+        do {
+            try AutoOrganizeDraftStore.remove(in: package, replacing: draftToken)
+            draftRecord = nil
+            draftToken = nil
+        } catch {
+            self.error = appErrorDescription(error)
+        }
+    }
+
+    private func persist(_ plan: AutoOrganizePlan) {
+        do {
+            let token = try AutoOrganizeDraftStore.save(plan, in: package, replacing: draftToken)
+            draftToken = token
+            draftRecord = try? AutoOrganizeDraftStore.read(in: package)
+        } catch let caught {
+            self.error = appErrorDescription(caught)
+        }
     }
 
     private func generate() {
@@ -455,6 +586,7 @@ struct AutoOrganizeWorkspace: View {
                 language: language, store: store, media: media, package: package, progress: { _ in })
             guard id == generation else { return }
             plan = result
+            persist(result)
             status = ""
         } catch is CancellationError {
         } catch let caught {
@@ -469,6 +601,9 @@ struct AutoOrganizeWorkspace: View {
         error = ""
         status = appLocalized("正在应用整理方案…")
         Task { @MainActor in
+            let originalTimeline = store.project.timeline
+            store.beginUndoBatch()
+            defer { store.endUndoBatch(actionName: appLocalized("自动整理教程")) }
             do {
                 var staged = store.project
                 var timeline = staged.timeline
@@ -492,10 +627,21 @@ struct AutoOrganizeWorkspace: View {
                     try store.replaceTimeline(with: result.timeline, actionName: appLocalized("自动整理教程"), discreteUndo: true)
                 }
                 hostActions.saveProjectImmediately()
+                if let draftToken {
+                    try? AutoOrganizeDraftStore.remove(in: package, replacing: draftToken)
+                }
+                self.draftRecord = nil
+                self.draftToken = nil
                 playback.seek(to: 0)
                 applied = true
                 status = appLocalized("已应用，可继续编辑或导出 MP4。")
             } catch let caught {
+                // A failed pause ripple or render must not leave a half-applied
+                // semantic pass in the document. The open undo batch makes this
+                // rollback invisible as a second user action.
+                if store.project.timeline != originalTimeline {
+                    try? store.replaceTimeline(with: originalTimeline)
+                }
                 error = appErrorDescription(caught)
                 status = ""
             }

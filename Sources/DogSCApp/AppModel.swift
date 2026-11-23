@@ -219,7 +219,15 @@ final class AppModel: ObservableObject {
                 recordingCameraBeauty.brightness,
                 recordingCameraBeauty.warmth,
                 recordingCameraBeauty.contrast,
-                recordingCameraBeauty.clarity].allSatisfy({ $0 == 0 }) {
+                recordingCameraBeauty.clarity,
+                recordingCameraBeauty.faceSlimming,
+                recordingCameraBeauty.jawline,
+                recordingCameraBeauty.eyeEnlarge,
+                recordingCameraBeauty.noseWidth,
+                recordingCameraBeauty.lipFullness,
+                recordingCameraBeauty.nasolabialSoftening,
+                recordingCameraBeauty.browEyeDistance,
+                recordingCameraBeauty.chinLength].allSatisfy({ $0 == 0 }) {
                 recordingCameraBeauty = CameraBeautyPreset.natural.settings
             } else {
                 recordingCameraBeauty = recordingCameraBeauty.withCaptureMode(.beauty)

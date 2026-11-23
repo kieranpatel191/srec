@@ -1,5 +1,7 @@
+import CoreImage
 import XCTest
 @testable import RecorderCore
+@testable import SRECApp
 
 final class CameraBeautyGeometrySettingsTests: XCTestCase {
     func testGeometryValuesRoundTripAndEnableBeautyMode() throws {
@@ -34,5 +36,27 @@ final class CameraBeautyGeometrySettingsTests: XCTestCase {
         XCTAssertGreaterThan(CameraBeautyPreset.natural.settings.faceSlimming, 0)
         XCTAssertGreaterThan(CameraBeautyPreset.cameraReady.settings.eyeEnlarge, 0)
         XCTAssertTrue(CameraBeautyPreset.cameraReady.settings.matches(.cameraReady))
+    }
+
+    func testRendererKeepsFiniteNonZeroOriginExtent() {
+        let sourceExtent = CGRect(x: 10, y: 20, width: 120, height: 96)
+        let source = CIImage(color: CIColor(red: 0.45, green: 0.35, blue: 0.3)).cropped(to: sourceExtent)
+        let region = CameraBeautyRenderer.FaceRegion(
+            bounds: CGRect(x: 0.2, y: 0.18, width: 0.6, height: 0.68),
+            protectedRegions: [
+                CGRect(x: 0.30, y: 0.58, width: 0.12, height: 0.06),
+                CGRect(x: 0.58, y: 0.58, width: 0.12, height: 0.06),
+                CGRect(x: 0.29, y: 0.67, width: 0.13, height: 0.04),
+                CGRect(x: 0.58, y: 0.67, width: 0.13, height: 0.04),
+                CGRect(x: 0.42, y: 0.35, width: 0.16, height: 0.08),
+            ],
+            landmarks: [CGRect(x: 0.44, y: 0.48, width: 0.08, height: 0.08)]
+        )
+        let settings = CameraBeautySettings(captureMode: .beauty, faceSlimming: 0.25,
+                                            eyeEnlarge: 0.2, noseWidth: 0.15,
+                                            lipFullness: 0.18, chinLength: 0.12)
+        let output = CameraBeautyRenderer.apply(to: source, settings: settings, regions: [region])
+        XCTAssertEqual(output.extent, sourceExtent)
+        XCTAssertNotNil(CIContext(options: [.cacheIntermediates: false]).createCGImage(output, from: sourceExtent))
     }
 }

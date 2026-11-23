@@ -196,8 +196,29 @@ final class AppModel: ObservableObject {
         didSet {
             UserDefaults.standard.set(try? JSONEncoder().encode(recordingCameraBeauty), forKey: "recording.camera-beauty")
             cameraBeautyPreviewProcessor.setSettings(recordingCameraBeauty)
-            if phase == .recording || phase == .preparing { project.camera.beauty = recordingCameraBeauty }
+            if phase == .setup || phase == .preparing {
+                captureSetup.setCameraBeautyMode(recordingCameraBeauty.captureMode)
+            }
+            if phase == .preparing { project.camera.beauty = recordingCameraBeauty }
         }
+    }
+
+    var recordingCameraBeautyPreset: CameraBeautyPreset {
+        if recordingCameraBeauty.matches(.natural) { return .natural }
+        if recordingCameraBeauty.matches(.cameraReady) { return .cameraReady }
+        return .custom
+    }
+
+    func setRecordingCameraBeautyEnabled(_ enabled: Bool) {
+        recordingCameraBeauty = recordingCameraBeauty.withCaptureMode(enabled ? .beauty : .original)
+    }
+
+    func applyRecordingCameraBeautyPreset(_ preset: CameraBeautyPreset) {
+        guard preset != .custom else {
+            setRecordingCameraBeautyEnabled(true)
+            return
+        }
+        recordingCameraBeauty = preset.settings
     }
     @Published var editorSessionID = UUID()
     @Published var editorContextRevision: UInt64 = 0
@@ -577,7 +598,12 @@ final class AppModel: ObservableObject {
                 let customTitle = recordingTitleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !customTitle.isEmpty { project.title = String(customTitle.prefix(120)) }
                 project.camera.isMirrored = recordingCameraMirrored
-                project.camera.beauty = recordingCameraBeauty
+                // Snapshot the explicit capture choice into the project. The
+                // sliders remain reusable, while this take records whether
+                // the camera was intended to be original or beautified.
+                project.camera.beauty = recordingCameraBeauty.withCaptureMode(
+                    plan.configuration.cameraBeautyMode
+                )
                 let session = try ProjectStore.createSession(
                     preferredTitle: project.title,
                     createdAt: recordingCreatedAt

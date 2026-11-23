@@ -382,6 +382,13 @@ final class CaptureSetupController: ObservableObject {
         publishConfiguration(updated)
     }
 
+    func setCameraBeautyMode(_ mode: CameraBeautyCaptureMode) {
+        guard configuration.recordsCamera else { return }
+        var updated = configuration
+        updated.cameraBeautyMode = mode
+        publishConfiguration(updated)
+    }
+
     @discardableResult
     func clearCamera(ifMatching deviceID: String?) -> Bool {
         guard configuration.cameraDeviceID == deviceID else { return false }

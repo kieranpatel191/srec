@@ -89,13 +89,7 @@ struct RecorderInputPopover: View {
                     }
                     .padding(.horizontal, 10).padding(.top, 6)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(appLocalized("美颜")).font(.appUI(size: 12, weight: .semibold))
-                        .foregroundStyle(RecorderStyle.muted)
-                    beautySlider("磨皮", value: $model.recordingCameraBeauty.smoothing)
-                    beautySlider("美白", value: $model.recordingCameraBeauty.whitening)
-                }
-                .padding(.horizontal, 10).padding(.vertical, 10)
+                cameraBeautyControls
                 Button {
                     withAnimation(RecorderMotion.settle) { expandedResolution.toggle() }
                 } label: {
@@ -125,6 +119,64 @@ struct RecorderInputPopover: View {
                 }
             }
         }
+    }
+
+    private var cameraBeautyControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(appLocalized("镜头效果"))
+                    .font(.appUI(size: 12, weight: .semibold))
+                    .foregroundStyle(RecorderStyle.muted)
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { model.recordingCameraBeauty.captureMode == .beauty },
+                    set: { model.setRecordingCameraBeautyEnabled($0) }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .accessibilityLabel(appLocalized("录制时使用美颜"))
+            }
+            if model.recordingCameraBeauty.captureMode == .beauty {
+                HStack(spacing: 6) {
+                    beautyPresetButton(.natural)
+                    beautyPresetButton(.cameraReady)
+                }
+                Text(String(format: appLocalized("当前：%@ · 录制与导出沿用此效果"), model.recordingCameraBeautyPreset.label))
+                    .font(.appUI(size: 11))
+                    .foregroundStyle(RecorderStyle.faint)
+                beautySlider("磨皮", value: $model.recordingCameraBeauty.smoothing)
+                beautySlider("提亮", value: $model.recordingCameraBeauty.whitening)
+            } else {
+                Text(appLocalized("录制原始摄像头画面，不应用美颜"))
+                    .font(.appUI(size: 11))
+                    .foregroundStyle(RecorderStyle.faint)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 10)
+        .disabled(model.phase != .setup)
+    }
+
+    private func beautyPresetButton(_ preset: CameraBeautyPreset) -> some View {
+        let selected = model.recordingCameraBeautyPreset == preset
+        return Button {
+            model.applyRecordingCameraBeautyPreset(preset)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(preset.label).font(.appUI(size: 11, weight: .semibold))
+                Text(preset.detail).font(.appUI(size: 9)).lineLimit(1)
+            }
+            .foregroundStyle(selected ? RecorderStyle.onPrimary : RecorderStyle.mediaInk)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8).padding(.vertical, 7)
+            .background(
+                selected ? RecorderStyle.primaryFill : RecorderStyle.well,
+                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+            )
+        }
+        .buttonStyle(RecorderPlainPressButtonStyle())
+        .accessibilityLabel(appLocalized(preset.label))
+        .accessibilityValue(selected ? appLocalized("已选择") : "")
     }
 
     private func previewButton(_ symbol: String, title: String, active: Bool, action: @escaping () -> Void) -> some View {

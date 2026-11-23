@@ -190,6 +190,10 @@ public struct CaptureConfiguration: Codable, Equatable, Sendable {
     public var cameraDeviceName: String?
     /// nil lets AVFoundation negotiate both format and native cadence.
     public var cameraCaptureResolution: CameraCaptureResolution?
+    /// The user's explicit choice for the camera track. Beauty settings are
+    /// snapshotted into the project when recording starts so a take cannot
+    /// silently change mode halfway through.
+    public var cameraBeautyMode: CameraBeautyCaptureMode
 
     public init(
         source: CaptureSource = .display,
@@ -215,7 +219,8 @@ public struct CaptureConfiguration: Codable, Equatable, Sendable {
         recordsCamera: Bool = false,
         cameraDeviceID: String? = nil,
         cameraDeviceName: String? = nil,
-        cameraCaptureResolution: CameraCaptureResolution? = nil
+        cameraCaptureResolution: CameraCaptureResolution? = nil,
+        cameraBeautyMode: CameraBeautyCaptureMode = .original
     ) {
         self.source = source
         self.displayID = displayID
@@ -241,6 +246,7 @@ public struct CaptureConfiguration: Codable, Equatable, Sendable {
         self.cameraDeviceID = cameraDeviceID
         self.cameraDeviceName = cameraDeviceName
         self.cameraCaptureResolution = cameraCaptureResolution
+        self.cameraBeautyMode = cameraBeautyMode
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -266,6 +272,7 @@ public struct CaptureConfiguration: Codable, Equatable, Sendable {
         case cameraDeviceID
         case cameraDeviceName
         case cameraCaptureResolution
+        case cameraBeautyMode
         case captureCodec
         case captureResolutionLimit
     }
@@ -308,6 +315,10 @@ public struct CaptureConfiguration: Codable, Equatable, Sendable {
             CameraCaptureResolution.self,
             forKey: .cameraCaptureResolution
         )
+        cameraBeautyMode = try container.decodeIfPresent(
+            CameraBeautyCaptureMode.self,
+            forKey: .cameraBeautyMode
+        ) ?? .original
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -339,6 +350,7 @@ public struct CaptureConfiguration: Codable, Equatable, Sendable {
         try container.encodeIfPresent(cameraDeviceID, forKey: .cameraDeviceID)
         try container.encodeIfPresent(cameraDeviceName, forKey: .cameraDeviceName)
         try container.encodeIfPresent(cameraCaptureResolution, forKey: .cameraCaptureResolution)
+        try container.encode(cameraBeautyMode, forKey: .cameraBeautyMode)
     }
 }
 

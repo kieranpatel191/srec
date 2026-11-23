@@ -1072,6 +1072,9 @@ extension AppModel {
         cameraPreviewTask?.cancel()
         cameraPreviewTask = nil
         captureSetup.setCamera(device)
+        if device != nil {
+            captureSetup.setCameraBeautyMode(recordingCameraBeauty.captureMode)
+        }
         cameraRuntimeFormat = nil
         refreshAvailableCameraResolutions(deviceUniqueID: device?.id)
         saveCameraPreference(device)

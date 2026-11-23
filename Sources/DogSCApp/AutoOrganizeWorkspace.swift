@@ -459,6 +459,7 @@ struct AutoOrganizeWorkspace: View {
     @State private var applied = false
     @State private var draftRecord: AutoOrganizeDraftStore.Record?
     @State private var draftToken: UUID?
+    @State private var evidenceTrace: AutoOrganizeEvidenceTrace?
 
     private var groupedSections: [(AutoOrganizeSection, [AutoOrganizePlanItem])] {
         guard let plan else { return [] }
@@ -701,6 +702,21 @@ struct AutoOrganizeWorkspace: View {
                 }
                 if !row.detail.isEmpty { Text(row.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                 if !row.evidence.isEmpty { Text(row.evidence).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            if let currentPlan = plan {
+                let trace = AutoOrganizeEvidenceResolver.trace(for: row, plan: currentPlan)
+                Button {
+                    evidenceTrace = trace
+                } label: {
+                    Image(systemName: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(EditorTheme.secondaryText)
+                }
+                .buttonStyle(.plain)
+                .help(appLocalized("查看为什么安排和来源证据"))
+                .popover(item: $evidenceTrace) { trace in
+                    AutoOrganizeEvidenceInspector(trace: trace)
+                }
             }
         }
         .padding(.vertical, 6)

@@ -183,12 +183,25 @@ enum CameraBeautyRenderer {
     private static func apply(to source: CIImage, settings: CameraBeautySettings, faceMask: CIImage,
                               regions: [FaceRegion]) -> CIImage {
         let extent = source.extent
-        // The face boundary excludes the room. A union of YCbCr and HSL
-        // colour masks further protects hair, clothing and highlights within
-        // that boundary while retaining a wider range of skin tones.
+        // The geometric face mask is the source of truth for the render. A
+        // colour classifier can be useful as a confidence signal, but using
+        // it as a hard gate makes ordinary webcam white balance turn every
+        // beauty slider into a no-op. Edge protection below keeps eyes, brows
+        // and lip lines intact without sacrificing visible adjustments. The
+        // confidence image is clipped by the face boundary and used only for
+        // edge-aware smoothing. Tonal and local effects still use the face
+        // boundary as their final mask so they cannot disappear in mixed light.
         let skin = skinColorMask(for: source)
-        let skinMask = faceMask.applyingFilter("CIMultiplyCompositing", parameters: [
-            kCIInputBackgroundImageKey: skin
+        let skinFloor = skin.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: 0.45, y: 0, z: 0, w: 0),
+            "inputGVector": CIVector(x: 0, y: 0.45, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: 0.45, w: 0),
+            "inputBiasVector": CIVector(x: 0.55, y: 0.55, z: 0.55, w: 0)
+        ]).cropped(to: extent)
+        let black = CIImage(color: .black).cropped(to: extent)
+        let skinMask = skinFloor.applyingFilter("CIBlendWithMask", parameters: [
+            kCIInputBackgroundImageKey: black,
+            kCIInputMaskImageKey: faceMask
         ]).cropped(to: extent)
         let warped = applyGeometry(to: source, settings: settings, regions: regions)
         let geometryBase: CIImage
@@ -252,8 +265,13 @@ enum CameraBeautyRenderer {
         // Keep the geometry result as the background. The skin mask protects
         // eyes, brows and lips from tonal smoothing, while their geometry
         // remains visible instead of being painted back from the raw frame.
+        // Keep the geometric face boundary as the final compositing mask. The
+        // local treatment has already been composited into `adjusted`, and
+        // using a confidence-only mask here would erase a valid local result
+        // whenever the webcam's colour model is uncertain.
+        let finalMask = faceMask
         return adjusted.applyingFilter("CIBlendWithMask", parameters: [
-            kCIInputBackgroundImageKey: geometryBase, kCIInputMaskImageKey: skinMask
+            kCIInputBackgroundImageKey: geometryBase, kCIInputMaskImageKey: finalMask
         ]).cropped(to: extent)
     }
 
@@ -288,16 +306,17 @@ enum CameraBeautyRenderer {
     /// low-saturation tones that a single YCbCr window can reject under mixed
     /// lighting. Taking the maximum of both maps avoids punching holes into
     /// the face mask when a webcam changes exposure.
-    private static func skinColorMask(for source: CIImage) -> CIImage {
+    static func skinColorMask(for source: CIImage) -> CIImage {
         let ycbcr = source.applyingFilter("CIColorCube", parameters: [
             "inputCubeDimension": 32, "inputCubeData": skinCube
         ])
         let hsl = source.applyingFilter("CIColorCube", parameters: [
             "inputCubeDimension": 32, "inputCubeData": hslSkinCube
         ])
-        return hsl.applyingFilter("CIMaxCompositing", parameters: [
+        let merged = hsl.applyingFilter("CIScreenBlendMode", parameters: [
             kCIInputBackgroundImageKey: ycbcr
-        ]).cropped(to: source.extent)
+        ])
+        return merged.cropped(to: source.extent)
     }
 
     /// Applies small, face-localized warps. Vision landmarks provide stable
@@ -390,8 +409,15 @@ enum CameraBeautyRenderer {
                 if !region.mesh.isEmpty,
                    let warped = localMeshWarp(result, center: point, radius: radius,
                                               displacement: CGPoint(
-                                                x: (facePoint.x - point.x) * scale * 0.25,
-                                                y: (facePoint.y - point.y) * scale * 0.25)) {
+                                                // CIWarpKernel samples the source at
+                                                // destination - displacement. Using the
+                                                // outward vector here makes positive
+                                                // feature amounts enlarge a feature, while
+                                                // the existing negative cheek/jaw amounts
+                                                // pull the face inward instead of pushing it
+                                                // wider. The old sign inverted both paths.
+                                                x: (point.x - facePoint.x) * scale * 0.85,
+                                                y: (point.y - facePoint.y) * scale * 0.85)) {
                     result = warped
                     return
                 }
@@ -487,7 +513,7 @@ enum CameraBeautyRenderer {
         ]).cropped(to: extent)
     }
 
-    private static func nasolabialMask(extent: CGRect, regions: [FaceRegion], strength: Double) -> CIImage? {
+    static func nasolabialMask(extent: CGRect, regions: [FaceRegion], strength: Double) -> CIImage? {
         guard !regions.isEmpty else { return nil }
         let size = analysisSize(for: extent)
         guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height),
@@ -496,27 +522,69 @@ enum CameraBeautyRenderer {
                                       bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
         context.setFillColor(gray: 0, alpha: 1)
         context.fill(CGRect(origin: .zero, size: size))
-        func pixels(_ rect: CGRect) -> CGRect {
-            CGRect(x: rect.minX * size.width, y: rect.minY * size.height,
-                   width: rect.width * size.width, height: rect.height * size.height)
+        func pixel(_ point: CGPoint) -> CGPoint {
+            CGPoint(x: point.x * size.width, y: point.y * size.height)
         }
-        context.setFillColor(gray: min(max(strength, 0), 1), alpha: 1)
+        func clamp(_ point: CGPoint, to face: CGRect) -> CGPoint {
+            CGPoint(x: min(max(point.x, face.minX), face.maxX),
+                    y: min(max(point.y, face.minY), face.maxY))
+        }
+        func mean(_ points: [CGPoint], fallback: CGPoint) -> CGPoint {
+            guard !points.isEmpty else { return fallback }
+            return CGPoint(x: points.map(\.x).reduce(0, +) / CGFloat(points.count),
+                           y: points.map(\.y).reduce(0, +) / CGFloat(points.count))
+        }
+        let amount = CGFloat(min(max(strength, 0), 1))
+        context.setStrokeColor(gray: amount, alpha: 1)
+        context.setLineCap(.round)
         for region in regions {
-            guard region.protectedRegions.count > 4 else { continue }
-            let lips = pixels(region.protectedRegions[4])
-            guard !lips.isNull, lips.width > 0, lips.height > 0 else { continue }
-            let spread = max(lips.width * 1.8, 8)
-            let height = max(lips.height * 3.2, 8)
-            let left = CGRect(x: lips.midX - spread * 1.35, y: lips.midY + lips.height * 0.1,
-                              width: spread, height: height)
-            let right = CGRect(x: lips.midX + spread * 0.35, y: lips.midY + lips.height * 0.1,
-                               width: spread, height: height)
-            context.fillEllipse(in: left)
-            context.fillEllipse(in: right)
+            let face = region.bounds.insetBy(dx: -0.015, dy: -0.015)
+            guard face.width > 0, face.height > 0 else { continue }
+            var lips = region.mesh.lips
+            if lips.isEmpty, region.protectedRegions.count > 4 {
+                let rect = region.protectedRegions[4]
+                if !rect.isNull, rect.width > 0, rect.height > 0 {
+                    lips = [CGPoint(x: rect.minX, y: rect.midY),
+                            CGPoint(x: rect.maxX, y: rect.midY)]
+                }
+            }
+            guard !lips.isEmpty else { continue }
+            var nose = region.mesh.nose + region.mesh.noseCrest
+            if nose.isEmpty, let landmark = region.landmarks.first, !landmark.isNull {
+                nose = [CGPoint(x: landmark.midX, y: landmark.midY)]
+            }
+            let mouthCenter = mean(lips, fallback: CGPoint(x: face.midX, y: face.midY))
+            let noseCenter = mean(nose, fallback: CGPoint(x: face.midX,
+                                                            y: mouthCenter.y + face.height * 0.18))
+            let leftMouth = lips.min(by: { $0.x < $1.x }) ?? mouthCenter
+            let rightMouth = lips.max(by: { $0.x < $1.x }) ?? mouthCenter
+            let verticalSpan = max(abs(noseCenter.y - mouthCenter.y), face.height * 0.18)
+            let upperY = max(noseCenter.y, mouthCenter.y)
+            let lowerY = min(noseCenter.y, mouthCenter.y)
+            let startY = upperY - verticalSpan * 0.10
+            let endY = lowerY + verticalSpan * 0.08
+            let noseHalfWidth = max(face.width * 0.055, abs(rightMouth.x - leftMouth.x) * 0.13)
+            let leftStart = clamp(CGPoint(x: noseCenter.x - noseHalfWidth, y: startY), to: face)
+            let rightStart = clamp(CGPoint(x: noseCenter.x + noseHalfWidth, y: startY), to: face)
+            let leftEnd = clamp(CGPoint(x: leftMouth.x + face.width * 0.045, y: endY), to: face)
+            let rightEnd = clamp(CGPoint(x: rightMouth.x - face.width * 0.045, y: endY), to: face)
+            let leftControl = CGPoint(x: (leftStart.x + leftEnd.x) * 0.5 - face.width * 0.035,
+                                      y: (leftStart.y + leftEnd.y) * 0.5)
+            let rightControl = CGPoint(x: (rightStart.x + rightEnd.x) * 0.5 + face.width * 0.035,
+                                       y: (rightStart.y + rightEnd.y) * 0.5)
+            context.setLineWidth(max(4, min(16, face.width * size.width * 0.035)))
+            context.beginPath()
+            context.move(to: pixel(leftStart))
+            context.addQuadCurve(to: pixel(leftEnd), control: pixel(leftControl))
+            context.strokePath()
+            context.beginPath()
+            context.move(to: pixel(rightStart))
+            context.addQuadCurve(to: pixel(rightEnd), control: pixel(rightControl))
+            context.strokePath()
         }
         guard let image = context.makeImage() else { return nil }
         return CIImage(cgImage: image).clampedToExtent()
-            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: max(size.width, size.height) * 0.012])
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: max(size.width, size.height) * 0.008])
             .cropped(to: CGRect(origin: .zero, size: size))
             .transformed(by: CGAffineTransform(scaleX: extent.width / size.width, y: extent.height / size.height))
             .transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY))

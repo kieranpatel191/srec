@@ -109,7 +109,7 @@ enum CameraBeautyRenderer {
         let geometryBase: CIImage
         if !regions.isEmpty,
            let fullFaceMask = Self.faceMask(extent: extent, regions: regions.map({
-               FaceRegion(bounds: $0.bounds, opacity: $0.opacity)
+               FaceRegion(bounds: $0.bounds, faceContour: $0.faceContour, opacity: $0.opacity)
            })) {
             geometryBase = warped.applyingFilter("CIBlendWithMask", parameters: [
                 kCIInputBackgroundImageKey: source,

@@ -72,4 +72,21 @@ final class CameraBeautyGeometrySettingsTests: XCTestCase {
         XCTAssertEqual(preview.extent.width, 640, accuracy: 0.5)
         XCTAssertEqual(preview.extent.height, 360, accuracy: 0.5)
     }
+
+    func testRectangleFallbackAddsOnlyMissingFaceRegions() {
+        let known = CameraBeautyRenderer.FaceRegion(bounds: CGRect(x: 0.1, y: 0.1, width: 0.25, height: 0.25))
+        let merged = CameraBeautyRenderer.mergeRectangleFallback([
+            CGRect(x: 0.11, y: 0.11, width: 0.24, height: 0.24),
+            CGRect(x: 0.62, y: 0.2, width: 0.2, height: 0.3)
+        ], with: [known])
+        XCTAssertEqual(merged.count, 2)
+        XCTAssertEqual(merged[1].protectedRegions.count, 0)
+        XCTAssertEqual(merged[1].faceContour.count, 0)
+    }
+
+    func testBlankFrameDetectionFallsBackSafely() {
+        let blank = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: 640, height: 360))
+        let result = CameraBeautyRenderer.detectFaces(in: blank, context: CIContext(options: [.cacheIntermediates: false]))
+        XCTAssertTrue(result.isEmpty)
+    }
 }

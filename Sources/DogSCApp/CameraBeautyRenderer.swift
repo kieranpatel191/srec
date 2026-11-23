@@ -48,31 +48,63 @@ enum CameraBeautyRenderer {
         let request = VNDetectFaceLandmarksRequest()
         let handler = VNImageRequestHandler(ciImage: thumbnail, orientation: .up, options: [.ciContext: context])
         do { try handler.perform([request]) } catch { return [] }
-        return (request.results ?? []).map { face in
-            let features = [face.landmarks?.leftEye, face.landmarks?.rightEye,
-                            face.landmarks?.leftEyebrow, face.landmarks?.rightEyebrow,
-                            face.landmarks?.outerLips]
-            func rect(for region: VNFaceLandmarkRegion2D?) -> CGRect {
-                guard let points = region?.normalizedPoints, !points.isEmpty else { return .null }
-                let xs = points.map(\.x), ys = points.map(\.y)
-                let box = face.boundingBox
-                return CGRect(x: box.minX + (xs.min() ?? 0) * box.width,
-                              y: box.minY + (ys.min() ?? 0) * box.height,
-                              width: ((xs.max() ?? 0) - (xs.min() ?? 0)) * box.width,
-                              height: ((ys.max() ?? 0) - (ys.min() ?? 0)) * box.height)
-                    .insetBy(dx: -box.width * 0.035, dy: -box.height * 0.025)
-            }
-            let geometry = [face.landmarks?.nose, face.landmarks?.noseCrest]
-                .map(rect(for:)).filter { !$0.isNull }
-            let contour = face.landmarks?.faceContour?.normalizedPoints.map { point in
-                CGPoint(x: face.boundingBox.minX + point.x * face.boundingBox.width,
-                        y: face.boundingBox.minY + point.y * face.boundingBox.height)
-            } ?? []
-            return FaceRegion(bounds: face.boundingBox,
-                              protectedRegions: features.map(rect(for:)),
-                              landmarks: geometry,
-                              faceContour: contour)
+        let landmarkResults = request.results ?? []
+        let regions = landmarkResults.compactMap(faceRegion(from:))
+        guard regions.count != landmarkResults.count || regions.isEmpty else { return regions }
+
+        let rectangleRequest = VNDetectFaceRectanglesRequest()
+        do { try handler.perform([rectangleRequest]) } catch { return regions }
+        return mergeRectangleFallback(rectangleRequest.results?.map(\.boundingBox) ?? [], with: regions)
+    }
+
+    private static func faceRegion(from face: VNFaceObservation) -> FaceRegion? {
+        let features = [face.landmarks?.leftEye, face.landmarks?.rightEye,
+                        face.landmarks?.leftEyebrow, face.landmarks?.rightEyebrow,
+                        face.landmarks?.outerLips]
+        let geometryRegions = [face.landmarks?.nose, face.landmarks?.noseCrest]
+        let contourRegion = face.landmarks?.faceContour
+        let hasLandmarks = (features + geometryRegions + [contourRegion]).contains {
+            guard let points = $0?.normalizedPoints else { return false }
+            return !points.isEmpty
         }
+        guard hasLandmarks else { return nil }
+        func rect(for region: VNFaceLandmarkRegion2D?) -> CGRect {
+            guard let points = region?.normalizedPoints, !points.isEmpty else { return .null }
+            let xs = points.map(\.x), ys = points.map(\.y)
+            let box = face.boundingBox
+            return CGRect(x: box.minX + (xs.min() ?? 0) * box.width,
+                          y: box.minY + (ys.min() ?? 0) * box.height,
+                          width: ((xs.max() ?? 0) - (xs.min() ?? 0)) * box.width,
+                          height: ((ys.max() ?? 0) - (ys.min() ?? 0)) * box.height)
+                .insetBy(dx: -box.width * 0.035, dy: -box.height * 0.025)
+        }
+        let geometry = geometryRegions.map(rect(for:)).filter { !$0.isNull }
+        let contour = contourRegion?.normalizedPoints.map { point in
+            CGPoint(x: face.boundingBox.minX + point.x * face.boundingBox.width,
+                    y: face.boundingBox.minY + point.y * face.boundingBox.height)
+        } ?? []
+        return FaceRegion(bounds: face.boundingBox,
+                          protectedRegions: features.map(rect(for:)),
+                          landmarks: geometry,
+                          faceContour: contour)
+    }
+
+    /// Adds rectangle-only observations for faces whose landmarks are
+    /// temporarily unavailable. The overlap check prevents duplicate faces.
+    static func mergeRectangleFallback(_ bounds: [CGRect], with regions: [FaceRegion]) -> [FaceRegion] {
+        var merged = regions
+        for bound in bounds where bound.width > 0 && bound.height > 0 {
+            let duplicate = merged.contains { existing in
+                let intersection = existing.bounds.intersection(bound)
+                guard !intersection.isNull else { return false }
+                let overlap = intersection.width * intersection.height
+                let smaller = min(existing.bounds.width * existing.bounds.height,
+                                  bound.width * bound.height)
+                return smaller > 0 && overlap / smaller > 0.35
+            }
+            if !duplicate { merged.append(FaceRegion(bounds: bound)) }
+        }
+        return merged
     }
 
     private static let masks = FaceMasks()
@@ -102,7 +134,7 @@ enum CameraBeautyRenderer {
         let skin = source.applyingFilter("CIColorCube", parameters: [
             "inputCubeDimension": 32, "inputCubeData": skinCube
         ])
-        let mask = faceMask.applyingFilter("CIMultiplyCompositing", parameters: [
+        let skinMask = faceMask.applyingFilter("CIMultiplyCompositing", parameters: [
             kCIInputBackgroundImageKey: skin
         ]).cropped(to: extent)
         let warped = applyGeometry(to: source, settings: settings, regions: regions)
@@ -121,8 +153,10 @@ enum CameraBeautyRenderer {
         var adjusted = geometryBase
         if settings.smoothing > 0 {
             let smooth = frequencySeparatedSmooth(adjusted, strength: settings.smoothing, extent: extent)
-            adjusted = adjusted.applyingFilter("CIDissolveTransition", parameters: [
-                kCIInputTargetImageKey: smooth, kCIInputTimeKey: settings.smoothing * 0.85
+            let protected = detailProtectedMask(skinMask, source: adjusted,
+                                                strength: settings.smoothing, extent: extent)
+            adjusted = smooth.applyingFilter("CIBlendWithMask", parameters: [
+                kCIInputBackgroundImageKey: adjusted, kCIInputMaskImageKey: protected
             ])
         }
         if settings.nasolabialSoftening > 0,
@@ -166,7 +200,34 @@ enum CameraBeautyRenderer {
         // eyes, brows and lips from tonal smoothing, while their geometry
         // remains visible instead of being painted back from the raw frame.
         return adjusted.applyingFilter("CIBlendWithMask", parameters: [
-            kCIInputBackgroundImageKey: geometryBase, kCIInputMaskImageKey: mask
+            kCIInputBackgroundImageKey: geometryBase, kCIInputMaskImageKey: skinMask
+        ]).cropped(to: extent)
+    }
+
+    /// Derives a soft edge-protection layer from the current image. The mask
+    /// stays in the skin region, while eyes, brows, lip lines and hair edges
+    /// retain more of their original detail. This is deliberately expressed
+    /// with Core Image filters so preview, recording and export share it.
+    private static func detailProtectedMask(_ baseMask: CIImage, source: CIImage,
+                                            strength: Double, extent: CGRect) -> CIImage {
+        let edges = source.clampedToExtent().applyingFilter("CIEdges", parameters: [
+            kCIInputIntensityKey: 1.0,
+            kCIInputRadiusKey: 1.0 + strength * 0.8
+        ]).cropped(to: extent)
+        let inverted = edges.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: -0.34, y: -0.34, z: -0.34, w: 0),
+            "inputGVector": CIVector(x: -0.34, y: -0.34, z: -0.34, w: 0),
+            "inputBVector": CIVector(x: -0.34, y: -0.34, z: -0.34, w: 0),
+            "inputBiasVector": CIVector(x: 1, y: 1, z: 1, w: 0)
+        ]).applyingFilter("CIColorClamp", parameters: [
+            "inputMinComponents": CIVector(x: 0.28 + (1 - strength) * 0.20,
+                                             y: 0.28 + (1 - strength) * 0.20,
+                                             z: 0.28 + (1 - strength) * 0.20,
+                                             w: 1),
+            "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1)
+        ]).cropped(to: extent)
+        return baseMask.applyingFilter("CIMultiplyCompositing", parameters: [
+            kCIInputBackgroundImageKey: inverted
         ]).cropped(to: extent)
     }
 

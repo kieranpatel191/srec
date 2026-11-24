@@ -1,7 +1,9 @@
 import CoreImage
 import CoreVideo
 import Foundation
+import MediaPipeTasksVision
 import MediaPipeTasksVisionFaceLandmarker
+import simd
 
 enum CameraBeautyFaceProviderMode: String, Sendable {
     case automatic
@@ -43,15 +45,7 @@ final class CameraBeautyMediaPipeProvider: CameraBeautyFaceProvider, @unchecked 
 
     init() {
         guard MediaPipeFaceTrackingSupport.isAvailable else { return }
-        tracker = try? MediaPipeFaceTrackingFactory.makeTracker(configuration: .init(
-            numberOfFaces: 1,
-            minimumDetectionConfidence: 0.55,
-            minimumPresenceConfidence: 0.55,
-            minimumTrackingConfidence: 0.55,
-            outputsBlendShapes: true,
-            outputsTransform: true,
-            inferenceBackend: .cpu
-        ))
+        tracker = Self.makeTracker()
     }
 
     func reset() {
@@ -61,15 +55,31 @@ final class CameraBeautyMediaPipeProvider: CameraBeautyFaceProvider, @unchecked 
             tracker = nil
             return
         }
-        tracker = try? MediaPipeFaceTrackingFactory.makeTracker(configuration: .init(
-            numberOfFaces: 1,
-            minimumDetectionConfidence: 0.55,
-            minimumPresenceConfidence: 0.55,
-            minimumTrackingConfidence: 0.55,
-            outputsBlendShapes: true,
-            outputsTransform: true,
-            inferenceBackend: .cpu
-        ))
+        tracker = Self.makeTracker()
+    }
+
+    private static func makeTracker() -> (any FaceLandmarkTracking)? {
+        guard MediaPipeFaceTrackingSupport.isAvailable,
+              let modelPath = modelPath() else { return nil }
+        return try? LocalMediaPipeFaceLandmarkTracker(modelPath: modelPath)
+    }
+
+    private static func modelPath() -> String? {
+        let relativePath = "MediaPipe_MediaPipeTasksVisionFaceLandmarker.bundle/Models/face_landmarker.task"
+        let candidates = [
+            Bundle.main.resourceURL?.appendingPathComponent(relativePath),
+            Bundle.main.bundleURL.appendingPathComponent("Contents/Resources").appendingPathComponent(relativePath),
+        ].compactMap { $0 }
+        if let packaged = candidates.first(where: { FileManager.default.fileExists(atPath: $0.path) }) {
+            return packaged.path
+        }
+#if DEBUG
+        // XCTest runs from a test bundle, so it has no SREC.app resource directory.
+        // Keep that development-only fallback while release builds stay self-contained.
+        return try? FaceLandmarkerModel.url.path
+#else
+        return nil
+#endif
     }
 
     func detect(in image: CIImage, context: CIContext, time: TimeInterval)
@@ -171,3 +181,65 @@ final class CameraBeautyMediaPipeProvider: CameraBeautyFaceProvider, @unchecked 
         )
     }
 }
+
+#if arch(arm64)
+private final class LocalMediaPipeFaceLandmarkTracker: FaceLandmarkTracking, @unchecked Sendable {
+    private let landmarker: FaceLandmarker
+    private let lock = NSLock()
+
+    init(modelPath: String) throws {
+        let options = FaceLandmarkerOptions()
+        options.baseOptions.modelAssetPath = modelPath
+        options.baseOptions.delegate = .CPU
+        options.runningMode = .video
+        options.numFaces = 1
+        options.minFaceDetectionConfidence = 0.55
+        options.minFacePresenceConfidence = 0.55
+        options.minTrackingConfidence = 0.55
+        options.outputFaceBlendshapes = true
+        options.outputFacialTransformationMatrixes = true
+        landmarker = try FaceLandmarker(options: options)
+    }
+
+    func detect(
+        in pixelBuffer: CVPixelBuffer,
+        timestampInMilliseconds: Int
+    ) throws -> FaceLandmarkResult {
+        let image = try MPImage(pixelBuffer: pixelBuffer)
+        lock.lock()
+        defer { lock.unlock() }
+        let result = try landmarker.detect(
+            videoFrame: image,
+            timestampInMilliseconds: timestampInMilliseconds
+        )
+        return Self.convert(result)
+    }
+
+    private static func convert(_ result: FaceLandmarkerResult) -> FaceLandmarkResult {
+        FaceLandmarkResult(faces: result.faceLandmarks.indices.map { index in
+            let landmarks = result.faceLandmarks[index].map { SIMD3($0.x, $0.y, $0.z) }
+            let blendShapes = result.faceBlendshapes.indices.contains(index)
+                ? result.faceBlendshapes[index].categories.reduce(into: [FaceBlendShape: Float]()) { values, category in
+                    guard let name = category.categoryName,
+                          let shape = FaceBlendShape(rawValue: name) else { return }
+                    values[shape] = category.score
+                }
+                : [:]
+            let transform = result.facialTransformationMatrixes.indices.contains(index)
+                ? Self.transform(result.facialTransformationMatrixes[index])
+                : nil
+            return DetectedFace(landmarks: landmarks, blendShapes: blendShapes, transform: transform)
+        })
+    }
+
+    private static func transform(_ matrix: TransformMatrix) -> simd_float4x4? {
+        guard matrix.rows == 4, matrix.columns == 4 else { return nil }
+        return simd_float4x4(columns: (
+            SIMD4(matrix.data[0], matrix.data[1], matrix.data[2], matrix.data[3]),
+            SIMD4(matrix.data[4], matrix.data[5], matrix.data[6], matrix.data[7]),
+            SIMD4(matrix.data[8], matrix.data[9], matrix.data[10], matrix.data[11]),
+            SIMD4(matrix.data[12], matrix.data[13], matrix.data[14], matrix.data[15])
+        ))
+    }
+}
+#endif

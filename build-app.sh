@@ -72,8 +72,7 @@ done
 ditto "$sparkle_source" "$app/Contents/Frameworks/Sparkle.framework"
 ditto "$mediapipe_source" "$app/Contents/Frameworks/MediaPipeTasksVision.framework"
 ditto "$mediapipe_resource" "$app/Contents/Resources/MediaPipe_MediaPipeTasksVisionFaceLandmarker.bundle"
-ditto "$mediapipe_resource" "$app/MediaPipe_MediaPipeTasksVisionFaceLandmarker.bundle"
-cat > "$app/MediaPipe_MediaPipeTasksVisionFaceLandmarker.bundle/Info.plist" <<'PLIST'
+cat > "$app/Contents/Resources/MediaPipe_MediaPipeTasksVisionFaceLandmarker.bundle/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -91,8 +90,6 @@ cat > "$app/MediaPipe_MediaPipeTasksVisionFaceLandmarker.bundle/Info.plist" <<'P
 </dict>
 </plist>
 PLIST
-cp "$app/MediaPipe_MediaPipeTasksVisionFaceLandmarker.bundle/Info.plist" \
-  "$app/Contents/Resources/MediaPipe_MediaPipeTasksVisionFaceLandmarker.bundle/Info.plist"
 
 framework="$app/Contents/Frameworks/Sparkle.framework"
 framework_version="$framework/Versions/B"

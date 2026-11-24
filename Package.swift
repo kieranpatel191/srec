@@ -47,6 +47,7 @@ let package = Package(
             dependencies: [
                 "RecorderCore",
                 .product(name: "Sparkle", package: "Sparkle"),
+                .product(name: "MediaPipeTasksVision", package: "mediapipe"),
                 .product(name: "MediaPipeTasksVisionFaceLandmarker", package: "mediapipe"),
             ],
             path: "Sources/DogSCApp",

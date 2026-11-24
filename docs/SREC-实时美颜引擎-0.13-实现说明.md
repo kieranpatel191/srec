@@ -5,9 +5,10 @@
 SREC 现在内置 `vcamapp/mediapipe` 0.0.16 的 macOS 桥接，使用 CPU XNNPACK
 Face Landmarker 输出 478 个 Face Mesh 点、52 个 blendshape 和人脸变换结果。预览、
 录制分析、编辑器预览和导出共用 `CameraBeautyFaceProvider` 协议，默认选择
-`automatic`。模型不可用、初始化失败或单帧漏检时立即回到 Vision，录制不因可选后端
-失败而中断。需要 A/B 或回滚时可以通过 `SREC_FACE_PROVIDER=vision` 强制使用 Vision，
-也可以设置为 `mediapipe` 做单独验证。
+`automatic`。发布包把模型放在 `Contents/Resources`，SREC 显式从 App 资源目录加载，
+不会依赖开发机的 `.build` 路径。模型不可用、初始化失败或单帧漏检时立即回到 Vision，
+录制不因可选后端失败而中断。需要 A/B 或回滚时可以通过 `SREC_FACE_PROVIDER=vision`
+强制使用 Vision，也可以设置为 `mediapipe` 做单独验证。
 
 478 点会随 `FaceRegion` 进入连续跟踪与诊断链，诊断面板显示真实网格点数量和当前
 provider。当前美颜渲染继续使用已有的特征级局部网格变形、五官保护区和肤色遮罩，
@@ -16,8 +17,8 @@ provider。当前美颜渲染继续使用已有的特征级局部网格变形、
 
 同一份 85 帧真人摄像头素材的本机 A/B 结果如下。MediaPipe 人脸命中率 97.65%，平均
 478 点，52 个 blendshape，变换结果 83/85 帧，网格连续率 100%，边界抖动 p95 为
-0.62%，分析耗时 p50 约 7.2 ms、p95 约 8.7 ms，满足 30 FPS 分析预算。Vision 的
-命中率为 95.29%，分析耗时 p95 约 36.4 ms。时间戳保持单调，Vision 回退路径可用。
+0.62%，分析耗时 p50 约 7.0 ms、p95 约 7.2 ms，满足 30 FPS 分析预算。Vision 的
+命中率为 95.29%，分析耗时 p95 约 36.3 ms。时间戳保持单调，Vision 回退路径可用。
 报告位于 `.tmp/beauty-0.13-real-camera/mediapipe-ab-report.json`。
 
 ## 0.13.3 实时录制链修复

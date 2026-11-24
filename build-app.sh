@@ -34,7 +34,8 @@ swift build -c release -j "${SREC_BUILD_JOBS:-10}" --product srec-mcp
 binary_dir="$(swift build -c release --show-bin-path)"
 sparkle_source="$project_root/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
 mediapipe_source="$project_root/.build/artifacts/mediapipe/MediaPipeTasksVision/MediaPipeTasksVision.xcframework/macos-arm64_x86_64/MediaPipeTasksVision.framework"
-[[ -f "$binary_dir/SREC" && -d "$sparkle_source" && -d "$mediapipe_source" ]]
+mediapipe_resource="$binary_dir/MediaPipe_MediaPipeTasksVisionFaceLandmarker.bundle"
+[[ -f "$binary_dir/SREC" && -d "$sparkle_source" && -d "$mediapipe_source" && -d "$mediapipe_resource" ]]
 
 staging_dir="$(mktemp -d "${TMPDIR:-/tmp/}srec-build.XXXXXX")"
 trap 'rm -rf "$staging_dir"' EXIT
@@ -70,6 +71,7 @@ done
 (cd "$app/Contents/Resources/Fonts" && shasum -a 256 -c SHA256SUMS)
 ditto "$sparkle_source" "$app/Contents/Frameworks/Sparkle.framework"
 ditto "$mediapipe_source" "$app/Contents/Frameworks/MediaPipeTasksVision.framework"
+ditto "$mediapipe_resource" "$app/Contents/Resources/MediaPipe_MediaPipeTasksVisionFaceLandmarker.bundle"
 
 framework="$app/Contents/Frameworks/Sparkle.framework"
 framework_version="$framework/Versions/B"

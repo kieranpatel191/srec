@@ -72,6 +72,24 @@ done
 ditto "$sparkle_source" "$app/Contents/Frameworks/Sparkle.framework"
 ditto "$mediapipe_source" "$app/Contents/Frameworks/MediaPipeTasksVision.framework"
 ditto "$mediapipe_resource" "$app/Contents/Resources/MediaPipe_MediaPipeTasksVisionFaceLandmarker.bundle"
+cat > "$app/Contents/Resources/MediaPipe_MediaPipeTasksVisionFaceLandmarker.bundle/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>local.srec.mediapipe.face-landmarker</string>
+    <key>CFBundleName</key>
+    <string>MediaPipe Face Landmarker Resources</string>
+    <key>CFBundlePackageType</key>
+    <string>BNDL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.0.16</string>
+    <key>CFBundleVersion</key>
+    <string>16</string>
+</dict>
+</plist>
+PLIST
 
 framework="$app/Contents/Frameworks/Sparkle.framework"
 framework_version="$framework/Versions/B"

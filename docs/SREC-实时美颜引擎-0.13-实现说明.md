@@ -1,4 +1,24 @@
-# SREC 实时美颜引擎 0.13
+# SREC 实时美颜引擎 0.14
+
+## 0.14.0 MediaPipe 高密度 provider
+
+SREC 现在内置 `vcamapp/mediapipe` 0.0.16 的 macOS 桥接，使用 CPU XNNPACK
+Face Landmarker 输出 478 个 Face Mesh 点、52 个 blendshape 和人脸变换结果。预览、
+录制分析、编辑器预览和导出共用 `CameraBeautyFaceProvider` 协议，默认选择
+`automatic`。模型不可用、初始化失败或单帧漏检时立即回到 Vision，录制不因可选后端
+失败而中断。需要 A/B 或回滚时可以通过 `SREC_FACE_PROVIDER=vision` 强制使用 Vision，
+也可以设置为 `mediapipe` 做单独验证。
+
+478 点会随 `FaceRegion` 进入连续跟踪与诊断链，诊断面板显示真实网格点数量和当前
+provider。当前美颜渲染继续使用已有的特征级局部网格变形、五官保护区和肤色遮罩，
+高密度点首先用于稳定跟踪、质量诊断和后续表情感知变形，避免在首个高密度版本里改变
+已验证的渲染观感。
+
+同一份 85 帧真人摄像头素材的本机 A/B 结果如下。MediaPipe 人脸命中率 97.65%，平均
+478 点，52 个 blendshape，变换结果 83/85 帧，网格连续率 100%，边界抖动 p95 为
+0.62%，分析耗时 p50 约 7.2 ms、p95 约 8.7 ms，满足 30 FPS 分析预算。Vision 的
+命中率为 95.29%，分析耗时 p95 约 36.4 ms。时间戳保持单调，Vision 回退路径可用。
+报告位于 `.tmp/beauty-0.13-real-camera/mediapipe-ab-report.json`。
 
 ## 0.13.3 实时录制链修复
 
@@ -46,7 +66,7 @@ Mesh 连续率 100%、平均 69 个网格点、边界抖动 p95 为 0.97%、分�
 - `ctbot000/face-beautifier` 采用 MIT，参考了局部网格 falloff、YCbCr 回退、频率分离和纹理回混思路。SREC 重新实现了这些公式，未复制其 JavaScript runtime。
 - `phpinside/obs-beauty-filter` 采用 MIT，参考了 YCrCb 遮罩、保边平滑和细节增强思路。Windows/Python 运行时没有随 App 分发。
 - `arraypress/swift-face-beauty` 采用 MIT，但当前版本要求 macOS 26，无法直接作为 macOS 14 的 SwiftPM 依赖。其数据模型和 CIWarpKernel 方向保留到后续可替换 provider。
-- `vcamapp/mediapipe` 0.0.16 提供 macOS 14 的 Apache-2.0 MediaPipe 二进制桥接，包体约 24 MB，模型约 3.7 MB。本版先保留 Vision 作为稳定默认后端，MediaPipe 作为后续可选 provider，不让外部模型下载阻塞首次启动。MediaPipe 的 478 点和 52 个 blendshape 更适合下一阶段精细五官 provider，但必须先通过 CPU、温升、内存和侧脸 A/B 门禁，不能把它当成同步录制瓶颈的替代修复。
+- `vcamapp/mediapipe` 0.0.16 提供 macOS 14 的 Apache-2.0 MediaPipe 二进制桥接，包体约 24 MB，模型约 3.7 MB。本版随 App 固定打包，首次启动不需要下载或额外安装。默认使用 CPU XNNPACK，GPU 没有作为默认路径，避免 Apple Silicon 上的后端回归影响稳定性。
 
 研究来源：
 
@@ -58,4 +78,4 @@ Mesh 连续率 100%、平均 69 个网格点、边界抖动 p95 为 0.97%、分�
 
 ## 已知边界
 
-Vision 提供的是 Apple 2D landmarks，不是 MediaPipe 478 点模型。矩形回退帧仍使用 CIBumpDistortion 兼容路径。后续可在不改 UI、录制时间戳和渲染协议的前提下替换 `CameraBeautyTracker` 的 provider。
+矩形回退帧仍使用 CIBumpDistortion 兼容路径。MediaPipe 的 478 点当前用于连续跟踪和诊断，局部变形仍以特征级网格为准。侧脸、强遮挡、极端逆光和真实硬件温升还需要更长时间的设备实测，不能由这段 3 秒素材单独代表。

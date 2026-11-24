@@ -110,7 +110,9 @@ final class DirectExportPipeline: @unchecked Sendable {
     private var frameIndex = 0
     private var currentCameraPixelBuffer: CVPixelBuffer?
     private var currentCameraSourceID: UUID?
-    private let cameraBeautyTracker = CameraBeautyTracker()
+    private let cameraBeautyTracker = CameraBeautyTracker(
+        provider: CameraBeautyFaceProviderFactory.make()
+    )
     /// Consecutive transient backpressure failures (append / pixel pool).
     /// Reset on every successful append; a sustained run terminates the job
     /// instead of busy-looping inside readiness callbacks.

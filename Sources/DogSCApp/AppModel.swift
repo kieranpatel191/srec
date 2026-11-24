@@ -294,7 +294,8 @@ final class AppModel: ObservableObject {
     lazy var cameraBeautyPreviewProcessor: CameraBeautyPreviewProcessor = {
         let processor = CameraBeautyPreviewProcessor(
             sinks: [cameraPreviewController.frameSink, configurationCameraFrameSink],
-            settings: recordingCameraBeauty
+            settings: recordingCameraBeauty,
+            provider: CameraBeautyFaceProviderFactory.make()
         )
         processor.setDiagnosticsHandler { [weak self] snapshot in
             Task { @MainActor [weak self] in
@@ -694,7 +695,8 @@ final class AppModel: ObservableObject {
                             to: session.cameraRecordingURL,
                             deviceUniqueID: plan.configuration.cameraDeviceID,
                             captureResolution: plan.configuration.cameraCaptureResolution,
-                            beautySettings: project.camera.beauty
+                            beautySettings: project.camera.beauty,
+                            beautyProvider: CameraBeautyFaceProviderFactory.make()
                         )
                         guard recordingRuns.isCurrent(run.id) else { return }
                         recordingRuns.markStarted(.camera, for: run.id)

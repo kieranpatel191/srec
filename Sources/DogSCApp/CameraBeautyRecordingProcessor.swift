@@ -8,15 +8,16 @@ import RecorderCore
 /// the current frame passes through unchanged rather than stalling capture.
 final class CameraBeautyRecordingProcessor: @unchecked Sendable {
     private let settings: CameraBeautySettings
-    private let analysisWorker = CameraBeautyAnalysisWorker(maxResultAge: 0.15)
+    private let analysisWorker: CameraBeautyAnalysisWorker
     private let lock = NSLock()
     private var pool: CVPixelBufferPool?
     private var poolSize = CGSize.zero
     private lazy var profile = try? CoreImageFrameColorProfile(contract: .sdrDesktop)
     private lazy var context = profile?.makeContext(cacheIntermediates: false)
 
-    init(settings: CameraBeautySettings) {
+    init(settings: CameraBeautySettings, provider: CameraBeautyFaceProvider? = nil) {
         self.settings = settings
+        self.analysisWorker = CameraBeautyAnalysisWorker(maxResultAge: 0.15, provider: provider)
     }
 
     func process(_ sample: CMSampleBuffer) -> CMSampleBuffer? {

@@ -27,6 +27,10 @@ let package = Package(
             url: "https://github.com/sparkle-project/Sparkle",
             exact: "2.9.4"
         ),
+        .package(
+            url: "https://github.com/vcamapp/mediapipe.git",
+            exact: "0.0.16"
+        ),
     ],
     targets: [
         .testTarget(
@@ -43,6 +47,7 @@ let package = Package(
             dependencies: [
                 "RecorderCore",
                 .product(name: "Sparkle", package: "Sparkle"),
+                .product(name: "MediaPipeTasksVisionFaceLandmarker", package: "mediapipe"),
             ],
             path: "Sources/DogSCApp",
             resources: [.embedInCode("Brand/SRECMark.svg"), .embedInCode("Brand/SOPCComparison.html"),

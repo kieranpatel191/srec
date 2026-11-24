@@ -2,6 +2,18 @@ import CoreImage
 import Foundation
 import Vision
 
+/// A face provider owns its own temporal model and converts analysis frames
+/// into the normalized `FaceRegion` representation used by the renderer.
+/// Vision remains the zero-dependency default. MediaPipe implements this same
+/// boundary so provider A/B tests never fork the rendering or recording path.
+protocol CameraBeautyFaceProvider: AnyObject, Sendable {
+    var name: String { get }
+    var isAvailable: Bool { get }
+    func detect(in image: CIImage, context: CIContext, time: TimeInterval)
+        -> [CameraBeautyRenderer.FaceRegion]
+    func reset()
+}
+
 struct CameraBeautyFrame: Sendable {
     struct Identity: Equatable, Sendable {
         let sourceID: UUID?
@@ -54,6 +66,7 @@ struct CameraBeautyContinuity {
                 }
                 next.landmarks = region.landmarks
                 next.faceContour = region.faceContour
+                next.landmarkPoints = region.landmarkPoints
                 next.mesh = region.mesh
                 tracks[index].target = next
                 tracks[index].lastDetection = time
@@ -135,9 +148,13 @@ struct CameraBeautyContinuity {
             CGPoint(x: bounds.minX + (point.x - b.minX) / b.width * bounds.width,
                     y: bounds.minY + (point.y - b.minY) / b.height * bounds.height)
         }
+        result.landmarkPoints = blendPoints(old.landmarkPoints, target.landmarkPoints,
+                                            oldBounds: a, targetBounds: b,
+                                            resultBounds: bounds, alpha: featureAlpha)
         result.mesh = stabilizeMesh(old.mesh, target: target.mesh,
                                     oldBounds: a, targetBounds: b, resultBounds: bounds,
                                     alpha: featureAlpha)
+        result.blendShapes = target.blendShapes
         return result
     }
 
@@ -167,7 +184,25 @@ struct CameraBeautyContinuity {
             nose: blend(old.nose, target.nose),
             noseCrest: blend(old.noseCrest, target.noseCrest),
             lips: blend(old.lips, target.lips),
-            contour: blend(old.contour, target.contour))
+            contour: blend(old.contour, target.contour),
+            densePoints: blendPoints(old.densePoints, target.densePoints,
+                                     oldBounds: oldBounds, targetBounds: targetBounds,
+                                     resultBounds: resultBounds, alpha: alpha))
+    }
+
+    private static func blendPoints(_ old: [CGPoint], _ target: [CGPoint],
+                                    oldBounds: CGRect, targetBounds: CGRect,
+                                    resultBounds: CGRect, alpha: Double) -> [CGPoint] {
+        guard !target.isEmpty else { return remapPoints(old, from: oldBounds, to: resultBounds) }
+        guard !old.isEmpty, old.count == target.count else {
+            return remapPoints(target, from: targetBounds, to: resultBounds)
+        }
+        let remappedOld = remapPoints(old, from: oldBounds, to: targetBounds)
+        let blended = zip(remappedOld, target).map { lhs, rhs in
+            CGPoint(x: lhs.x + (rhs.x - lhs.x) * alpha,
+                    y: lhs.y + (rhs.y - lhs.y) * alpha)
+        }
+        return remapPoints(blended, from: targetBounds, to: resultBounds)
     }
 
     private static func remapPoints(_ points: [CGPoint], from old: CGRect, to new: CGRect) -> [CGPoint] {
@@ -206,6 +241,7 @@ struct CameraBeautyContinuity {
             CGPoint(x: bounds.minX + ($0.x - old.minX) / old.width * bounds.width,
                     y: bounds.minY + ($0.y - old.minY) / old.height * bounds.height)
         }
+        result.landmarkPoints = remapPoints(region.landmarkPoints, from: old, to: bounds)
         result.mesh = CameraBeautyRenderer.FacialMesh(
             leftEye: remapPoints(region.mesh.leftEye, from: old, to: bounds),
             rightEye: remapPoints(region.mesh.rightEye, from: old, to: bounds),
@@ -214,7 +250,8 @@ struct CameraBeautyContinuity {
             nose: remapPoints(region.mesh.nose, from: old, to: bounds),
             noseCrest: remapPoints(region.mesh.noseCrest, from: old, to: bounds),
             lips: remapPoints(region.mesh.lips, from: old, to: bounds),
-            contour: remapPoints(region.mesh.contour, from: old, to: bounds))
+            contour: remapPoints(region.mesh.contour, from: old, to: bounds),
+            densePoints: remapPoints(region.mesh.densePoints, from: old, to: bounds))
         return result
     }
 }
@@ -235,9 +272,16 @@ final class CameraBeautyTracker: @unchecked Sendable {
     private var lastSource: CIImage?
     private var lastRegions: [CameraBeautyRenderer.FaceRegion] = []
     private let detect: (CIImage, CIContext) -> [CameraBeautyRenderer.FaceRegion]
+    private let provider: CameraBeautyFaceProvider?
 
     init(detect: @escaping (CIImage, CIContext) -> [CameraBeautyRenderer.FaceRegion] = CameraBeautyRenderer.detectFaces) {
         self.detect = detect
+        self.provider = nil
+    }
+
+    init(provider: CameraBeautyFaceProvider?) {
+        self.detect = CameraBeautyRenderer.detectFaces
+        self.provider = provider
     }
 
     func reset() {
@@ -255,7 +299,10 @@ final class CameraBeautyTracker: @unchecked Sendable {
         lastDetection = -.infinity
         lastSource = nil
         lastRegions = []
+        provider?.reset()
     }
+
+    var providerName: String { provider?.name ?? "Vision Face Mesh" }
 
     func regions(for source: CIImage, frame: CameraBeautyFrame) -> [CameraBeautyRenderer.FaceRegion] {
         lock.lock(); defer { lock.unlock() }
@@ -297,7 +344,15 @@ final class CameraBeautyTracker: @unchecked Sendable {
         }
         var detected: [CameraBeautyRenderer.FaceRegion]?
         if frame.time - lastDetection >= 0.12 {
-            detected = detect(image, context)
+            if let provider, provider.isAvailable {
+                let result = provider.detect(in: image, context: context, time: frame.time)
+                // A provider can be initialized successfully and still return
+                // no face for a frame. Vision remains the safety net for
+                // transient model misses and camera changes.
+                detected = result.isEmpty ? detect(image, context) : result
+            } else {
+                detected = detect(image, context)
+            }
             lastDetection = frame.time
         }
         let faces = continuity.update(at: frame.time, detected: detected, tracked: tracked)

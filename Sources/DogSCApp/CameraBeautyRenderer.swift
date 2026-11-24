@@ -20,11 +20,14 @@ enum CameraBeautyRenderer {
         var noseCrest: [CGPoint] = []
         var lips: [CGPoint] = []
         var contour: [CGPoint] = []
+        /// Dense provider mesh in normalized image coordinates. MediaPipe
+        /// Face Landmarker normally supplies 478 points.
+        var densePoints: [CGPoint] = []
 
         var isEmpty: Bool {
             leftEye.isEmpty && rightEye.isEmpty && leftEyebrow.isEmpty &&
             rightEyebrow.isEmpty && nose.isEmpty && noseCrest.isEmpty &&
-            lips.isEmpty && contour.isEmpty
+            lips.isEmpty && contour.isEmpty && densePoints.isEmpty
         }
     }
 
@@ -35,6 +38,15 @@ enum CameraBeautyRenderer {
         /// Face contour points in image-normalized coordinates. Keeping the
         /// polygon alongside the box lets masks follow the jaw and cheeks.
         var faceContour: [CGPoint] = []
+        /// Optional expression coefficients from a high-density provider.
+        /// Vision regions leave this empty, while MediaPipe supplies the
+        /// normalized ARKit blendshape channels for diagnostics and future
+        /// expression-aware warps.
+        var blendShapes: [String: Double] = [:]
+        /// Full normalized mesh points when the provider exposes them.
+        /// MediaPipe Face Landmarker supplies 478 points. Vision keeps this
+        /// empty and continues to use the feature-specific mesh below.
+        var landmarkPoints: [CGPoint] = []
         var opacity: Double = 1
         var mesh: FacialMesh = .init()
 
@@ -42,12 +54,16 @@ enum CameraBeautyRenderer {
              protectedRegions: [CGRect] = [],
              landmarks: [CGRect] = [],
              faceContour: [CGPoint] = [],
+             blendShapes: [String: Double] = [:],
+             landmarkPoints: [CGPoint] = [],
              opacity: Double = 1,
              mesh: FacialMesh = .init()) {
             self.bounds = bounds
             self.protectedRegions = protectedRegions
             self.landmarks = landmarks
             self.faceContour = faceContour
+            self.blendShapes = blendShapes
+            self.landmarkPoints = landmarkPoints
             self.opacity = opacity
             self.mesh = mesh
         }

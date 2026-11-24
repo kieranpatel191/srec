@@ -1,6 +1,15 @@
 {
-  "originHash" : "334be747f79b10b5faec9492b74958199ccb4dbb0ffc394d234329559334f23b",
+  "originHash" : "9f9eb767834e7dded5a6fb2b7c828f1cc47aa8b4c2d289e99733041b6496c9f5",
   "pins" : [
+    {
+      "identity" : "mediapipe",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/vcamapp/mediapipe.git",
+      "state" : {
+        "revision" : "dde2ea0b5a5ff242a86105759ad4e4e9c0faf167",
+        "version" : "0.0.16"
+      }
+    },
     {
       "identity" : "sparkle",
       "kind" : "remoteSourceControl",

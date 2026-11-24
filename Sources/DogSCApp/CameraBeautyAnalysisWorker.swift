@@ -72,12 +72,14 @@ final class CameraBeautyAnalysisWorker: @unchecked Sendable {
     private var scheduled = false
     private var generation: UInt64 = 0
     private var latest: Result?
-    private var tracker = CameraBeautyTracker()
+    private let tracker: CameraBeautyTracker
     private var snapshot = CameraBeautyDiagnosticsSnapshot()
     private var diagnosticsHandler: (@Sendable (CameraBeautyDiagnosticsSnapshot) -> Void)?
 
-    init(maxResultAge: TimeInterval = 0.45) {
+    init(maxResultAge: TimeInterval = 0.45, provider: CameraBeautyFaceProvider? = nil) {
         self.maxResultAge = min(max(maxResultAge, 0.05), 0.45)
+        self.tracker = provider.map(CameraBeautyTracker.init(provider:)) ?? CameraBeautyTracker()
+        self.snapshot.provider = tracker.providerName
     }
 
     func setDiagnosticsHandler(_ handler: (@Sendable (CameraBeautyDiagnosticsSnapshot) -> Void)?) {
@@ -95,12 +97,15 @@ final class CameraBeautyAnalysisWorker: @unchecked Sendable {
         latest = nil
         scheduled = false
         snapshot = CameraBeautyDiagnosticsSnapshot()
+        snapshot.provider = tracker.providerName
         let handler = diagnosticsHandler
         lock.unlock()
         queue.async { [weak self] in
             guard let self else { return }
             self.tracker.reset()
-            handler?(CameraBeautyDiagnosticsSnapshot())
+            var resetSnapshot = CameraBeautyDiagnosticsSnapshot()
+            resetSnapshot.provider = self.tracker.providerName
+            handler?(resetSnapshot)
         }
     }
 
@@ -176,10 +181,11 @@ final class CameraBeautyAnalysisWorker: @unchecked Sendable {
                 snapshot.processedFrames += 1
                 snapshot.faceCount = regions.count
                 snapshot.meshPointCount = regions.reduce(0) { total, region in
-                    total + region.mesh.leftEye.count + region.mesh.rightEye.count
+                    total + max(region.landmarkPoints.count, region.mesh.densePoints.count,
+                        region.mesh.leftEye.count + region.mesh.rightEye.count
                         + region.mesh.leftEyebrow.count + region.mesh.rightEyebrow.count
                         + region.mesh.nose.count + region.mesh.noseCrest.count
-                        + region.mesh.lips.count + region.mesh.contour.count
+                        + region.mesh.lips.count + region.mesh.contour.count)
                 }
                 snapshot.analysisMilliseconds = elapsed
                 snapshot.analysisFramesPerSecond = elapsed > 0 ? 1000 / elapsed : 0

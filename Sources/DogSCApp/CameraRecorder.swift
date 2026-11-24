@@ -239,7 +239,8 @@ final class CameraRecorder: NSObject,
         capturesDeviceAudio: Bool = false,
         captureResolution: CameraCaptureResolution? = nil,
         captureCodec: CaptureCodec = .h264,
-        beautySettings: CameraBeautySettings? = nil
+        beautySettings: CameraBeautySettings? = nil,
+        beautyProvider: CameraBeautyFaceProvider? = nil
     ) async throws {
         guard await requestPermission() else {
             throw CameraRecorderError.permissionDenied(role.displayName)
@@ -286,7 +287,11 @@ final class CameraRecorder: NSObject,
                         cameraDiagnostics.beginRecording()
                         sampleWriterOutputURL = outputURL
                         recordingVideoProcessor = beautySettings
-                            .flatMap { $0.isEnabled ? CameraBeautyRecordingProcessor(settings: $0) : nil }
+                            .flatMap {
+                                $0.isEnabled
+                                    ? CameraBeautyRecordingProcessor(settings: $0, provider: beautyProvider)
+                                    : nil
+                            }
                         deviceAudioWriter = audioWriter
                         deviceVideoURL = role == .iosDevice ? outputURL : nil
                         deviceLastAudioTime = nil

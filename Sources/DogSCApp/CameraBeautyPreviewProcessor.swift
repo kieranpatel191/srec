@@ -17,11 +17,13 @@ final class CameraBeautyPreviewProcessor: @unchecked Sendable {
     private lazy var context = profile?.makeContext(cacheIntermediates: false)
     private var pool: CVPixelBufferPool?
     private var poolSize = CGSize.zero
-    private let analysisWorker = CameraBeautyAnalysisWorker()
+    private let analysisWorker: CameraBeautyAnalysisWorker
 
-    init(sinks: [ImmediateCameraPreviewFrameSink], settings: CameraBeautySettings) {
+    init(sinks: [ImmediateCameraPreviewFrameSink], settings: CameraBeautySettings,
+         provider: CameraBeautyFaceProvider? = nil) {
         self.sinks = sinks
         self.settings = settings
+        self.analysisWorker = CameraBeautyAnalysisWorker(provider: provider)
     }
 
     func setDiagnosticsHandler(_ handler: (@Sendable (CameraBeautyDiagnosticsSnapshot) -> Void)?) {

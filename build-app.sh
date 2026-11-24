@@ -33,7 +33,8 @@ swift build -c release -j "${SREC_BUILD_JOBS:-10}" --product SREC
 swift build -c release -j "${SREC_BUILD_JOBS:-10}" --product srec-mcp
 binary_dir="$(swift build -c release --show-bin-path)"
 sparkle_source="$project_root/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
-[[ -f "$binary_dir/SREC" && -d "$sparkle_source" ]]
+mediapipe_source="$project_root/.build/artifacts/mediapipe/MediaPipeTasksVision/MediaPipeTasksVision.xcframework/macos-arm64_x86_64/MediaPipeTasksVision.framework"
+[[ -f "$binary_dir/SREC" && -d "$sparkle_source" && -d "$mediapipe_source" ]]
 
 staging_dir="$(mktemp -d "${TMPDIR:-/tmp/}srec-build.XXXXXX")"
 trap 'rm -rf "$staging_dir"' EXIT
@@ -68,6 +69,7 @@ for localized_info in "$app/Contents/Resources/"*.lproj/InfoPlist.strings; do
 done
 (cd "$app/Contents/Resources/Fonts" && shasum -a 256 -c SHA256SUMS)
 ditto "$sparkle_source" "$app/Contents/Frameworks/Sparkle.framework"
+ditto "$mediapipe_source" "$app/Contents/Frameworks/MediaPipeTasksVision.framework"
 
 framework="$app/Contents/Frameworks/Sparkle.framework"
 framework_version="$framework/Versions/B"
@@ -78,6 +80,8 @@ codesign --force --options runtime --preserve-metadata=entitlements --sign "$sig
 for component in "$framework_version/Autoupdate" "$framework_version/Updater.app" "$framework"; do
   codesign --force --options runtime --sign "$signing_identity" "$component"
 done
+codesign --force --options runtime --sign "$signing_identity" \
+  "$app/Contents/Frameworks/MediaPipeTasksVision.framework"
 codesign --force --options runtime --sign "$signing_identity" "$app/Contents/MacOS/srec-mcp"
 codesign --force --options runtime --entitlements Resources/SREC.entitlements \
   --sign "$signing_identity" "$app"

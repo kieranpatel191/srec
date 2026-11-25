@@ -44,7 +44,7 @@ typedef enum lumina_param {
     LUMINA_FACE_NARROW,          /**< narrower face */
     LUMINA_CHEEKBONE,            /**< slimmer cheekbones */
     LUMINA_JAW,                  /**< slimmer jaw */
-    LUMINA_NOSE,                 /**< nose width, 0.5 = unchanged, lower = slimmer */
+    LUMINA_NOSE,                 /**< nose width, 0.5 = unchanged, >0.5 = slimmer, <0.5 = wider */
     LUMINA_FOREHEAD,             /**< forehead height, 0.5 = unchanged */
     LUMINA_SHRINK_HEAD,          /**< smaller head */
     LUMINA_WHITEN_TEETH,         /**< whiter teeth */
@@ -82,6 +82,25 @@ typedef enum lumina_param {
     LUMINA_ACC_EARS,    /**< lumina_acc_ears */
     LUMINA_ACC_NECK,    /**< lumina_acc_neck */
     LUMINA_ACC_MOUTH,   /**< lumina_acc_mouth */
+
+    /* Jianying / CapCut pro-retouch extensions */
+    LUMINA_REMOVE_TEAR_TROUGH,     /**< soften & fill nasojugal tear trough [0, 1] */
+    LUMINA_REMOVE_FOREHEAD_LINES,  /**< soften forehead & glabellar lines [0, 1] */
+    LUMINA_BRIGHTEN_EYES,          /**< clarify sclera & boost iris catchlight [0, 1] */
+    LUMINA_ROSY,                   /**< healthy rosy skin complexion [0, 1] */
+    LUMINA_EVEN_SKIN,              /**< even out blotchy facial skin tone [0, 1] */
+    LUMINA_V_FACE,                 /**< V-line lower mandible taper [0, 1] */
+    LUMINA_TEMPLE,                 /**< fill sunken temples [0, 1] */
+    LUMINA_CHIN_LENGTH,            /**< chin length, 0.5 = unchanged, <0.5 shorter, >0.5 longer */
+    LUMINA_NOSE_BRIDGE,            /**< narrower & higher-looking nasal bridge [0, 1] */
+    LUMINA_NOSE_LENGTH,            /**< nose tip length, 0.5 = unchanged, <0.5 upturned/shorter, >0.5 longer */
+    LUMINA_EYE_DISTANCE,           /**< inter-ocular spacing, 0.5 = unchanged, <0.5 closer, >0.5 wider */
+    LUMINA_EYE_ANGLE,              /**< outer eye corner tilt, 0.5 = unchanged, >0.5 upturned */
+    LUMINA_INNER_EYE_CORNER,       /**< open medial eye corners [0, 1] */
+    LUMINA_MOUTH_SMILE,            /**< lift mouth corners into natural smile [0, 1] */
+    LUMINA_LIP_PLUMP,              /**< fuller upper & lower lips [0, 1] */
+    LUMINA_MOUTH_SHRINK,           /**< smaller & more delicate mouth [0, 1] */
+    LUMINA_PHILTRUM_SHORTEN,       /**< shorten philtrum [0, 1] */
 
     LUMINA_PARAM_COUNT
 } lumina_param;

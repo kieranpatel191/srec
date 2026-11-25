@@ -191,8 +191,9 @@ struct RecorderInputPopover: View {
 
                 beautySlider("磨皮", value: $model.recordingCameraBeauty.smoothing)
                 beautySlider("美白", value: $model.recordingCameraBeauty.whitening)
+                beautySlider("祛鼻泪沟", value: $model.recordingCameraBeauty.removeTearTrough)
                 beautySlider("瘦脸", value: $model.recordingCameraBeauty.faceSlimming)
-                beautySlider("大眼", value: $model.recordingCameraBeauty.eyeEnlarge)
+                beautySlider("精致瘦鼻", value: $model.recordingCameraBeauty.noseWidth)
 
                 Button {
                     RecorderPopoverPresenter.shared.dismissAndPerform {
@@ -201,7 +202,7 @@ struct RecorderInputPopover: View {
                 } label: {
                     HStack(spacing: 6) {
                         EditorSymbol("sparkles", size: 11)
-                        Text("打开完整美颜工作台（滤镜 · 风格妆 · 五官 · 虚化 · 配饰）")
+                        Text("打开剪映级美颜工作台（去泪沟 · 五官精雕 · 滤镜 · 整妆）")
                             .font(.appUI(size: 11, weight: .semibold))
                             .lineLimit(1)
                         Spacer(minLength: 0)

@@ -45,6 +45,25 @@ struct LmParams {
     float whitenTeeth = 0.0f;
     float removePouch = 0.0f;
     float removeSmileFolds = 0.0f;
+    float removeTearTrough = 0.0f;
+    float removeForeheadLines = 0.0f;
+    float brightenEyes = 0.0f;
+    float rosy = 0.0f;
+    float evenSkin = 0.0f;
+
+    // 剪映级精细脸型与五官微调
+    float vFace = 0.0f;
+    float temple = 0.0f;
+    float chinLength = 0.5f;       ///< 0.5 为中性
+    float noseBridge = 0.0f;
+    float noseLength = 0.5f;       ///< 0.5 为中性
+    float eyeDistance = 0.5f;      ///< 0.5 为中性
+    float eyeAngle = 0.5f;         ///< 0.5 为中性
+    float innerEyeCorner = 0.0f;
+    float mouthSmile = 0.0f;
+    float lipPlump = 0.0f;
+    float mouthShrink = 0.0f;
+    float philtrumShorten = 0.0f;
 
     // 画质，0.5 为中性
     float qualityTemperature = 0.5f;

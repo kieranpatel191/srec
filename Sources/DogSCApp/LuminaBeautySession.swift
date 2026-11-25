@@ -324,28 +324,57 @@ final class LuminaBeautySession: @unchecked Sendable {
         }
         appliedSettings = settings
 
-        // 1. Skin
+        // 1. Skin & Facial Line Retouching
         lumina_set_param(engine, LUMINA_SMOOTH, Float(settings.smoothing))
         lumina_set_param(engine, LUMINA_WHITEN, Float(settings.whitening))
+        lumina_set_param(engine, LUMINA_ROSY, Float(settings.rosy))
+        lumina_set_param(engine, LUMINA_EVEN_SKIN, Float(settings.evenSkin))
         lumina_set_param(engine, LUMINA_SHARPEN, Float(settings.sharpen))
         lumina_set_param(engine, LUMINA_CLARITY, Float(settings.clarity))
         lumina_set_param(engine, LUMINA_WHITEN_TEETH, Float(settings.whitenTeeth))
         lumina_set_param(engine, LUMINA_REMOVE_POUCH, Float(settings.removePouch))
+        lumina_set_param(engine, LUMINA_REMOVE_TEAR_TROUGH, Float(settings.removeTearTrough))
         lumina_set_param(engine, LUMINA_REMOVE_SMILE_FOLDS, Float(settings.nasolabialSoftening))
+        lumina_set_param(engine, LUMINA_REMOVE_FOREHEAD_LINES, Float(settings.removeForeheadLines))
+        lumina_set_param(engine, LUMINA_BRIGHTEN_EYES, Float(settings.brightenEyes))
 
-        // 2. Face Reshape
-        lumina_set_param(engine, LUMINA_EYE_SIZE, Float(settings.eyeEnlarge))
+        // 2. Contour & Five Senses (Jianying / CapCut pro retouching)
         lumina_set_param(engine, LUMINA_FACE_SLIM, Float(settings.faceSlimming))
-        lumina_set_param(engine, LUMINA_FACE_NARROW, Float(max(settings.faceNarrow, settings.chinLength * 0.5)))
+        lumina_set_param(engine, LUMINA_V_FACE, Float(settings.vFace))
+        lumina_set_param(engine, LUMINA_FACE_NARROW, Float(settings.faceNarrow))
         lumina_set_param(engine, LUMINA_CHEEKBONE, Float(settings.cheekbone))
         lumina_set_param(engine, LUMINA_JAW, Float(settings.jawline))
-        // Nose: 0.5 neutral, lower = slimmer nose wings
-        let noseParam = max(0.0, min(1.0, 0.5 - settings.noseWidth * 0.5))
-        lumina_set_param(engine, LUMINA_NOSE, Float(noseParam))
+        lumina_set_param(engine, LUMINA_TEMPLE, Float(settings.templeFullness))
+        lumina_set_param(engine, LUMINA_SHRINK_HEAD, Float(settings.shrinkHead))
+
+        let chinDelta = abs(settings.chinLengthAdjust) > 0.001 ? settings.chinLengthAdjust : settings.chinLength * 0.5
+        let chinParam = max(0.0, min(1.0, 0.5 + chinDelta * 0.5))
+        lumina_set_param(engine, LUMINA_CHIN_LENGTH, Float(chinParam))
+
         let foreheadDelta = abs(settings.foreheadAdjust) > 0.001 ? settings.foreheadAdjust : settings.browEyeDistance * 0.5
         let foreheadParam = max(0.0, min(1.0, 0.5 + foreheadDelta * 0.5))
         lumina_set_param(engine, LUMINA_FOREHEAD, Float(foreheadParam))
-        lumina_set_param(engine, LUMINA_SHRINK_HEAD, Float(settings.shrinkHead))
+
+        // Nose: 0.5 = unchanged, >0.5 = slimmer/smaller nose wings (dragging slider right shrinks nose!)
+        let noseParam = max(0.0, min(1.0, 0.5 + settings.noseWidth * 0.5))
+        lumina_set_param(engine, LUMINA_NOSE, Float(noseParam))
+        lumina_set_param(engine, LUMINA_NOSE_BRIDGE, Float(settings.noseBridge))
+        let noseLenParam = max(0.0, min(1.0, 0.5 + settings.noseLengthAdjust * 0.5))
+        lumina_set_param(engine, LUMINA_NOSE_LENGTH, Float(noseLenParam))
+
+        // Eyes
+        lumina_set_param(engine, LUMINA_EYE_SIZE, Float(settings.eyeEnlarge))
+        lumina_set_param(engine, LUMINA_INNER_EYE_CORNER, Float(settings.innerEyeCorner))
+        let eyeDistParam = max(0.0, min(1.0, 0.5 + settings.eyeDistanceAdjust * 0.5))
+        lumina_set_param(engine, LUMINA_EYE_DISTANCE, Float(eyeDistParam))
+        let eyeAngleParam = max(0.0, min(1.0, 0.5 + settings.eyeAngleAdjust * 0.5))
+        lumina_set_param(engine, LUMINA_EYE_ANGLE, Float(eyeAngleParam))
+
+        // Lips & Philtrum
+        lumina_set_param(engine, LUMINA_MOUTH_SHRINK, Float(settings.mouthShrink))
+        lumina_set_param(engine, LUMINA_LIP_PLUMP, Float(settings.lipFullness))
+        lumina_set_param(engine, LUMINA_MOUTH_SMILE, Float(settings.mouthSmile))
+        lumina_set_param(engine, LUMINA_PHILTRUM_SHORTEN, Float(settings.philtrumShorten))
 
         // 3. Picture Quality (0.5 = unchanged)
         let tempParam = max(0.0, min(1.0, 0.5 + settings.warmth * 0.35))

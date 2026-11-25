@@ -295,11 +295,11 @@ public enum CameraBeautyPreset: String, Codable, CaseIterable, Identifiable, Sen
                 faceSlimming: 0.10,
                 jawline: 0.06,
                 eyeEnlarge: 0.06,
-                noseWidth: 0.04,
-                lipFullness: 0.03,
-                nasolabialSoftening: 0.16,
+                noseWidth: 0.08,
+                lipFullness: 0.06,
+                nasolabialSoftening: 0.18,
                 browEyeDistance: 0.02,
-                chinLength: 0.03,
+                chinLength: 0.0,
                 sharpen: 0.08,
                 whitenTeeth: 0.12,
                 removePouch: 0.22,
@@ -307,6 +307,15 @@ public enum CameraBeautyPreset: String, Codable, CaseIterable, Identifiable, Sen
                 cheekbone: 0.06,
                 foreheadAdjust: 0.0,
                 shrinkHead: 0.04,
+                removeTearTrough: 0.28,
+                removeForeheadLines: 0.12,
+                brightenEyes: 0.22,
+                rosy: 0.12,
+                evenSkin: 0.16,
+                vFace: 0.08,
+                templeFullness: 0.06,
+                noseBridge: 0.08,
+                mouthSmile: 0.06,
                 tintAdjust: 0.0,
                 saturationAdjust: 0.0,
                 filter: .clear,
@@ -319,27 +328,39 @@ public enum CameraBeautyPreset: String, Codable, CaseIterable, Identifiable, Sen
         case .cameraReady:
             CameraBeautySettings(
                 captureMode: .beauty,
-                smoothing: 0.66,
-                whitening: 0.40,
+                smoothing: 0.64,
+                whitening: 0.38,
                 brightness: 0.10,
                 warmth: 0.16,
                 contrast: 0.12,
                 clarity: 0.18,
-                faceSlimming: 0.42,
-                jawline: 0.32,
+                faceSlimming: 0.40,
+                jawline: 0.30,
                 eyeEnlarge: 0.28,
-                noseWidth: 0.22,
-                lipFullness: 0.12,
-                nasolabialSoftening: 0.42,
+                noseWidth: 0.26,
+                lipFullness: 0.20,
+                nasolabialSoftening: 0.44,
                 browEyeDistance: 0.06,
-                chinLength: 0.08,
+                chinLength: 0.0,
                 sharpen: 0.14,
                 whitenTeeth: 0.36,
                 removePouch: 0.46,
-                faceNarrow: 0.26,
-                cheekbone: 0.30,
+                faceNarrow: 0.24,
+                cheekbone: 0.28,
                 foreheadAdjust: 0.04,
                 shrinkHead: 0.18,
+                removeTearTrough: 0.56,
+                removeForeheadLines: 0.28,
+                brightenEyes: 0.42,
+                rosy: 0.24,
+                evenSkin: 0.32,
+                vFace: 0.28,
+                templeFullness: 0.18,
+                noseBridge: 0.26,
+                innerEyeCorner: 0.14,
+                mouthShrink: 0.12,
+                mouthSmile: 0.18,
+                philtrumShorten: 0.12,
                 tintAdjust: 0.0,
                 saturationAdjust: 0.0,
                 filter: .porcelain,
@@ -396,7 +417,15 @@ public struct CameraBeautyProfileStore: Sendable {
     public static func savedSettings(for slot: ModeSlot, in defaults: UserDefaults = .standard) -> CameraBeautySettings {
         let key = storageKey(for: slot)
         if let data = defaults.data(forKey: key),
-           let decoded = try? JSONDecoder().decode(CameraBeautySettings.self, from: data) {
+           var decoded = try? JSONDecoder().decode(CameraBeautySettings.self, from: data) {
+            if let rawDict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               rawDict["removeTearTrough"] == nil {
+                let upgradedDefault = slot.factoryDefault
+                decoded.removeTearTrough = upgradedDefault.removeTearTrough
+                decoded.brightenEyes = upgradedDefault.brightenEyes
+                decoded.rosy = upgradedDefault.rosy
+                decoded.evenSkin = upgradedDefault.evenSkin
+            }
             return decoded.withCaptureMode(.beauty)
         }
         return slot.factoryDefault
@@ -438,18 +467,34 @@ public struct CameraBeautySettings: Codable, Equatable, Sendable {
     public var sharpen: Double { didSet { sharpen = Self.strength(sharpen) } }
     public var whitenTeeth: Double { didSet { whitenTeeth = Self.strength(whitenTeeth) } }
     public var removePouch: Double { didSet { removePouch = Self.strength(removePouch) } }
+    public var removeTearTrough: Double { didSet { removeTearTrough = Self.strength(removeTearTrough) } }
+    public var removeForeheadLines: Double { didSet { removeForeheadLines = Self.strength(removeForeheadLines) } }
+    public var brightenEyes: Double { didSet { brightenEyes = Self.strength(brightenEyes) } }
+    public var rosy: Double { didSet { rosy = Self.strength(rosy) } }
+    public var evenSkin: Double { didSet { evenSkin = Self.strength(evenSkin) } }
 
-    // Face reshape (0...1, except signed adjustments in -1...1)
+    // Face reshape & Five senses (0...1, except signed adjustments in -1...1)
     public var faceSlimming: Double { didSet { faceSlimming = Self.strength(faceSlimming) } }
+    public var vFace: Double { didSet { vFace = Self.strength(vFace) } }
     public var faceNarrow: Double { didSet { faceNarrow = Self.strength(faceNarrow) } }
     public var cheekbone: Double { didSet { cheekbone = Self.strength(cheekbone) } }
     public var jawline: Double { didSet { jawline = Self.strength(jawline) } }
+    public var templeFullness: Double { didSet { templeFullness = Self.strength(templeFullness) } }
     public var eyeEnlarge: Double { didSet { eyeEnlarge = Self.strength(eyeEnlarge) } }
+    public var innerEyeCorner: Double { didSet { innerEyeCorner = Self.strength(innerEyeCorner) } }
+    public var eyeDistanceAdjust: Double { didSet { eyeDistanceAdjust = Self.bipolar(eyeDistanceAdjust) } }
+    public var eyeAngleAdjust: Double { didSet { eyeAngleAdjust = Self.bipolar(eyeAngleAdjust) } }
     public var noseWidth: Double { didSet { noseWidth = Self.strength(noseWidth) } }
+    public var noseBridge: Double { didSet { noseBridge = Self.strength(noseBridge) } }
+    public var noseLengthAdjust: Double { didSet { noseLengthAdjust = Self.bipolar(noseLengthAdjust) } }
     public var lipFullness: Double { didSet { lipFullness = Self.strength(lipFullness) } }
+    public var mouthShrink: Double { didSet { mouthShrink = Self.strength(mouthShrink) } }
+    public var mouthSmile: Double { didSet { mouthSmile = Self.strength(mouthSmile) } }
+    public var philtrumShorten: Double { didSet { philtrumShorten = Self.strength(philtrumShorten) } }
     public var nasolabialSoftening: Double { didSet { nasolabialSoftening = Self.strength(nasolabialSoftening) } }
     public var browEyeDistance: Double { didSet { browEyeDistance = Self.strength(browEyeDistance) } }
     public var chinLength: Double { didSet { chinLength = Self.strength(chinLength) } }
+    public var chinLengthAdjust: Double { didSet { chinLengthAdjust = Self.bipolar(chinLengthAdjust) } }
     public var foreheadAdjust: Double { didSet { foreheadAdjust = Self.bipolar(foreheadAdjust) } }
     public var shrinkHead: Double { didSet { shrinkHead = Self.strength(shrinkHead) } }
 
@@ -485,13 +530,19 @@ public struct CameraBeautySettings: Codable, Equatable, Sendable {
     public var hasActiveParameters: Bool {
         let positiveControls = [
             smoothing, whitening, brightness, warmth, contrast, clarity,
-            sharpen, whitenTeeth, removePouch,
-            faceSlimming, faceNarrow, cheekbone, jawline, eyeEnlarge,
-            noseWidth, lipFullness, nasolabialSoftening, browEyeDistance,
-            chinLength, shrinkHead,
+            sharpen, whitenTeeth, removePouch, removeTearTrough, removeForeheadLines,
+            brightenEyes, rosy, evenSkin,
+            faceSlimming, vFace, faceNarrow, cheekbone, jawline, templeFullness,
+            eyeEnlarge, innerEyeCorner, noseWidth, noseBridge,
+            lipFullness, mouthShrink, mouthSmile, philtrumShorten,
+            nasolabialSoftening, browEyeDistance, chinLength, shrinkHead,
         ]
         if positiveControls.contains(where: { $0 > 0.0001 }) { return true }
-        if abs(foreheadAdjust) > 0.001 || abs(tintAdjust) > 0.001 || abs(saturationAdjust) > 0.001 {
+        let signedControls = [
+            foreheadAdjust, chinLengthAdjust, noseLengthAdjust,
+            eyeDistanceAdjust, eyeAngleAdjust, tintAdjust, saturationAdjust,
+        ]
+        if signedControls.contains(where: { abs($0) > 0.001 }) {
             return true
         }
         if filter != .none && filterIntensity > 0.001 { return true }
@@ -540,6 +591,22 @@ public struct CameraBeautySettings: Codable, Equatable, Sendable {
         cheekbone: Double = 0,
         foreheadAdjust: Double = 0,
         shrinkHead: Double = 0,
+        removeTearTrough: Double = 0,
+        removeForeheadLines: Double = 0,
+        brightenEyes: Double = 0,
+        rosy: Double = 0,
+        evenSkin: Double = 0,
+        vFace: Double = 0,
+        templeFullness: Double = 0,
+        chinLengthAdjust: Double = 0,
+        noseBridge: Double = 0,
+        noseLengthAdjust: Double = 0,
+        innerEyeCorner: Double = 0,
+        eyeDistanceAdjust: Double = 0,
+        eyeAngleAdjust: Double = 0,
+        mouthShrink: Double = 0,
+        mouthSmile: Double = 0,
+        philtrumShorten: Double = 0,
         tintAdjust: Double = 0,
         saturationAdjust: Double = 0,
         filter: CameraBeautyFilter = .none,
@@ -581,6 +648,22 @@ public struct CameraBeautySettings: Codable, Equatable, Sendable {
         self.cheekbone = Self.strength(cheekbone)
         self.foreheadAdjust = Self.bipolar(foreheadAdjust)
         self.shrinkHead = Self.strength(shrinkHead)
+        self.removeTearTrough = Self.strength(removeTearTrough)
+        self.removeForeheadLines = Self.strength(removeForeheadLines)
+        self.brightenEyes = Self.strength(brightenEyes)
+        self.rosy = Self.strength(rosy)
+        self.evenSkin = Self.strength(evenSkin)
+        self.vFace = Self.strength(vFace)
+        self.templeFullness = Self.strength(templeFullness)
+        self.chinLengthAdjust = Self.bipolar(chinLengthAdjust)
+        self.noseBridge = Self.strength(noseBridge)
+        self.noseLengthAdjust = Self.bipolar(noseLengthAdjust)
+        self.innerEyeCorner = Self.strength(innerEyeCorner)
+        self.eyeDistanceAdjust = Self.bipolar(eyeDistanceAdjust)
+        self.eyeAngleAdjust = Self.bipolar(eyeAngleAdjust)
+        self.mouthShrink = Self.strength(mouthShrink)
+        self.mouthSmile = Self.strength(mouthSmile)
+        self.philtrumShorten = Self.strength(philtrumShorten)
         self.tintAdjust = Self.bipolar(tintAdjust)
         self.saturationAdjust = Self.bipolar(saturationAdjust)
         self.filter = filter
@@ -606,6 +689,10 @@ public struct CameraBeautySettings: Codable, Equatable, Sendable {
         case faceSlimming, jawline, eyeEnlarge, noseWidth, lipFullness, nasolabialSoftening
         case browEyeDistance, chinLength
         case sharpen, whitenTeeth, removePouch, faceNarrow, cheekbone, foreheadAdjust, shrinkHead
+        case removeTearTrough, removeForeheadLines, brightenEyes, rosy, evenSkin
+        case vFace, templeFullness, chinLengthAdjust
+        case noseBridge, noseLengthAdjust, innerEyeCorner, eyeDistanceAdjust, eyeAngleAdjust
+        case mouthShrink, mouthSmile, philtrumShorten
         case tintAdjust, saturationAdjust
         case filter, filterIntensity, styleMakeup, styleColorIntensity, styleMakeupIntensity, customLookJSONPath
         case backgroundMode, backgroundImagePath
@@ -636,6 +723,22 @@ public struct CameraBeautySettings: Codable, Equatable, Sendable {
         let cheekbone = try c.decodeIfPresent(Double.self, forKey: .cheekbone) ?? 0
         let foreheadAdjust = try c.decodeIfPresent(Double.self, forKey: .foreheadAdjust) ?? 0
         let shrinkHead = try c.decodeIfPresent(Double.self, forKey: .shrinkHead) ?? 0
+        let removeTearTrough = try c.decodeIfPresent(Double.self, forKey: .removeTearTrough) ?? 0
+        let removeForeheadLines = try c.decodeIfPresent(Double.self, forKey: .removeForeheadLines) ?? 0
+        let brightenEyes = try c.decodeIfPresent(Double.self, forKey: .brightenEyes) ?? 0
+        let rosy = try c.decodeIfPresent(Double.self, forKey: .rosy) ?? 0
+        let evenSkin = try c.decodeIfPresent(Double.self, forKey: .evenSkin) ?? 0
+        let vFace = try c.decodeIfPresent(Double.self, forKey: .vFace) ?? 0
+        let templeFullness = try c.decodeIfPresent(Double.self, forKey: .templeFullness) ?? 0
+        let chinLengthAdjust = try c.decodeIfPresent(Double.self, forKey: .chinLengthAdjust) ?? 0
+        let noseBridge = try c.decodeIfPresent(Double.self, forKey: .noseBridge) ?? 0
+        let noseLengthAdjust = try c.decodeIfPresent(Double.self, forKey: .noseLengthAdjust) ?? 0
+        let innerEyeCorner = try c.decodeIfPresent(Double.self, forKey: .innerEyeCorner) ?? 0
+        let eyeDistanceAdjust = try c.decodeIfPresent(Double.self, forKey: .eyeDistanceAdjust) ?? 0
+        let eyeAngleAdjust = try c.decodeIfPresent(Double.self, forKey: .eyeAngleAdjust) ?? 0
+        let mouthShrink = try c.decodeIfPresent(Double.self, forKey: .mouthShrink) ?? 0
+        let mouthSmile = try c.decodeIfPresent(Double.self, forKey: .mouthSmile) ?? 0
+        let philtrumShorten = try c.decodeIfPresent(Double.self, forKey: .philtrumShorten) ?? 0
         let tintAdjust = try c.decodeIfPresent(Double.self, forKey: .tintAdjust) ?? 0
         let saturationAdjust = try c.decodeIfPresent(Double.self, forKey: .saturationAdjust) ?? 0
         let filter = try c.decodeIfPresent(CameraBeautyFilter.self, forKey: .filter) ?? .none
@@ -665,7 +768,15 @@ public struct CameraBeautySettings: Codable, Equatable, Sendable {
             chinLength: chinLength,
             sharpen: sharpen, whitenTeeth: whitenTeeth, removePouch: removePouch,
             faceNarrow: faceNarrow, cheekbone: cheekbone, foreheadAdjust: foreheadAdjust,
-            shrinkHead: shrinkHead, tintAdjust: tintAdjust, saturationAdjust: saturationAdjust,
+            shrinkHead: shrinkHead,
+            removeTearTrough: removeTearTrough, removeForeheadLines: removeForeheadLines,
+            brightenEyes: brightenEyes, rosy: rosy, evenSkin: evenSkin,
+            vFace: vFace, templeFullness: templeFullness, chinLengthAdjust: chinLengthAdjust,
+            noseBridge: noseBridge, noseLengthAdjust: noseLengthAdjust,
+            innerEyeCorner: innerEyeCorner, eyeDistanceAdjust: eyeDistanceAdjust,
+            eyeAngleAdjust: eyeAngleAdjust,
+            mouthShrink: mouthShrink, mouthSmile: mouthSmile, philtrumShorten: philtrumShorten,
+            tintAdjust: tintAdjust, saturationAdjust: saturationAdjust,
             filter: filter, filterIntensity: filterIntensity,
             styleMakeup: styleMakeup, styleColorIntensity: styleColorIntensity,
             styleMakeupIntensity: styleMakeupIntensity, customLookJSONPath: customLookJSONPath,

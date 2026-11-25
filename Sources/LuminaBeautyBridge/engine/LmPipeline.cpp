@@ -107,6 +107,8 @@ uniform float uFoundation;
 uniform vec2 uTexel;
 uniform float uSmooth;
 uniform float uWhiten;
+uniform float uRosy;
+uniform float uEvenSkin;
 uniform float uSharpen;
 uniform float uClarity;
 // 可调参数，含义见 LmTuning
@@ -128,8 +130,8 @@ uniform vec3 uShadowTint[3];
 uniform vec3 uHighlightTint[3];
 // 局部处理区域：uRegionA 为 (cx, cy, 强度, 类型)，uRegionB 为两条半轴 (ux, uy, vx, vy)，单位像素
 uniform int uRegionCount;
-uniform vec4 uRegionA[12];
-uniform vec4 uRegionB[12];
+uniform vec4 uRegionA[28];
+uniform vec4 uRegionB[28];
 uniform float uSmoothProtect;
 uniform float uSmoothGrain;
 uniform float uSmoothThreshold;
@@ -201,10 +203,10 @@ void main() {
 
     // 区域的归一化距离权重：中心为 1，边缘平滑衰减到 0
     vec2 pixel = vUV / uTexel;
-    float regionWeight[12];
+    float regionWeight[28];
     float protect = 0.0;
     float face = 0.0;
-    for (int i = 0; i < 12; ++i) {
+    for (int i = 0; i < 28; ++i) {
         regionWeight[i] = 0.0;
         if (i >= uRegionCount) {
             continue;
@@ -212,10 +214,11 @@ void main() {
         vec2 offset = pixel - uRegionA[i].xy;
         float du = dot(offset, uRegionB[i].xy);
         float dv = dot(offset, uRegionB[i].zw);
-        regionWeight[i] = (1.0 - smoothstep(0.35, 1.0, du * du + dv * dv)) * uRegionA[i].z;
-        if (uRegionA[i].w > 3.5) {
+        regionWeight[i] = (1.0 - smoothstep(0.30, 1.0, du * du + dv * dv)) * uRegionA[i].z;
+        int rKind = int(uRegionA[i].w + 0.5);
+        if (rKind == 4) {
             face = max(face, regionWeight[i]);
-        } else if (uRegionA[i].w > 2.5) {
+        } else if (rKind == 3) {
             protect = max(protect, regionWeight[i]);
         }
     }
@@ -228,33 +231,79 @@ void main() {
         vec3 smoothed = texture(uSmoothTex, vUV).rgb;
         vec3 around = (texture(uSrc, vUV + vec2(uTexel.x, 0.0)).rgb + texture(uSrc, vUV - vec2(uTexel.x, 0.0)).rgb +
                        texture(uSrc, vUV + vec2(0.0, uTexel.y)).rgb + texture(uSrc, vUV - vec2(0.0, uTexel.y)).rgb) * 0.25;
-        // 只抹掉小幅度的起伏（坑洼、斑点、毛孔），鼻梁两侧这类大幅度的明暗过渡原样保留，
-        // 否则过渡带被抹平后会变成一条生硬的台阶
         vec3 diff = (src - smoothed) - (src - around) * uSmoothGrain;
         float limit = 1.0 - smoothstep(uSmoothThreshold, uSmoothThreshold * 2.5, length(src - smoothed));
         col = src - diff * limit * uSmoothKeep * smoothAmount;
-        // 磨皮后皮肤略微提亮
         col += (1.0 - col) * uSmoothLift * smoothAmount;
     }
 
-    // 局部处理：白牙、黑眼圈、法令纹
-    for (int i = 0; i < 12; ++i) {
+    // 匀肤遮瑕：抚平面部暗沉色斑与肤色不均，同时保留毛孔高频纹理
+    if (uEvenSkin > 0.001) {
+        vec3 blurRef = texture(uBlurTex, vUV).rgb;
+        vec3 smoothRef = texture(uSmoothTex, vUV).rgb;
+        vec3 fineDetail = col - smoothRef;
+        vec3 evenTarget = blurRef + fineDetail * 0.82;
+        float evenMask = uEvenSkin * 0.52 * face * skinWide * (1.0 - protect);
+        col = mix(col, evenTarget, evenMask);
+    }
+
+    // 局部靶向精修：白牙、黑眼圈、法令纹、鼻泪沟纹、抬头纹、眼神亮眼
+    for (int i = 0; i < 28; ++i) {
         float weight = regionWeight[i];
-        if (weight <= 0.0 || uRegionA[i].w > 2.5) {  // 保护区与人脸范围不在这里处理
+        if (weight <= 0.0) {
             continue;
         }
-        if (uRegionA[i].w < 0.5) {
-            // 白牙：区域内只处理够亮、饱和度够低的像素，嘴唇和口腔暗部不动
+        int rKind = int(uRegionA[i].w + 0.5);
+        if (rKind == 3 || rKind == 4) {
+            continue;
+        }
+        if (rKind == 0) {
+            // 白牙
             float l = luma(col);
             float chroma = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));
             float tooth = smoothstep(0.30, 0.55, l) * (1.0 - smoothstep(0.16, 0.34, chroma));
             vec3 white = mix(vec3(l), col, 0.5) * 1.14 + 0.03;
             col = mix(col, white, weight * tooth);
-        } else {
-            // 柔化提亮：向大半径模糊靠拢抹掉细纹，再把暗部抬起来
-            vec3 soft = mix(col, texture(uBlurTex, vUV).rgb, uRegionBlurMix);
-            soft += (1.0 - soft) * (uRegionA[i].w > 1.5 ? uFoldsLift : uPouchLift);
-            col = mix(col, soft, weight);
+        } else if (rKind == 1) {
+            // 黑眼圈/眼袋
+            vec3 blurCol = texture(uBlurTex, vUV).rgb;
+            vec3 soft = mix(col, blurCol, uRegionBlurMix);
+            soft += (1.0 - soft) * uPouchLift;
+            col = mix(col, soft, weight * (1.0 - protect * 0.7));
+        } else if (rKind == 2) {
+            // 法令纹：柔化折痕 + 凹陷阴影靶向提亮
+            vec3 blurCol = texture(uBlurTex, vUV).rgb;
+            float foldShadow = max(0.0, luma(blurCol) - luma(col));
+            vec3 soft = mix(col, blurCol, uRegionBlurMix);
+            soft += (1.0 - soft) * (foldShadow * 1.15 + uFoldsLift);
+            col = mix(col, soft, weight * (1.0 - protect * 0.8));
+        } else if (rKind == 5) {
+            // 鼻泪沟纹（泪沟）：跨沟采样邻近苹果肌基准亮度 + 保边去折痕，精准填平宽窄泪沟暗影且高光不假白
+            vec3 blurCol = texture(uBlurTex, vUV).rgb;
+            vec3 cheekRef = mix(blurCol, texture(uBlurTex, vUV + vec2(0.0, uTexel.y * 12.0)).rgb, 0.65);
+            vec3 smoothCol = texture(uSmoothTex, vUV).rgb;
+            float l = luma(col);
+            float grooveShadow = clamp(luma(cheekRef) - l, 0.0, 0.18);
+            float shadowGate = 1.0 - smoothstep(0.66, 0.88, l);
+            vec3 filled = mix(col, mix(smoothCol, cheekRef, 0.68), 0.82);
+            filled += (1.0 - filled) * (grooveShadow * 1.85 + 0.072) * shadowGate;
+            col = mix(col, filled, weight * (1.0 - protect * 0.85));
+        } else if (rKind == 6) {
+            // 抬头纹与眉间纹
+            vec3 blurCol = texture(uBlurTex, vUV).rgb;
+            float lineShadow = max(0.0, luma(blurCol) - luma(col));
+            vec3 soft = mix(col, blurCol, 0.70);
+            soft += (1.0 - soft) * (lineShadow * 1.10 + 0.012);
+            col = mix(col, soft, weight * (1.0 - protect));
+        } else if (rKind == 7) {
+            // 眼神亮眼：清澈眼白 + 虹膜眼神光提亮增透
+            float l = luma(col);
+            float blurL = luma(texture(uBlurTex, vUV).rgb);
+            float chroma = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));
+            float sclera = smoothstep(0.22, 0.56, l) * (1.0 - smoothstep(0.14, 0.32, chroma));
+            vec3 detail = col - texture(uSmoothTex, vUV).rgb;
+            vec3 brightEye = col + vec3(0.062) * sclera + detail * 0.75 + vec3(max(0.0, l - blurL) * 0.42);
+            col = mix(col, clamp(brightEye, 0.0, 1.0), weight);
         }
     }
 
@@ -269,6 +318,11 @@ void main() {
         col = mix(col, whitened, mix(uWhitenGlobal, 1.0, skin));
         // 粉调：只加在皮肤上，提红、略压绿
         col += uWhiten * uWhitenRosy * skin * vec3(0.6, -0.35, 0.1);
+    }
+
+    // 红润气色（独立于美白，专门给面部注入自然血色感）
+    if (uRosy > 0.001) {
+        col += uRosy * 0.14 * face * skin * (1.0 - protect) * vec3(0.62, -0.26, 0.06);
     }
 
     // 锐化：小半径反锐化掩模，已磨皮的皮肤上减弱
@@ -352,9 +406,9 @@ void main() {
 }
 )";
 
-// 网格密度：720p 下每格 16 像素
-const int kMeshCols = 80;
-const int kMeshRows = 45;
+// 网格密度：提升至 128x72，保证瘦鼻翼、鼻梁、眼角、唇珠等微尺度变形细腻平滑无折角
+const int kMeshCols = 128;
+const int kMeshRows = 72;
 
 // 虚拟背景合成。掩膜分辨率很低，先取邻域均值再用 smoothstep 收紧，得到干净又不生硬的边缘。
 // 人像掩膜细化（快速导向滤波）：模型掩膜分辨率低、在头发等处置信度不高，
@@ -986,10 +1040,18 @@ bool LmPipeline::Render(int w, int h, const uint8_t* in, uint8_t* out, const LmP
     // 2. 大半径高斯模糊，清晰用
     // 黑眼圈和法令纹的柔化、磨皮的保边判断也要用到它
     bool hasSoftenRegion = false;
+    bool hasSmoothDepRegion = false;
     for (const LmRegion& region : regions) {
-        hasSoftenRegion = hasSoftenRegion || (region.kind > 0.5f && region.kind < 2.5f);
+        const int rk = static_cast<int>(region.kind + 0.5f);
+        if (rk == 1 || rk == 2 || rk == 5 || rk == 6 || rk == 7) {
+            hasSoftenRegion = true;
+        }
+        if (rk == 5 || rk == 7) {
+            hasSmoothDepRegion = true;
+        }
     }
-    const bool needBlur = params.clarity > 0.001f || hasSoftenRegion || params.smooth > 0.001f;
+    const bool needSmooth = params.smooth > 0.001f || params.evenSkin > 0.001f || hasSmoothDepRegion;
+    const bool needBlur = params.clarity > 0.001f || hasSoftenRegion || needSmooth;
     if (needBlur) {
         const float step = 2.0f * scale;
         glUseProgram(m_progGauss);
@@ -1002,8 +1064,7 @@ bool LmPipeline::Render(int w, int h, const uint8_t* in, uint8_t* out, const LmP
         DrawTo(m_quarterB);
     }
 
-    // 3. 磨皮用的保边模糊
-    const bool needSmooth = params.smooth > 0.001f;
+    // 3. 磨皮 / 泪沟 / 匀肤 / 亮眼 用的保边模糊
     if (needSmooth) {
         const float step = 1.6f * scale;
         glUseProgram(m_progSkinBlur);
@@ -1059,8 +1120,10 @@ bool LmPipeline::Render(int w, int h, const uint8_t* in, uint8_t* out, const LmP
     BindTexture(2, m_quarterB.tex);
     SetVec2(m_progCompose, "uTexel", 1.0f / w, 1.0f / h);
     // 滑杆到强度的曲线：低档位也要有明显效果，低档位也有可见的变化
-    SetFloat(m_progCompose, "uSmooth", needSmooth ? std::pow(params.smooth, tuning.smoothCurve) : 0.0f);
+    SetFloat(m_progCompose, "uSmooth", params.smooth > 0.001f ? std::pow(params.smooth, tuning.smoothCurve) : 0.0f);
     SetFloat(m_progCompose, "uWhiten", params.whiten * tuning.whitenGain);
+    SetFloat(m_progCompose, "uRosy", params.rosy);
+    SetFloat(m_progCompose, "uEvenSkin", params.evenSkin);
     SetFloat(m_progCompose, "uSmoothKeep", tuning.smoothKeep);
     SetFloat(m_progCompose, "uSmoothProtect", tuning.smoothProtect);
     SetFloat(m_progCompose, "uSmoothGrain", tuning.smoothGrain);

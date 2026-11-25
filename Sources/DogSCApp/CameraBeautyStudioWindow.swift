@@ -19,7 +19,7 @@ final class CameraBeautyStudioWindowController: NSObject, NSWindowDelegate {
         }
 
         let panel = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 840, height: 560),
+            contentRect: NSRect(x: 0, y: 0, width: 880, height: 600),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -28,7 +28,7 @@ final class CameraBeautyStudioWindowController: NSObject, NSWindowDelegate {
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.isReleasedWhenClosed = false
-        panel.minSize = NSSize(width: 760, height: 500)
+        panel.minSize = NSSize(width: 800, height: 520)
         panel.level = .floating
         panel.delegate = self
         panel.contentView = NSHostingView(rootView: CameraBeautyStudioView(model: model))
@@ -49,18 +49,20 @@ final class CameraBeautyStudioWindowController: NSObject, NSWindowDelegate {
 }
 
 private enum BeautyStudioTab: String, CaseIterable, Identifiable {
-    case skin = "美肤"
-    case reshape = "美型"
-    case filter = "滤镜与色彩"
-    case makeup = "风格妆"
-    case funAndBg = "背景与趣味"
+    case skin = "美肤去纹"
+    case contour = "脸型轮廓"
+    case features = "五官精雕"
+    case filter = "滤镜画质"
+    case makeup = "整妆风格"
+    case funAndBg = "背景趣味"
 
     var id: String { rawValue }
 
     var symbol: String {
         switch self {
         case .skin: "sparkles"
-        case .reshape: "face.smiling"
+        case .contour: "face.smiling"
+        case .features: "wand.and.stars"
         case .filter: "camera.filters"
         case .makeup: "paintbrush.pointed"
         case .funAndBg: "person.and.background.dotted"
@@ -76,10 +78,10 @@ struct CameraBeautyStudioView: View {
     var body: some View {
         HStack(spacing: 0) {
             previewColumn
-                .frame(minWidth: 360, idealWidth: 400, maxWidth: .infinity)
+                .frame(minWidth: 360, idealWidth: 410, maxWidth: .infinity)
             Divider()
             controlsColumn
-                .frame(width: 420)
+                .frame(width: 450)
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }
@@ -232,7 +234,8 @@ struct CameraBeautyStudioView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         switch selectedTab {
                         case .skin: skinTab
-                        case .reshape: reshapeTab
+                        case .contour: contourTab
+                        case .features: featuresTab
                         case .filter: filterTab
                         case .makeup: makeupTab
                         case .funAndBg: funAndBackgroundTab
@@ -358,40 +361,71 @@ struct CameraBeautyStudioView: View {
         }
     }
 
-    // MARK: - Tab 1: Skin
+    // MARK: - Tab 1: Skin & Facial Line Retouching
 
     private var skinTab: some View {
         VStack(alignment: .leading, spacing: 11) {
-            groupHeader("肤质精修（保边护眼眉唇）")
+            groupHeader("肤质底妆精修（保留毛孔质感 · 避开眼眉唇）")
             percentSlider("磨皮柔肤", value: $model.recordingCameraBeauty.smoothing)
             percentSlider("冷白提亮", value: $model.recordingCameraBeauty.whitening)
+            percentSlider("红润气色", value: $model.recordingCameraBeauty.rosy)
+            percentSlider("匀肤遮瑕", value: $model.recordingCameraBeauty.evenSkin)
             percentSlider("通透清晰", value: $model.recordingCameraBeauty.clarity)
             percentSlider("细节锐化", value: $model.recordingCameraBeauty.sharpen)
 
             Divider().padding(.vertical, 2)
-            groupHeader("局部瑕疵与笑容")
-            percentSlider("去黑眼圈", value: $model.recordingCameraBeauty.removePouch)
-            percentSlider("去法令纹", value: $model.recordingCameraBeauty.nasolabialSoftening)
+            groupHeader("面部去纹与亮眼美牙（凹陷暗沟精准填平）")
+            percentSlider("祛鼻泪沟纹", value: $model.recordingCameraBeauty.removeTearTrough)
+            percentSlider("祛黑眼圈", value: $model.recordingCameraBeauty.removePouch)
+            percentSlider("祛法令纹", value: $model.recordingCameraBeauty.nasolabialSoftening)
+            percentSlider("祛抬头纹", value: $model.recordingCameraBeauty.removeForeheadLines)
+            percentSlider("眼神亮眼", value: $model.recordingCameraBeauty.brightenEyes)
             percentSlider("亮白美牙", value: $model.recordingCameraBeauty.whitenTeeth)
         }
     }
 
-    // MARK: - Tab 2: Face Reshape
+    // MARK: - Tab 2: Face Contour
 
-    private var reshapeTab: some View {
+    private var contourTab: some View {
         VStack(alignment: .leading, spacing: 11) {
-            groupHeader("轮廓雕塑（478 点实时跟随）")
+            groupHeader("骨相轮廓雕塑（478 点实时跟随 · 往右拉收窄紧致）")
             percentSlider("自然瘦脸", value: $model.recordingCameraBeauty.faceSlimming)
+            percentSlider("V脸收尖", value: $model.recordingCameraBeauty.vFace)
             percentSlider("精致窄脸", value: $model.recordingCameraBeauty.faceNarrow)
             percentSlider("柔和颧骨", value: $model.recordingCameraBeauty.cheekbone)
             percentSlider("清晰下颌", value: $model.recordingCameraBeauty.jawline)
+            percentSlider("丰太阳穴", value: $model.recordingCameraBeauty.templeFullness)
             percentSlider("上镜小头", value: $model.recordingCameraBeauty.shrinkHead)
 
             Divider().padding(.vertical, 2)
-            groupHeader("五官微调")
-            percentSlider("灵动大眼", value: $model.recordingCameraBeauty.eyeEnlarge)
+            groupHeader("三庭比例微调")
+            bipolarSlider("下巴长短", value: $model.recordingCameraBeauty.chinLengthAdjust, leftHint: "缩下巴", rightHint: "拉长")
+            bipolarSlider("发际额头", value: $model.recordingCameraBeauty.foreheadAdjust, leftHint: "下移", rightHint: "上移")
+        }
+    }
+
+    // MARK: - Tab 3: Five Senses Sculpting (Jianying Pro)
+
+    private var featuresTab: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            groupHeader("鼻部精雕（往右拉精致变小 · 垂直鼻轴不变形）")
             percentSlider("精致瘦鼻", value: $model.recordingCameraBeauty.noseWidth)
-            bipolarSlider("发际额头", value: $model.recordingCameraBeauty.foreheadAdjust)
+            percentSlider("高挺窄鼻梁", value: $model.recordingCameraBeauty.noseBridge)
+            bipolarSlider("鼻尖长短", value: $model.recordingCameraBeauty.noseLengthAdjust, leftHint: "翘短", rightHint: "拉长")
+
+            Divider().padding(.vertical, 2)
+            groupHeader("眼部精雕")
+            percentSlider("灵动大眼", value: $model.recordingCameraBeauty.eyeEnlarge)
+            percentSlider("开内眼角", value: $model.recordingCameraBeauty.innerEyeCorner)
+            bipolarSlider("眼距宽窄", value: $model.recordingCameraBeauty.eyeDistanceAdjust, leftHint: "聚拢", rightHint: "开阔")
+            bipolarSlider("眼尾角度", value: $model.recordingCameraBeauty.eyeAngleAdjust, leftHint: "无辜", rightHint: "上扬")
+
+            Divider().padding(.vertical, 2)
+            groupHeader("唇部与中庭精雕")
+            percentSlider("樱桃小嘴", value: $model.recordingCameraBeauty.mouthShrink)
+            percentSlider("丰唇饱满", value: $model.recordingCameraBeauty.lipFullness)
+            percentSlider("微笑嘴角", value: $model.recordingCameraBeauty.mouthSmile)
+            percentSlider("缩短人中", value: $model.recordingCameraBeauty.philtrumShorten)
         }
     }
 
@@ -432,8 +466,8 @@ struct CameraBeautyStudioView: View {
             percentSlider("画面提亮", value: $model.recordingCameraBeauty.brightness)
             percentSlider("暖色氛围", value: $model.recordingCameraBeauty.warmth)
             percentSlider("立体对比", value: $model.recordingCameraBeauty.contrast)
-            bipolarSlider("冷暖色调", value: $model.recordingCameraBeauty.tintAdjust)
-            bipolarSlider("色彩饱和", value: $model.recordingCameraBeauty.saturationAdjust)
+            bipolarSlider("冷暖色调", value: $model.recordingCameraBeauty.tintAdjust, leftHint: "偏绿", rightHint: "偏粉")
+            bipolarSlider("色彩饱和", value: $model.recordingCameraBeauty.saturationAdjust, leftHint: "清淡", rightHint: "浓郁")
         }
     }
 
@@ -631,7 +665,7 @@ struct CameraBeautyStudioView: View {
         HStack(spacing: 10) {
             Text(title)
                 .font(.appUI(size: 12))
-                .frame(width: 68, alignment: .leading)
+                .frame(width: 78, alignment: .leading)
             Slider(value: value, in: 0...1)
             Text("\(Int((value.wrappedValue * 100).rounded()))%")
                 .font(.system(size: 11, design: .rounded))
@@ -641,18 +675,42 @@ struct CameraBeautyStudioView: View {
         }
     }
 
-    private func bipolarSlider(_ title: String, value: Binding<Double>) -> some View {
-        HStack(spacing: 10) {
-            Text(title)
-                .font(.appUI(size: 12))
-                .frame(width: 68, alignment: .leading)
-            Slider(value: value, in: -1...1)
-            let pct = Int((value.wrappedValue * 100).rounded())
-            Text(pct > 0 ? "+\(pct)" : "\(pct)")
-                .font(.system(size: 11, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(width: 38, alignment: .trailing)
+    private func bipolarSlider(
+        _ title: String,
+        value: Binding<Double>,
+        leftHint: String? = nil,
+        rightHint: String? = nil
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 10) {
+                Text(title)
+                    .font(.appUI(size: 12))
+                    .frame(width: 78, alignment: .leading)
+                Slider(value: value, in: -1...1)
+                let pct = Int((value.wrappedValue * 100).rounded())
+                Button {
+                    value.wrappedValue = 0
+                } label: {
+                    Text(pct > 0 ? "+\(pct)" : "\(pct)")
+                        .font(.system(size: 11, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(pct == 0 ? Color.secondary : Color.accentColor)
+                        .frame(width: 38, alignment: .trailing)
+                }
+                .buttonStyle(.plain)
+                .help("点击归零")
+            }
+            if let leftHint, let rightHint {
+                HStack {
+                    Spacer().frame(width: 88)
+                    Text("← \(leftHint)")
+                    Spacer()
+                    Text("\(rightHint) →")
+                    Spacer().frame(width: 48)
+                }
+                .font(.appUI(size: 9))
+                .foregroundStyle(.tertiary)
+            }
         }
     }
 

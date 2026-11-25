@@ -10,9 +10,9 @@
 /// 单帧最多处理的人脸数
 #define LM_MAX_FACES 2
 /// 单帧最多的变形操作数
-#define LM_MAX_WARP_OPS 32
+#define LM_MAX_WARP_OPS 64
 /// 单帧最多的局部处理区域数，与合成着色器中的数组长度一致
-#define LM_MAX_REGIONS 12
+#define LM_MAX_REGIONS 28
 
 /**
  * @brief 一张人脸的关键点，坐标为像素，原点在图像左上角
@@ -55,11 +55,14 @@ int LmBuildWarpOps(const LmFace& face, const LmParams& params, std::vector<LmWar
 
 /// 局部处理的类型
 enum LmRegionKind {
-    LM_REGION_TEETH = 0,   ///< 白牙：只提亮区域内偏白的像素
-    LM_REGION_SOFTEN = 1,  ///< 柔化提亮：黑眼圈
-    LM_REGION_FOLDS = 2,   ///< 柔化提亮：法令纹，提亮量单独调
-    LM_REGION_PROTECT = 3, ///< 磨皮保护区：眼睛、眉毛、嘴唇，不参与磨皮
-    LM_REGION_FACE = 4,    ///< 人脸范围：范围内放宽肤色判断，脸颊阴影等处也能磨到
+    LM_REGION_TEETH = 0,         ///< 白牙：只提亮区域内偏白的像素
+    LM_REGION_SOFTEN = 1,        ///< 柔化提亮：黑眼圈/眼袋
+    LM_REGION_FOLDS = 2,         ///< 柔化提亮：法令纹，提亮量单独调
+    LM_REGION_PROTECT = 3,       ///< 磨皮保护区：眼睛、眉毛、嘴唇，不参与磨皮
+    LM_REGION_FACE = 4,          ///< 人脸范围：范围内放宽肤色判断，脸颊阴影等处也能磨到
+    LM_REGION_TEAR_TROUGH = 5,   ///< 鼻泪沟纹（泪沟）：斜向窄带保边去纹 + 暗沟靶向填平提亮
+    LM_REGION_FOREHEAD_LINE = 6, ///< 抬头纹/眉间纹：额头横向柔化抚纹
+    LM_REGION_BRIGHT_EYES = 7,   ///< 眼神亮眼：清澈眼白 + 增强瞳孔眼神光对比
 };
 
 /**

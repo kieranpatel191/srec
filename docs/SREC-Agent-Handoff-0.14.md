@@ -34,14 +34,16 @@ AppOps 当前为本机 standalone 模式。涉及构建、签名、安装或回�
 ## 当前工程基线
 
 - 分支为 `codex/srec-aaa-upgrade`。
-- 源码版本为 `0.15.0`，build `150`。
-- 当前发布标签为 `srec-0.15.0-lumina-beauty-aaa`。
+- 源码版本为 `0.15.1`，build `151`。
+- 当前发布标签为 `srec-0.15.1-jianying-pro-beauty`。
+- 0.15.0 回滚标签为 `srec-0.15.0-lumina-beauty-aaa`。
 - Lumina 接入前回滚标签为 `srec-0.14.0-before-lumina` 与 `srec-0.14.0-mediapipe-face-provider-final`。
 - MediaPipe 接入前的回滚标签为 `srec-0.13.3-before-mediapipe`。
 - 本机安装路径为 `/Users/fengyang-macbook-m2max/Applications/SREC.app`。
+- 0.15.0 回滚 App 保留在 `/Users/fengyang-macbook-m2max/Applications/SREC-0.15.0-build-150-before-jianying-retouch.app`。
 - 0.14.0 回滚 App 保留在 `/Users/fengyang-macbook-m2max/Applications/SREC-0.14.0-build-140-before-lumina.app`。
 - 0.13.3 回滚 App 保留在 `/Users/fengyang-macbook-m2max/Applications/SREC-0.13.3-build-133-before-mediapipe.app`。
-- Lumina 独立引擎、随包模型与双模式工作台已合入正式运行时。
+- Lumina 独立引擎、随包模型、剪映级 35+ 参数精修算子与六栏工作台已合入正式运行时。
 
 ## 工作区保护
 
@@ -103,7 +105,7 @@ swift test -c debug --filter CameraBeautyMediaPipeABTests
 SREC_REAL_CAMERA_FIXTURE=/tmp/srec-human-camera-0.13.mp4 swift test -c debug
 ```
 
-0.15.0 基线为执行 168 项（167 项通过、1 项跳过、0 项失败）。唯一跳过项为 `LiveWindowRecordingTests.testRecordOnlyFixtureWindowThenArchiveAndExport`（仅在显式指定实机独立测试窗口及验收目录时运行）。
+0.15.1 基线为执行 169 项（168 项通过、1 项跳过、0 项失败）。唯一跳过项为 `LiveWindowRecordingTests.testRecordOnlyFixtureWindowThenArchiveAndExport`（仅在显式指定实机独立测试窗口及验收目录时运行）。
 
 ### 签名构建
 

@@ -8,15 +8,17 @@
 | --- | --- |
 | 工作区 | `/Users/fengyang-macbook-m2max/Documents/ChatGPT/屏幕录像软件（神烦老狗）` |
 | 分支 | `codex/srec-aaa-upgrade` |
-| 源码版本 | `0.15.0`，build `150` |
-| 当前发布标签 | `srec-0.15.0-lumina-beauty-aaa` |
+| 源码版本 | `0.15.1`，build `151` |
+| 当前发布标签 | `srec-0.15.1-jianying-pro-beauty` |
+| 0.15.0 回滚标签 | `srec-0.15.0-lumina-beauty-aaa` |
 | 0.14.0 回滚标签 | `srec-0.14.0-before-lumina`、`srec-0.14.0-mediapipe-face-provider-final` |
 | 0.13.3 回滚标签 | `srec-0.13.3-before-mediapipe` |
 | 当前签名安装 | `/Users/fengyang-macbook-m2max/Applications/SREC.app` |
+| 0.15.0 回滚安装 | `/Users/fengyang-macbook-m2max/Applications/SREC-0.15.0-build-150-before-jianying-retouch.app` |
 | 0.14.0 回滚安装 | `/Users/fengyang-macbook-m2max/Applications/SREC-0.14.0-build-140-before-lumina.app` |
 | AppOps 执行主机 | 本机 standalone 模式，Apple Silicon |
 
-0.15.0 已完成实时跟踪真实性收口、录制渲染脱离 `AVCapture` `sessionQueue`、独立 `LuminaBeautyBridge` + `LuminaBeautySession` 引擎接入、录前“自然模式 / 夸张模式”双模式持久化预设及独立实时美颜工作台落地，并通过全量 168 项回归与 5 分钟（9,000 帧）真人 + 音频 MP4 导出长稳验证。
+0.15.1 在 0.15.0 基础上对齐剪映（CapCut）专业人像精修体系：修复“精致瘦鼻”滑杆反向变大及斜拉变形问题（改为 128×72 高密网格 + 垂直鼻中轴对称内收，往右拉明确变小变精致），新增独立「祛鼻泪沟纹」「祛抬头纹」「眼神亮眼」「红润气色」「匀肤遮瑕」「V脸收尖」「丰太阳穴」「下巴长短」「高挺窄鼻梁」「鼻尖长短」「开内眼角」「眼距宽窄」「眼尾角度」「樱桃小嘴」「丰唇饱满」「微笑嘴角」「缩短人中」共 17 项底层 478 点实时算子，升级六栏剪映级美颜工作台，并通过全量 169 项回归（168 通过、1 跳过、0 失败）与真人实拍样张核验。
 
 ## 已完成并有证据
 
@@ -67,7 +69,13 @@ Vision 命中率 95.29%、分析 p95 约 36.3 ms。全套回归当时为 159 项
 - **三引擎同源真人 A/B 与 5 分钟长稳结果**（`.tmp/beauty-0.15-lumina-ab/`）：
   - Lumina NV12（85 帧真人）：命中率 `97.65%`、推理 p50 `7.46 ms` / p95 `7.92 ms`、GL 渲染 p50 `2.86 ms` / p95 `3.62 ms`、总耗时 p50 `10.86 ms` / p95 `11.73 ms`、结果年龄 `0 ms`、中性亮度漂移 `0.0027/255`。
   - 5 分钟长稳（9,000 帧 / `300.00s` H.264 + 48kHz AAC MP4）：等效吞吐 `81.87 FPS`，p50 `11.45 ms` / p95 `14.28 ms`，全程热状态 `0`（nominal），`ffprobe` 核验视频 9,000 帧 / 音频 14,065 帧（均值 `-15.3 dB`、峰值 `-12.1 dB`）。
-  - 全量回归：共执行 `168` 项，`167` 项通过、`1` 项跳过（`LiveWindowRecordingTests.testRecordOnlyFixtureWindowThenArchiveAndExport`，需独立实机测试窗口）、`0` 项失败。
+  - 全量回归（0.15.1）：共执行 `169` 项，`168` 项通过、`1` 项跳过（`LiveWindowRecordingTests.testRecordOnlyFixtureWindowThenArchiveAndExport`，需独立实机测试窗口）、`0` 项失败。
+
+## 0.15.1 剪映级人像精修升级摘要
+
+- **修复瘦鼻反向与变形**：修正 `LuminaBeautySession` 对 `LUMINA_NOSE` 的符号映射（`0.5 + noseWidth * 0.5`），将 `LmFace.cpp` 鼻翼/鼻孔外缘形变改为严格投影至鼻中轴线（山根 `6` → 鼻底 `2`）正交对称内收，并将 `LmPipeline.cpp` 液化网格密度由 `80×45` 提升至 `128×72`，往右拉滑杆鼻翼自然缩小且不拉歪鼻孔或人中。
+- **新增「祛鼻泪沟纹」与全套面部去纹**：基于内眼角下凹（`114/343`）至泪沟中下段（`101/330, 118/347`）构建斜向解剖窄带，结合跨沟苹果肌参考亮度与保边阴影补偿，独立填平泪沟暗影且不伤卧蚕睫毛；同步新增「祛抬头纹」「眼神亮眼」「红润气色」「匀肤遮瑕」。
+- **补齐剪映同款五官与骨相精雕（共 35+ 可调项）**：新增 V 脸收尖、丰太阳穴、下巴长短、高挺窄鼻梁、鼻尖长短、开内眼角、眼距宽窄、眼尾角度、樱桃小嘴、丰唇饱满、微笑嘴角、缩短人中；工作台升级为「美肤去纹 / 脸型轮廓 / 五官精雕 / 滤镜画质 / 整妆风格 / 背景趣味」六大板块，双向滑杆支持方向提示与一键归零，旧版 `0.15.0` 已存预设自动平滑补齐泪沟与亮眼默认强度。
 
 ## 已知边界
 

@@ -116,6 +116,23 @@ void Apply(LmParams& p, lumina_param param, float v) {
         case LUMINA_ACC_EARS: p.accEars = ToIndex(v, LUMINA_ACC_EARS_COUNT); break;
         case LUMINA_ACC_NECK: p.accNeck = ToIndex(v, LUMINA_ACC_NECK_COUNT); break;
         case LUMINA_ACC_MOUTH: p.accMouth = ToIndex(v, LUMINA_ACC_MOUTH_COUNT); break;
+        case LUMINA_REMOVE_TEAR_TROUGH: p.removeTearTrough = Clamp01(v); break;
+        case LUMINA_REMOVE_FOREHEAD_LINES: p.removeForeheadLines = Clamp01(v); break;
+        case LUMINA_BRIGHTEN_EYES: p.brightenEyes = Clamp01(v); break;
+        case LUMINA_ROSY: p.rosy = Clamp01(v); break;
+        case LUMINA_EVEN_SKIN: p.evenSkin = Clamp01(v); break;
+        case LUMINA_V_FACE: p.vFace = Clamp01(v); break;
+        case LUMINA_TEMPLE: p.temple = Clamp01(v); break;
+        case LUMINA_CHIN_LENGTH: p.chinLength = Clamp01(v); break;
+        case LUMINA_NOSE_BRIDGE: p.noseBridge = Clamp01(v); break;
+        case LUMINA_NOSE_LENGTH: p.noseLength = Clamp01(v); break;
+        case LUMINA_EYE_DISTANCE: p.eyeDistance = Clamp01(v); break;
+        case LUMINA_EYE_ANGLE: p.eyeAngle = Clamp01(v); break;
+        case LUMINA_INNER_EYE_CORNER: p.innerEyeCorner = Clamp01(v); break;
+        case LUMINA_MOUTH_SMILE: p.mouthSmile = Clamp01(v); break;
+        case LUMINA_LIP_PLUMP: p.lipPlump = Clamp01(v); break;
+        case LUMINA_MOUTH_SHRINK: p.mouthShrink = Clamp01(v); break;
+        case LUMINA_PHILTRUM_SHORTEN: p.philtrumShorten = Clamp01(v); break;
         default: break;
     }
 }
@@ -124,7 +141,14 @@ bool NeedFace(const LmParams& p) {
     return p.eyeSize > 0.001f || p.faceOverall > 0.001f || p.faceCut > 0.001f || p.cheekbone > 0.001f ||
            p.jaw > 0.001f || p.shrinkHead > 0.001f || std::fabs(p.noseWing - 0.5f) > 0.001f ||
            std::fabs(p.forehead - 0.5f) > 0.001f || p.whitenTeeth > 0.001f || p.removePouch > 0.001f ||
-           p.removeSmileFolds > 0.001f || p.smooth > 0.001f || p.makeupMakeupIntensity > 0.001f || p.avatar > 0 ||
+           p.removeSmileFolds > 0.001f || p.removeTearTrough > 0.001f || p.removeForeheadLines > 0.001f ||
+           p.brightenEyes > 0.001f || p.rosy > 0.001f || p.evenSkin > 0.001f ||
+           p.vFace > 0.001f || p.temple > 0.001f || std::fabs(p.chinLength - 0.5f) > 0.001f ||
+           p.noseBridge > 0.001f || std::fabs(p.noseLength - 0.5f) > 0.001f ||
+           std::fabs(p.eyeDistance - 0.5f) > 0.001f || std::fabs(p.eyeAngle - 0.5f) > 0.001f ||
+           p.innerEyeCorner > 0.001f || p.mouthSmile > 0.001f || p.lipPlump > 0.001f ||
+           p.mouthShrink > 0.001f || p.philtrumShorten > 0.001f ||
+           p.smooth > 0.001f || p.makeupMakeupIntensity > 0.001f || p.avatar > 0 ||
            p.HasAccessory();
 }
 
@@ -256,7 +280,10 @@ LUMINA_API lumina_engine* lumina_create(const char* model_dir) {
 
     for (int i = 0; i < LUMINA_PARAM_COUNT; ++i) {
         // 0.5 为中性的参数
-        const bool neutral = i == LUMINA_NOSE || i == LUMINA_FOREHEAD || (i >= LUMINA_TEMPERATURE && i <= LUMINA_CONTRAST);
+        const bool neutral = i == LUMINA_NOSE || i == LUMINA_FOREHEAD ||
+                             i == LUMINA_CHIN_LENGTH || i == LUMINA_NOSE_LENGTH ||
+                             i == LUMINA_EYE_DISTANCE || i == LUMINA_EYE_ANGLE ||
+                             (i >= LUMINA_TEMPERATURE && i <= LUMINA_CONTRAST);
         e->values[i] = neutral ? 0.5f : 0.0f;
     }
 

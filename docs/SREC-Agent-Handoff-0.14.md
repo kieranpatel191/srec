@@ -34,13 +34,15 @@ AppOps 当前为本机 standalone 模式。涉及构建、签名、安装或回�
 ## 当前工程基线
 
 - 分支为 `codex/srec-aaa-upgrade`。
-- 源码版本为 `0.15.2`，build `152`。
-- 当前发布标签为 `srec-0.15.2-tear-trough-groove-leveling`。
+- 源码版本为 `0.15.3`，build `153`。
+- 当前发布标签为 `srec-0.15.3-explicit-state-ux-dx-ax`。
+- 0.15.2 回滚标签为 `srec-0.15.2-tear-trough-groove-leveling`。
 - 0.15.1 回滚标签为 `srec-0.15.1-jianying-pro-beauty`。
 - 0.15.0 回滚标签为 `srec-0.15.0-lumina-beauty-aaa`。
 - Lumina 接入前回滚标签为 `srec-0.14.0-before-lumina` 与 `srec-0.14.0-mediapipe-face-provider-final`。
 - MediaPipe 接入前的回滚标签为 `srec-0.13.3-before-mediapipe`。
 - 本机安装路径为 `/Users/fengyang-macbook-m2max/Applications/SREC.app`。
+- 0.15.2 回滚 App 保留在 `/Users/fengyang-macbook-m2max/Applications/SREC-0.15.2-build-152-before-state-audit.app`。
 - 0.15.1 回滚 App 保留在 `/Users/fengyang-macbook-m2max/Applications/SREC-0.15.1-build-151-before-groove-leveling.app`。
 - 0.15.0 回滚 App 保留在 `/Users/fengyang-macbook-m2max/Applications/SREC-0.15.0-build-150-before-jianying-retouch.app`。
 - 0.14.0 回滚 App 保留在 `/Users/fengyang-macbook-m2max/Applications/SREC-0.14.0-build-140-before-lumina.app`。

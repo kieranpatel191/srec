@@ -1,7 +1,8 @@
+import Darwin
 import Foundation
 
-// srec-mcp: a stdio MCP server that forwards tool calls to the open SREC
-// editor's local bridge (EDT-054). It holds no project state itself.
+// srec-mcp: a stdio MCP server that forwards tool calls to the running SREC
+// application's local bridge (EDT-054). It holds no project state itself.
 
 let infoURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     .appendingPathComponent("SREC/agent-bridge.json")
@@ -17,8 +18,11 @@ struct Tool {
 let number: [String: Any] = ["type": "number"]
 let string: [String: Any] = ["type": "string"]
 let tools: [Tool] = [
+    Tool(name: "app_state", method: "app.state",
+         description: "Inspect SREC's explicit runtime state across setup, preparing, recording, completion, and editor phases, including UI feedback tokens, camera/beauty state, export state, and currently valid actions.",
+         properties: [:], required: []),
     Tool(name: "project_summary", method: "project.summary",
-         description: "Open project's title, output duration in seconds, playhead and clip counts.", properties: [:], required: []),
+         description: "Open project's title, revision, mediaReadiness, output duration in seconds, playhead and clip counts.", properties: [:], required: []),
     Tool(name: "media_list", method: "media.list",
          description: "List existing media: scope project (default), library, or all; optional kind video/image/audio/animation. Returns IDs, names, paths and missing status.",
          properties: ["scope": string, "kind": string], required: []),
@@ -137,7 +141,13 @@ func bridgeCall(_ method: String, _ params: [String: Any]) -> (Any?, String?) {
     guard let data = try? Data(contentsOf: infoURL),
           let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let port = info["port"] as? Int, let token = info["token"] as? String else {
-        return (nil, "SREC is not running with an editor open.")
+        return (nil, "SREC is not running.")
+    }
+    if let pidNum = info["pid"] as? NSNumber {
+        let pid = pid_t(pidNum.int32Value)
+        if pid > 0, kill(pid, 0) != 0, errno == ESRCH {
+            return (nil, "SREC is not running (stale bridge file for exited pid \(pid)).")
+        }
     }
     var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/rpc")!)
     request.httpMethod = "POST"

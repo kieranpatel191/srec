@@ -206,6 +206,18 @@ final class RecordingCompletionWindowController {
         fit(animated: true)
     }
 
+    /// Commits a pending Trash countdown immediately if the user quits (`⌘Q`) during
+    /// the 5-second undo window, preventing termination from resurrecting a trashed take.
+    func commitPendingTrashForTerminationIfNeeded() async -> Bool {
+        guard pendingTrash else { return false }
+        pendingTrash = false
+        undoTask?.cancel()
+        undoTask = nil
+        _ = await model?.discardCompletedRecording(resumingLiveInputs: false)
+        dismissNow()
+        return true
+    }
+
     private func openSaved() {
         guard case let .saved(_, _, url) = card.state, let model else { return }
         lingerTask?.cancel()

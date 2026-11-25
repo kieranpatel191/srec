@@ -29,6 +29,7 @@ struct RecorderInputPopover: View {
     @State private var expandedBeautyDetails = false
     @State private var expandedGeometryDetails = false
     @State private var expandedBeautyDiagnostics = false
+    @GestureState private var isPressingCompareOriginal = false
 
     var body: some View {
         RecorderPopoverSurface {
@@ -85,9 +86,24 @@ struct RecorderInputPopover: View {
                     .overlay(alignment: .bottomTrailing) {
                         HStack(spacing: 6) {
                             if model.recordingCameraBeauty.isEnabled {
-                                previewButton("eye", title: "按住对比原片", active: model.isComparingOriginalBeauty) {
-                                    model.setComparingOriginalBeauty(!model.isComparingOriginalBeauty)
-                                }
+                                EditorSymbol("eye", size: 11)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(model.isComparingOriginalBeauty ? RecorderStyle.onPrimary : RecorderStyle.mediaInk)
+                                    .frame(width: 28, height: 28)
+                                    .background(
+                                        model.isComparingOriginalBeauty ? RecorderStyle.primaryFill.opacity(0.95) : RecorderStyle.mediaOverlay,
+                                        in: Circle()
+                                    )
+                                    .contentShape(Circle())
+                                    .help(appLocalized("按住对比原片"))
+                                    .accessibilityLabel(appLocalized("按住对比原片"))
+                                    .gesture(
+                                        DragGesture(minimumDistance: 0)
+                                            .updating($isPressingCompareOriginal) { _, state, _ in
+                                                state = true
+                                            }
+                                    )
+                                    .animation(RecorderMotion.quick, value: model.isComparingOriginalBeauty)
                             }
                             previewButton("sparkles", title: "打开美颜滤镜工作台", active: model.recordingCameraBeauty.isEnabled) {
                                 RecorderPopoverPresenter.shared.dismissAndPerform {
@@ -99,6 +115,12 @@ struct RecorderInputPopover: View {
                             }
                         }
                         .padding(8)
+                    }
+                    .onChange(of: isPressingCompareOriginal) { _, pressing in
+                        model.setComparingOriginalBeauty(pressing)
+                    }
+                    .onDisappear {
+                        model.setComparingOriginalBeauty(false)
                     }
                     .padding(.horizontal, 10).padding(.top, 6)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -534,7 +556,7 @@ struct RecorderSavePopover: View {
                 }
                 if !model.recoverableProjects.isEmpty {
                     RecorderSaveActionRow(title: "恢复中断录制", symbol: "arrow.counterclockwise") {
-                        expandedRecovery.toggle()
+                        withAnimation(RecorderMotion.settle) { expandedRecovery.toggle() }
                     }
                     if expandedRecovery {
                         ScrollView {

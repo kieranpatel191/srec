@@ -190,6 +190,7 @@ final class LuminaBeautySession: @unchecked Sendable {
     private var engine: OpaquePointer?
     private var initAttempted = false
     private var initFailedReason: String?
+    private var consecutiveProcessFailures = 0
     private var appliedSettings: CameraBeautySettings?
     private var appliedLookPath: String?
     private var appliedBackgroundPath: String?
@@ -214,7 +215,10 @@ final class LuminaBeautySession: @unchecked Sendable {
     }
 
     var isAvailable: Bool {
-        LuminaResourceLocator.isAvailable && initFailedReason == nil
+        lock.lock()
+        let failed = initFailedReason != nil
+        lock.unlock()
+        return LuminaResourceLocator.isAvailable && !failed
     }
 
     var failureReason: String? {
@@ -230,6 +234,12 @@ final class LuminaBeautySession: @unchecked Sendable {
             self.poolHeight = 0
             self.poolFormat = 0
             self.lastPTS = nil
+            self.consecutiveProcessFailures = 0
+            if self.engine != nil {
+                self.lock.lock()
+                self.initFailedReason = nil
+                self.lock.unlock()
+            }
             if let engine = self.engine {
                 lumina_reset_tracking(engine)
             }
@@ -263,11 +273,15 @@ final class LuminaBeautySession: @unchecked Sendable {
             var stats = LuminaBridgeFrameStats()
             let ok = lumina_bridge_process_pixel_buffer(engine, srcBuffer, dstBuffer, &stats)
             guard ok != 0, stats.succeeded != 0 else {
-                self.lock.lock()
-                self.initFailedReason = "Lumina GPU 渲染失败，已回退原生路径"
-                self.lock.unlock()
+                self.consecutiveProcessFailures += 1
+                if self.consecutiveProcessFailures >= 3 {
+                    self.lock.lock()
+                    self.initFailedReason = "Lumina GPU 连续渲染失败，已自动回退原生路径"
+                    self.lock.unlock()
+                }
                 return nil
             }
+            self.consecutiveProcessFailures = 0
 
             guard let outputSample = Self.wrapSample(dstBuffer, timingFrom: sample) else {
                 return nil

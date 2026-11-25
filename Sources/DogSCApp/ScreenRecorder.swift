@@ -879,7 +879,7 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
         ) else { return }
         let temporaryURL = nativeSegmentManifestURL
             .deletingLastPathComponent()
-            .appendingPathComponent(".native-segments-(UUID().uuidString).tmp")
+            .appendingPathComponent(".native-segments-\(UUID().uuidString).tmp")
         do {
             try data.write(to: temporaryURL, options: .atomic)
             if FileManager.default.fileExists(atPath: nativeSegmentManifestURL.path) {
@@ -893,7 +893,7 @@ final class ScreenRecorder: NSObject, ObservableObject, SCStreamDelegate {
         } catch {
             try? FileManager.default.removeItem(at: temporaryURL)
             recordingFinalizationLogger.error(
-                "native segment sidecar write failed: (error.localizedDescription, privacy: .public)"
+                "native segment sidecar write failed: \(error.localizedDescription, privacy: .public)"
             )
         }
     }

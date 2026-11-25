@@ -347,6 +347,7 @@ enum WindowCoordinator {
         // Settings is floating; otherwise it would cover the normal-level
         // permission window as soon as the full-screen introduction disappears.
         AppSettingsWindowController.shared.hideForFirstLaunchGuide()
+        CameraBeautyStudioWindowController.shared.close()
         RecorderPopoverPresenter.shared.dismiss()
         RecorderMemoController.shared.hide()
         recorderPanelController?.hide()
@@ -415,6 +416,9 @@ enum WindowCoordinator {
     }
 
     private static func apply(phase: AppPhase, model: AppModel) {
+        if model.showsRequiredPermissionGate || phase != .setup {
+            CameraBeautyStudioWindowController.shared.close()
+        }
         if model.showsRequiredPermissionGate || (phase != .setup && phase != .preparing && phase != .recording) {
             RecorderMemoController.shared.hide()
         }
@@ -530,7 +534,12 @@ enum WindowCoordinator {
         await recordingProjectEditor.flushForTermination()
     }
 
+    static func commitPendingCompletionTrashForTerminationIfNeeded() async -> Bool {
+        await completionWindowController.commitPendingTrashForTerminationIfNeeded()
+    }
+
     static func beginCaptureSourceSelection(source: CaptureSource) {
+        CameraBeautyStudioWindowController.shared.close()
         RecorderMemoController.shared.suspendForSelection()
         recorderPanelController?.setCaptureSelectionActive(true, source: source)
     }
@@ -665,6 +674,7 @@ enum WindowCoordinator {
     }
 
     static func shutdown() {
+        CameraBeautyStudioWindowController.shared.close()
         RecorderMemoController.shared.shutdown()
         presentationObservation = nil
         completionWindowController.close()

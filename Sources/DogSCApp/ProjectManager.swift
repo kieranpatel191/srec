@@ -140,7 +140,8 @@ private struct ProjectManagerView: View {
                     Spacer()
                     Button(appLocalized("取消")) { endSelection() }
                     Button(appLocalized(recent ? "移除记录…" : "移到废纸篓…")) {
-                        confirm(visibleItems.filter(selected.contains), historyOnly: recent)
+                        let orderedSelection = items.filter(selected.contains)
+                        confirm(orderedSelection, historyOnly: recent)
                     }.disabled(selected.isEmpty || loading).accessibilityIdentifier("projects.batch.apply")
                 } else {
                     if !recent {
@@ -148,7 +149,7 @@ private struct ProjectManagerView: View {
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     }
                     Spacer()
-                    Button(appLocalized("多选")) { selecting = true }
+                    Button(appLocalized("多选")) { withAnimation(.easeOut(duration: 0.16)) { selecting = true } }
                         .disabled(visibleItems.isEmpty || loading).accessibilityIdentifier("projects.batch.select")
                     Button(appLocalized("打开工程或视频…")) {
                         manager.window?.close()
@@ -159,8 +160,6 @@ private struct ProjectManagerView: View {
         }
         .frame(minWidth: 490, minHeight: 270)
         .disabled(busy)
-        .onChange(of: query) { _, _ in endSelection() }
-        .onChange(of: draftsOnly) { _, _ in endSelection() }
         .onReceive(NotificationCenter.default.publisher(for: .tutorialRecipeDraftDidChange)) { _ in
             if !busy { refresh() }
         }
@@ -188,7 +187,7 @@ private struct ProjectManagerView: View {
             case let .success(entries): items = entries
             case let .failure(error): items = []; notice = appErrorDescription(error)
             }
-            selected.formIntersection(visibleItems)
+            selected.formIntersection(items)
             if items.isEmpty { endSelection() }
             loading = false
         }

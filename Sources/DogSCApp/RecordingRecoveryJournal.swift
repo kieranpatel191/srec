@@ -1,6 +1,16 @@
 import Foundation
 import RecorderCore
 
+enum RecordingRecoveryLifecycleState: String, Codable, CaseIterable, Sendable {
+    case recording = "recording"
+    case paused = "paused"
+    case complete = "complete"
+    case failed = "failed"
+    case discarded = "discarded"
+    case failedToStart = "failed-to-start"
+    case recovered = "recovered"
+}
+
 /// Immutable input for one recovery checkpoint. AppModel captures live state
 /// on MainActor, then this value crosses to the journal actor for system probes,
 /// JSON encoding and file I/O.
@@ -15,6 +25,10 @@ struct RecordingRecoverySnapshot: Sendable {
     var performanceMonitor: RecordingPerformanceMonitor? = nil
     var appendsPerformanceSample = false
     var screenRelativePath = "media/screen-0001.mp4"
+
+    var lifecycleState: RecordingRecoveryLifecycleState? {
+        RecordingRecoveryLifecycleState(rawValue: state)
+    }
 }
 
 /// Orders every recording-time recovery write away from MainActor. Final-state

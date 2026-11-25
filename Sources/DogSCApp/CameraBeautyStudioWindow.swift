@@ -74,6 +74,7 @@ struct CameraBeautyStudioView: View {
     @ObservedObject var model: AppModel
     @State private var selectedTab: BeautyStudioTab = .skin
     @State private var showEngineDiagnostics = false
+    @GestureState private var isHoldingCompareOriginal = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -138,8 +139,10 @@ struct CameraBeautyStudioView: View {
                             .padding(.top, 12)
                         Spacer()
                     }
+                    .transition(.opacity.combined(with: .scale(scale: 0.95)))
                 }
             }
+            .animation(.easeOut(duration: 0.16), value: model.isComparingOriginalBeauty)
             .overlay(alignment: .bottom) {
                 HStack(spacing: 10) {
                     Button {
@@ -168,11 +171,18 @@ struct CameraBeautyStudioView: View {
                         )
                         .gesture(
                             DragGesture(minimumDistance: 0)
-                                .onChanged { _ in model.setComparingOriginalBeauty(true) }
-                                .onEnded { _ in model.setComparingOriginalBeauty(false) }
+                                .updating($isHoldingCompareOriginal) { _, state, _ in
+                                    state = true
+                                }
                         )
                 }
                 .padding(12)
+            }
+            .onChange(of: isHoldingCompareOriginal) { _, holding in
+                model.setComparingOriginalBeauty(holding)
+            }
+            .onDisappear {
+                model.setComparingOriginalBeauty(false)
             }
 
             HStack(spacing: 8) {
@@ -340,7 +350,9 @@ struct CameraBeautyStudioView: View {
             ForEach(BeautyStudioTab.allCases) { tab in
                 let active = selectedTab == tab
                 Button {
-                    selectedTab = tab
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        selectedTab = tab
+                    }
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: tab.symbol)

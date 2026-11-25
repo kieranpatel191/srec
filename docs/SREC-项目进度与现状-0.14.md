@@ -8,13 +8,15 @@
 | --- | --- |
 | 工作区 | `/Users/fengyang-macbook-m2max/Documents/ChatGPT/屏幕录像软件（神烦老狗）` |
 | 分支 | `codex/srec-aaa-upgrade` |
-| 源码版本 | `0.15.2`，build `152` |
-| 当前发布标签 | `srec-0.15.2-tear-trough-groove-leveling` |
+| 源码版本 | `0.15.3`，build `153` |
+| 当前发布标签 | `srec-0.15.3-explicit-state-ux-dx-ax` |
+| 0.15.2 回滚标签 | `srec-0.15.2-tear-trough-groove-leveling` |
 | 0.15.1 回滚标签 | `srec-0.15.1-jianying-pro-beauty` |
 | 0.15.0 回滚标签 | `srec-0.15.0-lumina-beauty-aaa` |
 | 0.14.0 回滚标签 | `srec-0.14.0-before-lumina`、`srec-0.14.0-mediapipe-face-provider-final` |
 | 0.13.3 回滚标签 | `srec-0.13.3-before-mediapipe` |
 | 当前签名安装 | `/Users/fengyang-macbook-m2max/Applications/SREC.app` |
+| 0.15.2 回滚安装 | `/Users/fengyang-macbook-m2max/Applications/SREC-0.15.2-build-152-before-state-audit.app` |
 | 0.15.1 回滚安装 | `/Users/fengyang-macbook-m2max/Applications/SREC-0.15.1-build-151-before-groove-leveling.app` |
 | 0.15.0 回滚安装 | `/Users/fengyang-macbook-m2max/Applications/SREC-0.15.0-build-150-before-jianying-retouch.app` |
 | 0.14.0 回滚安装 | `/Users/fengyang-macbook-m2max/Applications/SREC-0.14.0-build-140-before-lumina.app` |

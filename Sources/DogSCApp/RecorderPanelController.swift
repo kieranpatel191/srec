@@ -61,6 +61,7 @@ final class SRECApplicationDelegate: NSObject,
         self.model = model
         recordingMarkerHotKey = RecordingMarkerHotKey(model: model)
         WindowCoordinator.install(model: model)
+        AgentBridgeServer.shared.bindAppModel(model)
         // Keep the MCP launcher and installed skills pointing at this copy.
         AgentIntegrations.shared.refreshStableFiles()
         ProjectStore.synchronizeSystemRecentProjects()
@@ -166,8 +167,11 @@ final class SRECApplicationDelegate: NSObject,
             }
             var shouldTerminate = await WindowCoordinator.flushRecordingProjectEditorForTermination()
             if shouldTerminate, model.phase == .recordingComplete {
-                let decisionOwner = owner?.isVisible == true ? owner : sender.keyWindow
-                shouldTerminate = await model.confirmCompletedRecordingForTermination(relativeTo: decisionOwner)
+                let committedTrash = await WindowCoordinator.commitPendingCompletionTrashForTerminationIfNeeded()
+                if !committedTrash {
+                    let decisionOwner = owner?.isVisible == true ? owner : sender.keyWindow
+                    shouldTerminate = await model.confirmCompletedRecordingForTermination(relativeTo: decisionOwner)
+                }
             }
             self?.isWaitingForRecordingCompletionDecision = false
             sender.reply(toApplicationShouldTerminate: shouldTerminate)
@@ -176,6 +180,7 @@ final class SRECApplicationDelegate: NSObject,
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        AgentBridgeServer.shared.shutdown()
         AgentChatModel.shared.closeIdleSessionsForTermination()
         recordingMarkerHotKey?.invalidate()
         recordingMarkerHotKey = nil

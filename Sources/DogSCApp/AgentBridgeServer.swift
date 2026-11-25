@@ -17,6 +17,7 @@ final class AgentBridgeServer {
     private(set) var port: UInt16?
     let token = UUID().uuidString.replacingOccurrences(of: "-", with: "")
     private var listener: NWListener?
+    private weak var appModel: AppModel?
     private weak var store: EditorStore?
     private var playback: EditorPlaybackController?
     private var outputDuration: () -> TimeInterval = { 0 }
@@ -185,6 +186,11 @@ final class AgentBridgeServer {
             .appendingPathComponent("agent-bridge.json")
     }
 
+    func bindAppModel(_ model: AppModel) {
+        self.appModel = model
+        start()
+    }
+
     func attach(store: EditorStore, playback: EditorPlaybackController, outputDuration: @escaping () -> TimeInterval,
                 recordingDurations: @escaping () -> [UUID: TimeInterval] = { [:] }, canvasSize: @escaping () -> CGSize? = { nil }) {
         if self.store !== store {
@@ -217,6 +223,14 @@ final class AgentBridgeServer {
         speechAnalysis = nil
         pendingSpeechAnalysis?.task.cancel(); pendingSpeechAnalysis = nil
         playback = nil
+        // Keep the MCP listener alive across project switches & recorder phases when bound to AppModel.
+        if appModel == nil {
+            shutdown()
+        }
+    }
+
+    func shutdown() {
+        cancelRunning()
         listener?.cancel()
         listener = nil
         port = nil
@@ -224,7 +238,12 @@ final class AgentBridgeServer {
     }
 
     private func start() {
-        guard listener == nil else { return }
+        if listener != nil {
+            if port != nil, !FileManager.default.fileExists(atPath: Self.infoURL.path) {
+                publishPort()
+            }
+            return
+        }
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
         guard let listener = try? NWListener(using: parameters) else { return }
@@ -325,7 +344,8 @@ final class AgentBridgeServer {
     }
 
     static let methods: [(name: String, summary: String)] = [
-        ("project.summary", "Title, output duration (s), playhead, counts of clips, subtitles and media."),
+        ("app.state", "Explicit UX/DX/AX runtime state snapshot across setup, recording, completion, and editor phases, including UI feedback tokens and valid actions."),
+        ("project.summary", "Title, output duration (s), playhead, revision, mediaReadiness, and counts of clips, subtitles and media."),
         ("media.list", "List existing media: scope project (default), library, or all; optional kind video/image/audio/animation. Returns IDs, names, paths and missing status."),
         ("media.import", "params: {paths:[absolute file paths]} → adds to the bin by reference."),
         ("sound.download", "params: {url, sourceURL, licenseURL, name?} → downloads a CC0 audio file into the library and project bin, reusing existing files. Returns path and duration; place with timeline.addAudio or attach as an HTML main clip's soundPath."),
@@ -333,7 +353,6 @@ final class AgentBridgeServer {
         ("timeline.addVideo", "params: {path, start, x?, y?, width?, volume?} → places a video over the recording (full frame by default)."),
         ("subtitles.get", "All subtitle cues with stable IDs, text and output times."),
         ("subtitles.updateText", "params: {cues:[{id,text?,secondary?}]} → corrects only the named captions; IDs, timing and all other cues are preserved."),
-        ("subtitles.fromWords", "params: {analysisId?, cues:[{from,to,secondary?,start?,end?,holdToNext?}]} → uses the current transcript wording, filters profanity and aligns cue times. Use subtitles.updateText for specific recognition errors."),
         ("subtitles.set", "params: {cues:[{start,end,text,secondary?}]} → replaces all subtitles at the supplied times (one undo step). Use subtitles.updateText for local text corrections."),
         ("subtitles.style", "params: {fontScale?, bottomMargin?, backgroundOpacity?, showsSecondary?}."),
         ("audio.export", "params: {path?} → writes the edited program audio (M4A, output time) for transcription."),
@@ -1113,7 +1132,7 @@ final class AgentBridgeServer {
                 "durationMS": (ProcessInfo.processInfo.systemUptime - startedAt) * 1_000,
                 "result": result,
             ])
-            if turn == currentTurn { report(method, p, result) }
+            if let turn, turn == currentTurn { report(method, p, result) }
             return result
         } catch {
             let failure = error as NSError
@@ -1136,14 +1155,36 @@ final class AgentBridgeServer {
     }
 
     private func execute(_ method: String, _ p: [String: Any]) async throws -> Any {
-        guard let store else { throw BridgeError(message: "No SREC editor is open.") }
-        let duration = outputDuration()
-        func num(_ key: String) -> Double? { (p[key] as? NSNumber)?.doubleValue }
+        let activeAppModel = WindowCoordinator.activeEditorModel ?? appModel
         switch method {
         case "methods":
             return Self.methods.map { ["name": $0.name, "summary": $0.summary] }
+        case "app.state":
+            return SRECAppStateSnapshot.capture(
+                appModel: activeAppModel,
+                editorStore: store,
+                playback: playback
+            ).toAXDictionary()
+        case "app.help":
+            return Self.appHelp(topic: p["topic"] as? String)
+        default:
+            break
+        }
+
+        guard let store else {
+            let phaseCode = SRECAppStateSnapshot.capture(
+                appModel: activeAppModel,
+                editorStore: nil,
+                playback: nil
+            ).workspace.phaseCode
+            throw BridgeError(message: "No SREC editor is open (current app phase: \(phaseCode)). Call app_state to inspect live status and valid actions.")
+        }
+        let duration = outputDuration()
+        func num(_ key: String) -> Double? { (p[key] as? NSNumber)?.doubleValue }
+        switch method {
         case "project.summary":
             let t = store.project.timeline
+            let speechState = pendingSpeechAnalysis != nil ? "analyzing" : (speechAnalysis != nil ? "ready" : "none")
             return [
                 "workspace": workspaceURL?.path ?? "",
                 "canvas": canvasSize().map { ["width": Int($0.width), "height": Int($0.height),
@@ -1154,8 +1195,12 @@ final class AgentBridgeServer {
                     ($0.rawValue, AssetLibrary.shared.folder(for: $0).path)
                 }),
                 "title": store.project.title,
+                "revision": (try? AgentTimelineAccess.revision(store.project)) ?? "",
                 "outputDuration": duration,
                 "playhead": playback?.outputTime ?? 0,
+                "isPlaying": playback?.isPlaying ?? false,
+                "mediaReadiness": playback?.preparedMedia != nil ? "ready" : "preparing",
+                "speechAnalysisState": speechState,
                 "animations": t.animationClips.count,
                 "audioClips": t.audioClips.count,
                 "stickers": t.stickerClips.count,

@@ -547,9 +547,39 @@ final class EditorMediaSession: ObservableObject {
         }
     }
 
-    var prepared: EditorPreparedMedia? {
+    var explicitState: EditorMediaExplicitState {
+        switch state {
+        case .empty:
+            return .empty
+        case let .preparing(gen):
+            if let bridge = lastReadyMedia {
+                return .reloadingWithBridge(generation: gen, bridgeGeneration: bridge.generation)
+            }
+            return .loadingInitial(generation: gen)
+        case let .ready(media):
+            return .ready(generation: media.generation)
+        case let .failed(gen, msg):
+            return .failed(generation: gen, message: msg)
+        }
+    }
+
+    /// Strict readiness accessor: non-nil only when the active generation succeeded.
+    var verifiedPrepared: EditorPreparedMedia? {
         if case let .ready(media) = state { return media }
-        return lastReadyMedia
+        return nil
+    }
+
+    /// Bridges `lastReadyMedia` only across in-flight `.preparing` reloads so live timeline edits
+    /// never flash black, while returning `nil` on `.empty` or `.failed` so broken media never leaks.
+    var prepared: EditorPreparedMedia? {
+        switch state {
+        case let .ready(media):
+            return media
+        case .preparing:
+            return lastReadyMedia
+        case .empty, .failed:
+            return nil
+        }
     }
 
     @available(*, deprecated, message: "Use inventories(for:) or source-aware aggregate availability.")

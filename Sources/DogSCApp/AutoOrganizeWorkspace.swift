@@ -278,6 +278,36 @@ struct AutoOrganizePlan: Codable, Equatable {
     var selectedZooms: [ZoomAnimationClip] {
         items.compactMap { $0.selected ? $0.zoom : nil }
     }
+
+    /// Keeps `orchestration.visuals` synchronized with user checkbox/title edits on `items`
+    /// so `SRECOrchestrationQualityAudit` preflight checks reflect live user selections.
+    mutating func synchronizeOrchestrationVisuals() {
+        guard var orch = orchestration else { return }
+        orch.visuals = items.map { item in
+            let intent: SRECVisualIntent = switch item.section {
+            case .hook, .problem: .chapterCard
+            case .demo, .benefits, .architecture: .callout
+            case .callToAction: .outro
+            case .lowerThird: .lowerThird
+            case .chapters: .chapterCard
+            case .steps: .stepLabel
+            case .captions: .caption
+            case .pauses: .audioDuck
+            case .motion: .zoom
+            case .outro: .outro
+            }
+            return SRECVisualPlanItem(
+                intent: intent,
+                start: item.start,
+                duration: item.duration,
+                title: item.title,
+                evidenceIDs: item.evidenceIDs,
+                confidence: item.confidence,
+                selected: item.selected
+            )
+        }
+        orchestration = orch
+    }
 }
 
 enum AutoOrganizePlanner {
@@ -506,9 +536,14 @@ struct AutoOrganizeWorkspace: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if plan == nil { setup } else { preview }
+                    if plan == nil {
+                        setup.transition(.opacity)
+                    } else {
+                        preview.transition(.opacity)
+                    }
                 }
                 .padding(20)
+                .animation(.easeOut(duration: 0.18), value: plan != nil)
             }
             Divider()
             footer
@@ -754,13 +789,23 @@ struct AutoOrganizeWorkspace: View {
     private var footer: some View {
         HStack {
             if plan != nil {
-                Button(appLocalized("改风格与要求")) { plan = nil; error = "" }
+                Button(appLocalized("改风格与要求")) {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        plan = nil
+                        applied = false
+                        error = ""
+                    }
+                }
             }
             Spacer()
             if plan == nil {
                 Button(appLocalized("生成整理方案"), action: generate)
                     .buttonStyle(.appSheet(.primary, large: true)).disabled(working)
                     .accessibilityIdentifier("auto-organize.generate")
+            } else if applied {
+                Button(appLocalized("完成并关闭"), action: onDismiss)
+                    .buttonStyle(.appSheet(.primary, large: true))
+                    .accessibilityIdentifier("auto-organize.done")
             } else {
                 Button(appLocalized("一键应用"), action: apply)
                     .buttonStyle(.appSheet(.primary, large: true)).disabled(applying || working || !canApply)
@@ -804,6 +849,8 @@ struct AutoOrganizeWorkspace: View {
     private func setSelected(_ value: Bool, section: AutoOrganizeSection) {
         guard var plan else { return }
         for index in plan.items.indices where plan.items[index].section == section { plan.items[index].selected = value }
+        plan.synchronizeOrchestrationVisuals()
+        applied = false
         self.plan = plan
         persist(plan)
     }
@@ -811,6 +858,8 @@ struct AutoOrganizeWorkspace: View {
     private func update(_ id: UUID, _ change: (inout AutoOrganizePlanItem) -> Void) {
         guard var plan, let index = plan.items.firstIndex(where: { $0.id == id }) else { return }
         change(&plan.items[index])
+        plan.synchronizeOrchestrationVisuals()
+        applied = false
         self.plan = plan
         persist(plan)
     }
@@ -828,6 +877,7 @@ struct AutoOrganizeWorkspace: View {
         style = draftRecord.plan.style
         contentMode = draftRecord.plan.contentMode ?? .tutorial
         prompt = draftRecord.plan.prompt
+        applied = false
         plan = draftRecord.plan
         status = appLocalized("已恢复上次方案，请检查后再应用。")
     }
@@ -865,6 +915,7 @@ struct AutoOrganizeWorkspace: View {
         let selectedLanguage = language
         let currentPackage = package
         working = true
+        applied = false
         plan = nil
         error = ""
         status = appLocalized("正在读取讲解和画面…")
@@ -876,8 +927,20 @@ struct AutoOrganizeWorkspace: View {
     private func runGeneration(id: UUID, style: AutoOrganizeStyle, mode: SRECContentMode, prompt: String,
                                language: String, package: URL) async {
         do {
-            let result = try await AutoOrganizePlanner.makePlan(style: style, prompt: prompt,
-                language: language, mode: mode, store: store, media: media, package: package, progress: { _ in })
+            let result = try await AutoOrganizePlanner.makePlan(
+                style: style,
+                prompt: prompt,
+                language: language,
+                mode: mode,
+                store: store,
+                media: media,
+                package: package,
+                progress: { stage in
+                    if id == generation {
+                        status = stage
+                    }
+                }
+            )
             guard id == generation else { return }
             plan = result
             persist(result)

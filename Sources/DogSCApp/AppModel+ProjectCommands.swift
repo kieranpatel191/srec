@@ -92,11 +92,13 @@ extension AppModel {
                       currentSession?.packageURL == sessionURL else { return }
                 recorderTransitionStage = .openingEditor
                 phase = .editor
+                recorderTransitionStage = .idle
             }
             return
         }
         recorderTransitionStage = .openingEditor
         phase = .editor
+        recorderTransitionStage = .idle
     }
 
     @discardableResult

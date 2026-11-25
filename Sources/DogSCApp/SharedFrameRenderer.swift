@@ -1003,7 +1003,10 @@ enum SharedFrameRenderer {
             cameraLayer = border.composited(over: cameraLayer)
         }
 
-        let normalizedSource = normalized(CameraBeautyRenderer.apply(to: source, settings: scene.beauty, tracking: tracking))
+        let effectiveBeauty = scene.beauty.bakedDuringCapture
+            ? scene.beauty.withCaptureMode(.original)
+            : scene.beauty
+        let normalizedSource = normalized(CameraBeautyRenderer.apply(to: source, settings: effectiveBeauty, tracking: tracking))
         guard let fill = scene.contentFill ?? CameraContentFill.layout(
             sourceWidth: normalizedSource.extent.width,
             sourceHeight: normalizedSource.extent.height,

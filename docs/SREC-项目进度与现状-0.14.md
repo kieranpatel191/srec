@@ -8,15 +8,15 @@
 | --- | --- |
 | 工作区 | `/Users/fengyang-macbook-m2max/Documents/ChatGPT/屏幕录像软件（神烦老狗）` |
 | 分支 | `codex/srec-aaa-upgrade` |
-| 源码版本 | `0.14.0`，build `140` |
-| 主要发布标签 | `srec-0.14.0-mediapipe-face-provider-final` |
+| 源码版本 | `0.15.0`，build `150` |
+| 当前发布标签 | `srec-0.15.0-lumina-beauty-aaa` |
+| 0.14.0 回滚标签 | `srec-0.14.0-before-lumina`、`srec-0.14.0-mediapipe-face-provider-final` |
 | 0.13.3 回滚标签 | `srec-0.13.3-before-mediapipe` |
 | 当前签名安装 | `/Users/fengyang-macbook-m2max/Applications/SREC.app` |
+| 0.14.0 回滚安装 | `/Users/fengyang-macbook-m2max/Applications/SREC-0.14.0-build-140-before-lumina.app` |
 | AppOps 执行主机 | 本机 standalone 模式，Apple Silicon |
 
-工作区当前存在三处未提交修改，涉及 `CameraBeautyAnalysisWorker.swift`、
-`CameraBeautyPreviewProcessor.swift` 和 `RecorderConfigurationViews.swift`。它们是针对
-实时跟踪“诊断显示正常但实际效果掉帧”的修复草稿，尚未作为发布版本验收。
+0.15.0 已完成实时跟踪真实性收口、录制渲染脱离 `AVCapture` `sessionQueue`、独立 `LuminaBeautyBridge` + `LuminaBeautySession` 引擎接入、录前“自然模式 / 夸张模式”双模式持久化预设及独立实时美颜工作台落地，并通过全量 168 项回归与 5 分钟（9,000 帧）真人 + 音频 MP4 导出长稳验证。
 
 ## 已完成并有证据
 
@@ -58,18 +58,16 @@
 人脸命中率 97.65%、478 点、52 个 blendshape、网格连续率 100%、分析 p95 约 7.2 ms，
 Vision 命中率 95.29%、分析 p95 约 36.3 ms。全套回归当时为 159 项通过、1 项跳过、0 项失败。
 
-## 当前进行中
+## 0.15.0 已完成验收摘要
 
-用户实际使用时发现 UI 显示“跟踪中”，但人脸效果会掉或滞后。静态检查确认现有诊断曾经只反映
-最近一次分析结果，不代表当前帧确实套用了 regions。当前未提交修复草稿包含以下调整。
-
-- 预览结果复用上限从 450 ms 降到约 120 ms。
-- 结果年龄按输入 PTS 计算，而不是只看分析完成时间。
-- 增加实际应用帧、旁路帧和 held 结果计数。
-- UI 显示结果年龄以及实际应用与旁路数量。
-
-这些修改必须先用真人快速转头、遮挡、离开和重新进入画面验证，再决定是否提升版本和安装。
-在它们通过前，不应把当前版本描述为实时跟踪稳定。
+- **实时跟踪真实性**：`CameraBeautyAnalysisWorker` 按有符号输入 PTS 差计算 `resultAgeMilliseconds`，拒绝负向回跳，收紧遮挡/离场衰减门限，确保 `.ready`（“跟踪中”）仅在当前帧真实套用美颜并输出时成立；真人快速位移、遮挡、离开与重新进入画面测试全部通过（报告位于 `.tmp/beauty-0.15-lumina-ab/tracking-truth-report.json`）。
+- **录制渲染队列解耦**：新增 `CameraRecordingRenderPipeline`，将录制美颜渲染彻底移出 `CameraRecorder` 的 `AVCapture` `sessionQueue`；积压或超龄帧 0 ms 原画旁路，保证采集回调低延迟与单调时间戳。
+- **Lumina 独立后端与随包分发**：仅集成 MIT 核心 SDK（排除 GPL OBS 插件），通过 `LuminaBeautyBridge` + 单物理线程 `LuminaBeautySession` 原生处理 NV12 (`420v`/`420f`) 与 `32BGRA`，自动映射 BT.601/709 与色域范围；`libonnxruntime.1.dylib`（1.31.0）、4 个 Apache-2.0 ONNX 模型及 26 款妆容滤镜 JSON 全部随 `SREC.app` 签名分发（清单与哈希见 `Resources/LuminaBeauty/THIRD_PARTY_MANIFEST.json` 与 `SHA256SUMS`）。
+- **双模式持久预设与全功能工作台**：`CameraBeautyProfileStore` 独立记忆用户在“自然模式”与“夸张模式”下的全部调节，跨重启自动生效；新增独立 `CameraBeautyStudioWindow`（含实时大画面预览、按住原片对比、美肤 7 项、美型 8 项、15 款滤镜 + 5 项画质、11 款风格妆 + 自定义 `.json` 素材导入、人像背景虚化/背景图、6 款表情驱动头像与 5 槽位配饰混搭），并由 `bakedDuringCapture` 防止导出二次叠加美颜。
+- **三引擎同源真人 A/B 与 5 分钟长稳结果**（`.tmp/beauty-0.15-lumina-ab/`）：
+  - Lumina NV12（85 帧真人）：命中率 `97.65%`、推理 p50 `7.46 ms` / p95 `7.92 ms`、GL 渲染 p50 `2.86 ms` / p95 `3.62 ms`、总耗时 p50 `10.86 ms` / p95 `11.73 ms`、结果年龄 `0 ms`、中性亮度漂移 `0.0027/255`。
+  - 5 分钟长稳（9,000 帧 / `300.00s` H.264 + 48kHz AAC MP4）：等效吞吐 `81.87 FPS`，p50 `11.45 ms` / p95 `14.28 ms`，全程热状态 `0`（nominal），`ffprobe` 核验视频 9,000 帧 / 音频 14,065 帧（均值 `-15.3 dB`、峰值 `-12.1 dB`）。
+  - 全量回归：共执行 `168` 项，`167` 项通过、`1` 项跳过（`LiveWindowRecordingTests.testRecordOnlyFixtureWindowThenArchiveAndExport`，需独立实机测试窗口）、`0` 项失败。
 
 ## 已知边界
 

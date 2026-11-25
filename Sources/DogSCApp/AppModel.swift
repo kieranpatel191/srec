@@ -184,6 +184,7 @@ final class AppModel: ObservableObject {
     @Published var recordingMarkerShortcutAvailable = false
     let microphoneInputLevel = LiveMicrophoneLevelState()
     let configurationCameraFrameSink = ImmediateCameraPreviewFrameSink()
+    let beautyStudioFrameSink = ImmediateCameraPreviewFrameSink()
     @Published var recordingDestinationName = ProjectStore.savedProjectsFolder.lastPathComponent
     @Published var recordingTitleDraft = ""
     @Published var recordingCameraMirrored = UserDefaults.standard.object(forKey: "recording.camera-mirrored") as? Bool ?? true {
@@ -192,10 +193,26 @@ final class AppModel: ObservableObject {
             cameraPreviewController.setMirrored(recordingCameraMirrored)
         }
     }
-    @Published var recordingCameraBeauty = UserDefaults.standard.data(forKey: "recording.camera-beauty")
-        .flatMap { try? JSONDecoder().decode(CameraBeautySettings.self, from: $0) } ?? CameraBeautySettings() {
+    @Published private(set) var activeBeautyModeSlot: CameraBeautyProfileStore.ModeSlot = CameraBeautyProfileStore.activeSlot()
+    @Published private(set) var isComparingOriginalBeauty = false
+    private var isApplyingBeautySlotSwitch = false
+
+    @Published var recordingCameraBeauty: CameraBeautySettings = {
+        let slot = CameraBeautyProfileStore.activeSlot()
+        if let legacyData = UserDefaults.standard.data(forKey: "recording.camera-beauty"),
+           let decoded = try? JSONDecoder().decode(CameraBeautySettings.self, from: legacyData) {
+            if decoded.captureMode == .beauty {
+                return decoded
+            }
+            return CameraBeautyProfileStore.savedSettings(for: slot).withCaptureMode(.original)
+        }
+        return CameraBeautyProfileStore.savedSettings(for: slot).withCaptureMode(.original)
+    }() {
         didSet {
             UserDefaults.standard.set(try? JSONEncoder().encode(recordingCameraBeauty), forKey: "recording.camera-beauty")
+            if recordingCameraBeauty.captureMode == .beauty && !isApplyingBeautySlotSwitch {
+                CameraBeautyProfileStore.save(recordingCameraBeauty, for: activeBeautyModeSlot)
+            }
             cameraBeautyPreviewProcessor.setSettings(recordingCameraBeauty)
             if phase == .setup || phase == .preparing {
                 captureSetup.setCameraBeautyMode(recordingCameraBeauty.captureMode)
@@ -205,45 +222,72 @@ final class AppModel: ObservableObject {
     }
 
     var recordingCameraBeautyPreset: CameraBeautyPreset {
-        if recordingCameraBeauty.matches(.natural) { return .natural }
-        if recordingCameraBeauty.matches(.cameraReady) { return .cameraReady }
-        return .custom
+        switch activeBeautyModeSlot {
+        case .natural: .natural
+        case .cameraReady: .cameraReady
+        }
+    }
+
+    var isActiveBeautyModeCustomized: Bool {
+        CameraBeautyProfileStore.isCustomized(activeBeautyModeSlot)
+    }
+
+    func setComparingOriginalBeauty(_ comparing: Bool) {
+        guard isComparingOriginalBeauty != comparing else { return }
+        isComparingOriginalBeauty = comparing
+        cameraBeautyPreviewProcessor.setComparingOriginal(comparing)
     }
 
     func setRecordingCameraBeautyEnabled(_ enabled: Bool) {
         if enabled {
-            // A fresh install starts with the original mode and zeroed values.
-            // Turning the switch on must produce an immediately visible,
-            // useful look instead of enabling a no-op recipe.
-            if [recordingCameraBeauty.smoothing,
-                recordingCameraBeauty.whitening,
-                recordingCameraBeauty.brightness,
-                recordingCameraBeauty.warmth,
-                recordingCameraBeauty.contrast,
-                recordingCameraBeauty.clarity,
-                recordingCameraBeauty.faceSlimming,
-                recordingCameraBeauty.jawline,
-                recordingCameraBeauty.eyeEnlarge,
-                recordingCameraBeauty.noseWidth,
-                recordingCameraBeauty.lipFullness,
-                recordingCameraBeauty.nasolabialSoftening,
-                recordingCameraBeauty.browEyeDistance,
-                recordingCameraBeauty.chinLength].allSatisfy({ $0 == 0 }) {
-                recordingCameraBeauty = CameraBeautyPreset.natural.settings
+            let slotSettings = CameraBeautyProfileStore.savedSettings(for: activeBeautyModeSlot)
+            if !recordingCameraBeauty.hasActiveParameters {
+                isApplyingBeautySlotSwitch = true
+                recordingCameraBeauty = slotSettings.withCaptureMode(.beauty)
+                isApplyingBeautySlotSwitch = false
             } else {
                 recordingCameraBeauty = recordingCameraBeauty.withCaptureMode(.beauty)
             }
         } else {
+            setComparingOriginalBeauty(false)
             recordingCameraBeauty = recordingCameraBeauty.withCaptureMode(.original)
         }
     }
 
+    func selectRecordingBeautyModeSlot(_ slot: CameraBeautyProfileStore.ModeSlot) {
+        isApplyingBeautySlotSwitch = true
+        activeBeautyModeSlot = slot
+        CameraBeautyProfileStore.setActiveSlot(slot)
+        recordingCameraBeauty = CameraBeautyProfileStore.savedSettings(for: slot).withCaptureMode(.beauty)
+        isApplyingBeautySlotSwitch = false
+    }
+
+    func resetActiveBeautyModeSlotToDefault() {
+        isApplyingBeautySlotSwitch = true
+        let reset = CameraBeautyProfileStore.resetSlotToDefault(activeBeautyModeSlot)
+        recordingCameraBeauty = reset.withCaptureMode(.beauty)
+        isApplyingBeautySlotSwitch = false
+    }
+
     func applyRecordingCameraBeautyPreset(_ preset: CameraBeautyPreset) {
-        guard preset != .custom else {
+        switch preset {
+        case .natural:
+            selectRecordingBeautyModeSlot(.natural)
+        case .cameraReady:
+            selectRecordingBeautyModeSlot(.cameraReady)
+        case .custom:
             setRecordingCameraBeautyEnabled(true)
-            return
         }
-        recordingCameraBeauty = preset.settings
+    }
+
+    func openBeautyStudio() {
+        if !configuration.recordsCamera, let firstCamera = availableCameras.first {
+            selectCamera(firstCamera)
+        }
+        if recordingCameraBeauty.captureMode == .original {
+            setRecordingCameraBeautyEnabled(true)
+        }
+        CameraBeautyStudioWindowController.shared.show(model: self)
     }
     @Published var editorSessionID = UUID()
     @Published var editorContextRevision: UInt64 = 0
@@ -293,7 +337,7 @@ final class AppModel: ObservableObject {
     lazy var cameraPreviewController = CameraPreviewWindowController()
     lazy var cameraBeautyPreviewProcessor: CameraBeautyPreviewProcessor = {
         let processor = CameraBeautyPreviewProcessor(
-            sinks: [cameraPreviewController.frameSink, configurationCameraFrameSink],
+            sinks: [cameraPreviewController.frameSink, configurationCameraFrameSink, beautyStudioFrameSink],
             settings: recordingCameraBeauty,
             provider: CameraBeautyFaceProviderFactory.make()
         )
@@ -636,9 +680,13 @@ final class AppModel: ObservableObject {
                 // Snapshot the explicit capture choice into the project. The
                 // sliders remain reusable, while this take records whether
                 // the camera was intended to be original or beautified.
-                project.camera.beauty = recordingCameraBeauty.withCaptureMode(
-                    plan.configuration.cameraBeautyMode
-                )
+                CameraBeautyStudioWindowController.shared.close()
+                let captureBeauty = recordingCameraBeauty
+                    .withCaptureMode(plan.configuration.cameraBeautyMode)
+                    .withBakedDuringCapture(false)
+                project.camera.beauty = captureBeauty.isEnabled
+                    ? captureBeauty.withBakedDuringCapture(true)
+                    : captureBeauty
                 let session = try ProjectStore.createSession(
                     preferredTitle: project.title,
                     createdAt: recordingCreatedAt
@@ -695,7 +743,7 @@ final class AppModel: ObservableObject {
                             to: session.cameraRecordingURL,
                             deviceUniqueID: plan.configuration.cameraDeviceID,
                             captureResolution: plan.configuration.cameraCaptureResolution,
-                            beautySettings: project.camera.beauty,
+                            beautySettings: project.camera.beauty.withBakedDuringCapture(false),
                             beautyProvider: CameraBeautyFaceProviderFactory.make()
                         )
                         guard recordingRuns.isCurrent(run.id) else { return }

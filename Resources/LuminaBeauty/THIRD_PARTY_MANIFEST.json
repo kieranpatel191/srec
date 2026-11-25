@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "components": [
+    {
+      "name": "Lumina Beauty Core SDK",
+      "upstreamURL": "https://github.com/dinjufen/lumina-beauty",
+      "commit": "f1472d581dab9706c8536e0decd46592f9045d44",
+      "spdxLicense": "MIT",
+      "licenseFile": "LICENSE-Lumina.txt",
+      "excludedDirectories": [
+        "plugins/obs (GPL-2.0-or-later, never imported or linked)"
+      ],
+      "bundled": true
+    },
+    {
+      "name": "Microsoft ONNX Runtime (macOS arm64)",
+      "upstreamURL": "https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime/1.31.0",
+      "version": "1.31.0",
+      "spdxLicense": "MIT",
+      "licenseFile": "LICENSE-OnnxRuntime.txt",
+      "appPath": "Contents/Frameworks/libonnxruntime.1.dylib",
+      "sha256": "83973572676032b4ba9418afed0b51f45599d35bb4e4628ca8ae1954c8362e31",
+      "bundled": true
+    },
+    {
+      "name": "Lumina MediaPipe ONNX Models",
+      "upstreamURL": "https://github.com/dinjufen/lumina-beauty/tree/f1472d581dab9706c8536e0decd46592f9045d44/models",
+      "spdxLicense": "Apache-2.0",
+      "licenseFile": "models/LICENSE-Apache-2.0.txt",
+      "noticeFile": "models/NOTICE.md",
+      "appPath": "Contents/Resources/LuminaBeauty/models",
+      "files": {
+        "face_detector.onnx": "077a3a07b13f661ecace364866ddc45facaa9cb05cc25f5cad8a1d5364e6c316",
+        "face_landmarks.onnx": "a447777ab64d83e7a641850b3473f7344cb82b2cb62be223dd5897f2b8303086",
+        "selfie_segmenter.onnx": "1cd2fffd553d26f675071ccd95c084a335e9675da598aeb64f8aff0f1a7cd608",
+        "selfie_multiclass.onnx": "ac44920ffa85401a5ec2648119a01835679bce6a02a4b45ea037bda89d58ac36"
+      },
+      "bundled": true
+    }
+  ]
+}

@@ -35,7 +35,9 @@ binary_dir="$(swift build -c release --show-bin-path)"
 sparkle_source="$project_root/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
 mediapipe_source="$project_root/.build/artifacts/mediapipe/MediaPipeTasksVision/MediaPipeTasksVision.xcframework/macos-arm64_x86_64/MediaPipeTasksVision.framework"
 mediapipe_resource="$binary_dir/MediaPipe_MediaPipeTasksVisionFaceLandmarker.bundle"
-[[ -f "$binary_dir/SREC" && -d "$sparkle_source" && -d "$mediapipe_source" && -d "$mediapipe_resource" ]]
+lumina_ort_dylib="$project_root/Resources/LuminaBeauty/lib/libonnxruntime.1.dylib"
+lumina_resources="$project_root/Resources/LuminaBeauty"
+[[ -f "$binary_dir/SREC" && -d "$sparkle_source" && -d "$mediapipe_source" && -d "$mediapipe_resource" && -f "$lumina_ort_dylib" && -d "$lumina_resources/models" ]]
 
 staging_dir="$(mktemp -d "${TMPDIR:-/tmp/}srec-build.XXXXXX")"
 trap 'rm -rf "$staging_dir"' EXIT
@@ -69,6 +71,13 @@ for localized_info in "$app/Contents/Resources/"*.lproj/InfoPlist.strings; do
   done
 done
 (cd "$app/Contents/Resources/Fonts" && shasum -a 256 -c SHA256SUMS)
+(cd "$lumina_resources" && shasum -a 256 -c SHA256SUMS)
+mkdir -p "$app/Contents/Resources/LuminaBeauty"
+for lumina_item in models looks LICENSE-Lumina.txt LICENSE-OnnxRuntime.txt SHA256SUMS THIRD_PARTY_MANIFEST.json; do
+  ditto "$lumina_resources/$lumina_item" "$app/Contents/Resources/LuminaBeauty/$lumina_item"
+done
+cp "$lumina_ort_dylib" "$app/Contents/Frameworks/libonnxruntime.1.dylib"
+ln -sf "libonnxruntime.1.dylib" "$app/Contents/Frameworks/libonnxruntime.dylib"
 ditto "$sparkle_source" "$app/Contents/Frameworks/Sparkle.framework"
 ditto "$mediapipe_source" "$app/Contents/Frameworks/MediaPipeTasksVision.framework"
 ditto "$mediapipe_resource" "$app/Contents/Resources/MediaPipe_MediaPipeTasksVisionFaceLandmarker.bundle"
@@ -102,6 +111,8 @@ for component in "$framework_version/Autoupdate" "$framework_version/Updater.app
 done
 codesign --force --options runtime --sign "$signing_identity" \
   "$app/Contents/Frameworks/MediaPipeTasksVision.framework"
+codesign --force --options runtime --sign "$signing_identity" \
+  "$app/Contents/Frameworks/libonnxruntime.1.dylib"
 codesign --force --options runtime --sign "$signing_identity" "$app/Contents/MacOS/srec-mcp"
 codesign --force --options runtime --entitlements Resources/SREC.entitlements \
   --sign "$signing_identity" "$app"

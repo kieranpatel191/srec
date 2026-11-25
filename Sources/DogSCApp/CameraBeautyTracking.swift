@@ -80,14 +80,15 @@ struct CameraBeautyContinuity {
         }
         for index in tracks.indices {
             tracks[index].region = Self.stabilize(tracks[index].region, toward: tracks[index].target, dt: dt)
-            // Brief occlusion keeps the effect; prolonged loss fades it away.
+            // Keep through a single-frame blink (~60 ms), then fade rapidly so
+            // occlusion or leaving the frame never leaves a ghost face mesh.
             let age = time - tracks[index].lastDetection
-            let target = min(max(1 - (age - 0.4) / 0.3, 0), 1)
+            let target = min(max(1 - (age - 0.06) / 0.08, 0), 1)
             let current = tracks[index].region.opacity
-            let step = dt / 0.12
+            let step = target >= current ? dt / 0.045 : dt / 0.065
             tracks[index].region.opacity = current + min(max(target - current, -step), step)
         }
-        tracks.removeAll { time - $0.lastDetection > 0.7 && $0.region.opacity <= 0.001 }
+        tracks.removeAll { time - $0.lastDetection > 0.15 && $0.region.opacity < 0.18 }
         return tracks
     }
 
@@ -343,7 +344,8 @@ final class CameraBeautyTracker: @unchecked Sendable {
             }
         }
         var detected: [CameraBeautyRenderer.FaceRegion]?
-        if frame.time - lastDetection >= 0.12 {
+        let detectionInterval: TimeInterval = (provider?.isAvailable == true) ? 0.03 : 0.06
+        if frame.time - lastDetection >= detectionInterval {
             if let provider, provider.isAvailable {
                 let result = provider.detect(in: image, context: context, time: frame.time)
                 // A provider can be initialized successfully and still return
@@ -354,15 +356,24 @@ final class CameraBeautyTracker: @unchecked Sendable {
                 detected = detect(image, context)
             }
             lastDetection = frame.time
+            if detected?.isEmpty == true {
+                // Explicit detector miss (occlusion / left frame): stop generic
+                // box tracking from following hands or background furniture.
+                requests = [:]
+                trackingBounds = [:]
+                tracked = [:]
+            }
         }
         let faces = continuity.update(at: frame.time, detected: detected, tracked: tracked)
         let ids = Set(faces.map(\.id))
         requests = requests.filter { ids.contains($0.key) }
         trackingBounds = trackingBounds.filter { ids.contains($0.key) }
-        for face in faces where requests[face.id] == nil {
-            let request = VNTrackObjectRequest(detectedObjectObservation: VNDetectedObjectObservation(boundingBox: face.region.bounds))
-            request.trackingLevel = .accurate
-            requests[face.id] = request
+        if detected?.isEmpty != true {
+            for face in faces where requests[face.id] == nil && face.region.opacity > 0.05 {
+                let request = VNTrackObjectRequest(detectedObjectObservation: VNDetectedObjectObservation(boundingBox: face.region.bounds))
+                request.trackingLevel = .accurate
+                requests[face.id] = request
+            }
         }
         lastSource = source
         lastRegions = faces.map(\.region)

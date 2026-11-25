@@ -38,6 +38,7 @@ final class CameraRecorder: NSObject,
     private var runtimeFormatHandler: (@MainActor (CameraRuntimeFormat) -> Void)?
     private var previewSampleHandler: (@Sendable (CMSampleBuffer) -> Void)?
     private var recordingVideoProcessor: CameraBeautyRecordingProcessor?
+    private let recordingRenderPipeline = CameraRecordingRenderPipeline()
     private let runtimeFormatMonitor = CameraRuntimeFormatMonitor()
     private let sampleIntegrityGate = CameraSampleIntegrityGate()
     private var unexpectedStopHandler: (@MainActor (any Error) -> Void)?
@@ -399,21 +400,39 @@ final class CameraRecorder: NSObject,
             hostTime: hostTime
         )
         previewSampleHandler?(sampleBuffer)
-        let writerSample: CMSampleBuffer
-        let writerImageBuffer: CVPixelBuffer
         if let recordingVideoProcessor,
-           let processed = recordingVideoProcessor.process(sampleBuffer),
-           let processedImageBuffer = CMSampleBufferGetImageBuffer(processed) {
-            writerSample = processed
-            writerImageBuffer = processedImageBuffer
-        } else {
-            writerSample = sampleBuffer
-            writerImageBuffer = validated.imageBuffer
+           let activeRequestID = activity.recordingRequestID,
+           !sampleWriterIsPaused,
+           !sampleWriterIsFinishing {
+            if sampleWriterFirstHostTime == nil {
+                sampleWriterFirstHostTime = hostTime
+            }
+            recordingRenderPipeline.enqueue(
+                sampleBuffer: sampleBuffer,
+                fallbackImageBuffer: validated.imageBuffer,
+                fallbackLayout: validated.layout,
+                rawTime: hostTime,
+                requestID: activeRequestID,
+                processor: recordingVideoProcessor
+            ) { [weak self] delivered in
+                self?.sessionQueue.async { [weak self] in
+                    guard let self,
+                          self.activity.recordingRequestID == delivered.requestID,
+                          !self.sampleWriterIsFinishing else { return }
+                    self.appendSynchronizedCameraSampleLocked(
+                        delivered.sampleBuffer,
+                        imageBuffer: delivered.imageBuffer,
+                        layout: delivered.layout,
+                        rawTime: delivered.rawTime
+                    )
+                }
+            }
+            return
         }
         appendSynchronizedCameraSampleLocked(
-            writerSample,
-            imageBuffer: writerImageBuffer,
-            layout: CameraPixelBufferLayout(writerImageBuffer),
+            sampleBuffer,
+            imageBuffer: validated.imageBuffer,
+            layout: validated.layout,
             rawTime: hostTime
         )
     }
@@ -924,8 +943,21 @@ final class CameraRecorder: NSObject,
     private func requestSampleWriterFinishLocked(requestID: UUID) {
         dispatchPrecondition(condition: .onQueue(sessionQueue))
         guard !sampleWriterIsFinishing else { return }
-        sampleWriterIsFinishing = true
         if session.isRunning { session.stopRunning() }
+        recordingRenderPipeline.flushForStop(requestID: requestID) { [weak self] in
+            self?.sessionQueue.async { [weak self] in
+                guard let self,
+                      self.activity.recordingRequestID == requestID,
+                      !self.sampleWriterIsFinishing else { return }
+                self.finalizeSampleWriterAfterRenderDrainLocked(requestID: requestID)
+            }
+        }
+    }
+
+    private func finalizeSampleWriterAfterRenderDrainLocked(requestID: UUID) {
+        dispatchPrecondition(condition: .onQueue(sessionQueue))
+        guard !sampleWriterIsFinishing else { return }
+        sampleWriterIsFinishing = true
         guard let writer = sampleWriter,
               let input = sampleWriterInput else {
             finishSampleWriterLocked(
@@ -1012,6 +1044,7 @@ final class CameraRecorder: NSObject,
         sampleWriter = nil
         sampleWriterInput = nil
         sampleWriterAdaptor = nil
+        recordingRenderPipeline.reset()
         recordingVideoProcessor = nil
         sampleWriterFrameNormalizer.reset()
         sampleWriterOutputURL = nil

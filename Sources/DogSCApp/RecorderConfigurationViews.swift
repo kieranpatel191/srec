@@ -84,6 +84,16 @@ struct RecorderInputPopover: View {
                     }
                     .overlay(alignment: .bottomTrailing) {
                         HStack(spacing: 6) {
+                            if model.recordingCameraBeauty.isEnabled {
+                                previewButton("eye", title: "按住对比原片", active: model.isComparingOriginalBeauty) {
+                                    model.setComparingOriginalBeauty(!model.isComparingOriginalBeauty)
+                                }
+                            }
+                            previewButton("sparkles", title: "打开美颜滤镜工作台", active: model.recordingCameraBeauty.isEnabled) {
+                                RecorderPopoverPresenter.shared.dismissAndPerform {
+                                    model.openBeautyStudio()
+                                }
+                            }
                             previewButton("arrow.left.and.right", title: "镜像画面", active: model.recordingCameraMirrored) {
                                 model.recordingCameraMirrored.toggle()
                             }
@@ -127,10 +137,20 @@ struct RecorderInputPopover: View {
     private var cameraBeautyControls: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text(appLocalized("镜头效果"))
+                Text(appLocalized("美颜滤镜"))
                     .font(.appUI(size: 12, weight: .semibold))
                     .foregroundStyle(RecorderStyle.muted)
                 Spacer()
+                if model.recordingCameraBeauty.captureMode == .beauty && model.isActiveBeautyModeCustomized {
+                    Button {
+                        model.resetActiveBeautyModeSlotToDefault()
+                    } label: {
+                        Text("重置")
+                            .font(.appUI(size: 10, weight: .medium))
+                            .foregroundStyle(RecorderStyle.muted)
+                    }
+                    .buttonStyle(RecorderPlainPressButtonStyle())
+                }
                 Toggle("", isOn: Binding(
                     get: { model.recordingCameraBeauty.captureMode == .beauty },
                     set: { model.setRecordingCameraBeautyEnabled($0) }
@@ -145,9 +165,16 @@ struct RecorderInputPopover: View {
                     beautyPresetButton(.natural)
                     beautyPresetButton(.cameraReady)
                 }
-                Text(String(format: appLocalized("当前：%@ · 录制与导出沿用此效果"), model.recordingCameraBeautyPreset.label))
-                    .font(.appUI(size: 11))
+                HStack(spacing: 4) {
+                    Text(String(
+                        format: appLocalized("当前：%@%@ · 每次录像自动沿用"),
+                        model.recordingCameraBeautyPreset.label,
+                        model.isActiveBeautyModeCustomized ? "（已存你的专属微调）" : ""
+                    ))
+                    .font(.appUI(size: 10))
                     .foregroundStyle(RecorderStyle.faint)
+                    .lineLimit(1)
+                }
                 HStack(spacing: 6) {
                     Circle()
                         .fill(cameraBeautyDiagnosticsColor)
@@ -161,11 +188,38 @@ struct RecorderInputPopover: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(appLocalized("美颜分析状态"))
                 .accessibilityValue(appLocalized(model.cameraBeautyDiagnostics.detail))
+
+                beautySlider("磨皮", value: $model.recordingCameraBeauty.smoothing)
+                beautySlider("美白", value: $model.recordingCameraBeauty.whitening)
+                beautySlider("瘦脸", value: $model.recordingCameraBeauty.faceSlimming)
+                beautySlider("大眼", value: $model.recordingCameraBeauty.eyeEnlarge)
+
+                Button {
+                    RecorderPopoverPresenter.shared.dismissAndPerform {
+                        model.openBeautyStudio()
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        EditorSymbol("sparkles", size: 11)
+                        Text("打开完整美颜工作台（滤镜 · 风格妆 · 五官 · 虚化 · 配饰）")
+                            .font(.appUI(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        EditorSymbol("arrow.up.right", size: 9)
+                    }
+                    .foregroundStyle(RecorderStyle.mediaInk)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 7)
+                    .background(RecorderStyle.well, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                .buttonStyle(RecorderPlainPressButtonStyle())
+                .accessibilityLabel(appLocalized("打开完整美颜工作台"))
+
                 Button {
                     withAnimation(RecorderMotion.settle) { expandedBeautyDiagnostics.toggle() }
                 } label: {
                     HStack(spacing: 5) {
-                        Text("分析诊断")
+                        Text("实时跟踪诊断")
                             .font(.appUI(size: 10, weight: .medium))
                         Spacer()
                         EditorSymbol("chevron.down", size: 8)
@@ -179,60 +233,30 @@ struct RecorderInputPopover: View {
                     cameraBeautyDiagnosticsPanel
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-                beautySlider("磨皮", value: $model.recordingCameraBeauty.smoothing)
-                beautySlider("提亮", value: $model.recordingCameraBeauty.whitening)
+            } else {
+                HStack {
+                    Text(appLocalized("当前为原始画面，点选模式或打开工作台可提前调好专属滤镜"))
+                        .font(.appUI(size: 11))
+                        .foregroundStyle(RecorderStyle.faint)
+                    Spacer()
+                }
                 Button {
-                    withAnimation(RecorderMotion.settle) { expandedBeautyDetails.toggle() }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text("更多调节")
-                            .font(.appUI(size: 11, weight: .medium))
-                        Spacer()
-                        EditorSymbol("chevron.down", size: 9)
-                            .rotationEffect(.degrees(expandedBeautyDetails ? 180 : 0))
+                    RecorderPopoverPresenter.shared.dismissAndPerform {
+                        model.openBeautyStudio()
                     }
-                    .foregroundStyle(RecorderStyle.muted)
-                    .contentShape(Rectangle())
+                } label: {
+                    HStack(spacing: 6) {
+                        EditorSymbol("sparkles", size: 11)
+                        Text("提前预设美颜滤镜…")
+                            .font(.appUI(size: 11, weight: .semibold))
+                        Spacer()
+                    }
+                    .foregroundStyle(RecorderStyle.mediaInk)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 7)
+                    .background(RecorderStyle.well, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
                 .buttonStyle(RecorderPlainPressButtonStyle())
-                .accessibilityLabel(appLocalized("更多美颜调节"))
-                if expandedBeautyDetails {
-                    beautySlider("肤色提亮", value: $model.recordingCameraBeauty.brightness)
-                    beautySlider("暖色氛围", value: $model.recordingCameraBeauty.warmth)
-                    beautySlider("立体对比", value: $model.recordingCameraBeauty.contrast)
-                    beautySlider("细节清晰", value: $model.recordingCameraBeauty.clarity)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                    Button {
-                        withAnimation(RecorderMotion.settle) { expandedGeometryDetails.toggle() }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text("脸型与五官")
-                                .font(.appUI(size: 11, weight: .medium))
-                            Spacer()
-                            EditorSymbol("chevron.down", size: 9)
-                                .rotationEffect(.degrees(expandedGeometryDetails ? 180 : 0))
-                        }
-                        .foregroundStyle(RecorderStyle.muted)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(RecorderPlainPressButtonStyle())
-                    .accessibilityLabel(appLocalized("脸型与五官调节"))
-                    if expandedGeometryDetails {
-                        beautySlider("瘦脸", value: $model.recordingCameraBeauty.faceSlimming)
-                        beautySlider("下颌线", value: $model.recordingCameraBeauty.jawline)
-                        beautySlider("眼睛放大", value: $model.recordingCameraBeauty.eyeEnlarge)
-                        beautySlider("眉眼间距", value: $model.recordingCameraBeauty.browEyeDistance)
-                        beautySlider("鼻宽调整", value: $model.recordingCameraBeauty.noseWidth)
-                        beautySlider("唇形饱满", value: $model.recordingCameraBeauty.lipFullness)
-                        beautySlider("下巴长度", value: $model.recordingCameraBeauty.chinLength)
-                        beautySlider("法令纹柔化", value: $model.recordingCameraBeauty.nasolabialSoftening)
-                            .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
-                }
-            } else {
-                Text(appLocalized("录制原始摄像头画面，不应用美颜"))
-                    .font(.appUI(size: 11))
-                    .foregroundStyle(RecorderStyle.faint)
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 10)
@@ -261,10 +285,31 @@ struct RecorderInputPopover: View {
                 Text("\(model.cameraBeautyDiagnostics.meshPointCount)")
             }
             HStack {
-                Text("分析耗时")
+                Text("分析 / 渲染")
                 Spacer()
-                Text(String(format: "%.0f ms · %.1f fps", model.cameraBeautyDiagnostics.analysisMilliseconds,
-                            model.cameraBeautyDiagnostics.analysisFramesPerSecond))
+                Text(String(
+                    format: "%.0f ms · %.0f ms (%.1f fps)",
+                    model.cameraBeautyDiagnostics.analysisMilliseconds,
+                    model.cameraBeautyDiagnostics.renderMilliseconds,
+                    model.cameraBeautyDiagnostics.analysisFramesPerSecond
+                ))
+            }
+            HStack {
+                Text("结果年龄")
+                Spacer()
+                Text(String(format: "%.0f ms", model.cameraBeautyDiagnostics.resultAgeMilliseconds))
+            }
+            HStack {
+                Text("实际应用")
+                Spacer()
+                Text("\(model.cameraBeautyDiagnostics.appliedFrames) · 保持 \(model.cameraBeautyDiagnostics.heldFrames) · 旁路 \(model.cameraBeautyDiagnostics.bypassedFrames)")
+            }
+            if model.cameraBeautyDiagnostics.lastBypassReason != .none {
+                HStack {
+                    Text("最近旁路")
+                    Spacer()
+                    Text(model.cameraBeautyDiagnostics.lastBypassReason.label)
+                }
             }
             HStack {
                 Text("队列")

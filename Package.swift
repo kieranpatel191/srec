@@ -42,10 +42,28 @@ let package = Package(
             name: "RecorderCore",
             path: "Sources/RecorderCore"
         ),
+        .target(
+            name: "LuminaBeautyBridge",
+            path: "Sources/LuminaBeautyBridge",
+            publicHeadersPath: "include",
+            cxxSettings: [
+                .headerSearchPath("engine"),
+                .headerSearchPath("ort_include"),
+                .define("GL_SILENCE_DEPRECATION"),
+            ],
+            linkerSettings: [
+                .linkedFramework("OpenGL"),
+                .linkedFramework("CoreFoundation"),
+                .linkedFramework("CoreVideo"),
+                .linkedFramework("ApplicationServices"),
+                .linkedFramework("ImageIO"),
+            ]
+        ),
         .executableTarget(
             name: "SRECApp",
             dependencies: [
                 "RecorderCore",
+                "LuminaBeautyBridge",
                 .product(name: "Sparkle", package: "Sparkle"),
                 .product(name: "MediaPipeTasksVision", package: "mediapipe"),
                 .product(name: "MediaPipeTasksVisionFaceLandmarker", package: "mediapipe"),
@@ -70,5 +88,6 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ] + localTestTargets,
-    swiftLanguageModes: [.v6]
+    swiftLanguageModes: [.v6],
+    cxxLanguageStandard: .cxx17
 )

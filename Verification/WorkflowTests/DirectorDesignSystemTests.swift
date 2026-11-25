@@ -64,7 +64,7 @@ struct DirectorDesignSystemTests {
 
     @Test("All 6 Art Styles x 10 Motion Components generate valid deterministic .dmhtml and insert cleanly")
     @MainActor
-    func allSixtyMotionComponentsGenerateAndInsert() throws {
+    func allSixtyMotionComponentsGenerateAndInsert() async throws {
         let package = FileManager.default.temporaryDirectory
             .appendingPathComponent("srec-motion-pkg-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
@@ -121,6 +121,33 @@ struct DirectorDesignSystemTests {
         let dmhtmlURL = package.appendingPathComponent(clip.sourcePath)
         #expect(HTMLMotion.declaredDuration(path: dmhtmlURL.path) == 3.6)
         #expect(!HTMLMotion.declaredParams(path: dmhtmlURL.path).isEmpty)
+
+        // Real WebKit pixel verification across entrance -> settled hold -> smooth optical exit
+        let ciCtx = CIContext(options: [.useSoftwareRenderer: false])
+        func maxAlpha(at time: Double) async -> UInt8 {
+            guard let ci = await HTMLMotion.image(
+                path: dmhtmlURL.path,
+                properties: [:],
+                time: time,
+                pixelSize: CGSize(width: 640, height: 360),
+                edits: [:]
+            ) else { return 0 }
+            let w = 160, h = 90
+            var rgba = [UInt8](repeating: 0, count: w * h * 4)
+            let scaled = ci.transformed(by: CGAffineTransform(scaleX: CGFloat(w) / max(ci.extent.width, 1),
+                                                              y: CGFloat(h) / max(ci.extent.height, 1)))
+            ciCtx.render(scaled, toBitmap: &rgba, rowBytes: w * 4, bounds: CGRect(x: 0, y: 0, width: w, height: h), format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+            var peak: UInt8 = 0
+            for idx in stride(from: 3, to: rgba.count, by: 4) where rgba[idx] > peak {
+                peak = rgba[idx]
+            }
+            return peak
+        }
+
+        let settledPeakAlpha = await maxAlpha(at: 1.50)
+        let nearEndExitPeakAlpha = await maxAlpha(at: 3.56)
+        #expect(settledPeakAlpha > 180)
+        #expect(nearEndExitPeakAlpha < settledPeakAlpha)
     }
 
     @Test("Kinetic Subtitle Engine v2 renders all 4 modes and smoothly avoids bottom pointer activity")

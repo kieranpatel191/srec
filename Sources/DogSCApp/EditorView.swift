@@ -289,6 +289,8 @@ struct EditorView: View {
     @State private var showsAutoOrganize = false
     @State private var autoOrganizeSession: UUID?
     @State private var showsBrandIdentitySheet = false
+    @State private var showsCanvasPointToEdit = false
+    @State private var showsTranscriptStrikeSheet = false
     @AppStorage("srec.director.artStyle") private var selectedArtStyleRaw = SRECMotionArtStyle.pureAir.rawValue
     @AppStorage("srec.director.microSFX") private var directorMicroSFXEnabled = true
     @State private var comparisonInsertionTime: TimeInterval?
@@ -611,6 +613,13 @@ struct EditorView: View {
         .sheet(isPresented: $showsBrandIdentitySheet) {
             BrandIdentityManagerSheet(brandStore: BrandIdentityStore.shared)
         }
+        .sheet(isPresented: $showsTranscriptStrikeSheet) {
+            TranscriptStrikeEditorSheet(
+                store: editorStore,
+                media: mediaSession,
+                playback: playbackController
+            )
+        }
 
         .appDialog(isPresented: Binding(
             get: { stylePresetNotice != nil },
@@ -633,7 +642,10 @@ struct EditorView: View {
         }
         .onReceive(EditorMenuBridge.shared.quickPromptRequest) { _ in
             guard !isCropping else { return }
-            withAnimation(SpringMotion.fade) { showsQuickPrompt.toggle() }
+            withAnimation(SpringMotion.fade) {
+                showsQuickPrompt = false
+                showsCanvasPointToEdit.toggle()
+            }
         }
         .onReceive(EditorMenuBridge.shared.revealLibraryRequest) { _ in
             if !showsLibraryPanel { performWorkspaceReflow { showsLibraryPanel = true } }
@@ -1065,6 +1077,28 @@ struct EditorView: View {
                         }
                     }
                     .overlay { EditorConsoleHUDOverlay() }
+                    .overlay {
+                        if showsCanvasPointToEdit && !isCropping && !assetMonitor.isPreviewing {
+                            EditorCanvasPointToEditOverlay(
+                                store: editorStore,
+                                media: mediaSession,
+                                playback: playbackController,
+                                packageURL: hostActions.projectPackageURL(),
+                                artStyle: currentDirectorArtStyle,
+                                enableMicroSFX: directorMicroSFXEnabled,
+                                onForwardToAIChat: { enrichedPrompt in
+                                    showsCanvasPointToEdit = false
+                                    AgentChatModel.shared.send(enrichedPrompt)
+                                    EditorLibraryPanel.remember(.ai)
+                                    if !showsLibraryPanel { performWorkspaceReflow { showsLibraryPanel = true } }
+                                },
+                                onClose: {
+                                    withAnimation(SpringMotion.fade) { showsCanvasPointToEdit = false }
+                                }
+                            )
+                            .transition(.opacity)
+                        }
+                    }
                     // Previewing one asset takes over the monitor; the
                     // programme must not go on playing behind it.
                     .overlay { EditorAssetMonitorOverlay() }
@@ -1411,6 +1445,12 @@ struct EditorView: View {
                 autoOrganizeSession = UUID()
                 showsAutoOrganize = true
             },
+            .action("画布圈选精修（⌘K）", systemImage: "viewfinder.rectangular", isEnabled: mediaSession.outputDuration > 0) {
+                withAnimation(SpringMotion.fade) { showsCanvasPointToEdit = true }
+            },
+            .action("逐字文稿划词剪片…", systemImage: "text.redaction", isEnabled: mediaSession.outputDuration > 0) {
+                showsTranscriptStrikeSheet = true
+            },
             .action("智能摄像头避让与叙事机位", systemImage: "video.badge.waveform", isEnabled: mediaSession.outputDuration > 1) {
                 applySmartCameraChoreography()
             },
@@ -1419,6 +1459,17 @@ struct EditorView: View {
             },
             .action("品牌署名管理…", systemImage: "person.crop.square.badge.sparkles", detail: BrandIdentityStore.shared.selectedProfile.displayTitle) {
                 showsBrandIdentitySheet = true
+            },
+            .separator,
+            .info("智能多画幅重构图（上屏 · 中字 · 下人像）"),
+            .action("一键重构图为 9:16 竖屏短视频", systemImage: "rectangle.portrait.on.rectangle.portrait.angled", isEnabled: mediaSession.outputDuration > 0) {
+                applyVerticalReframe(.portrait9x16)
+            },
+            .action("一键重构图为 3:4 笔记画幅", systemImage: "rectangle.portrait", isEnabled: mediaSession.outputDuration > 0) {
+                applyVerticalReframe(.social3x4)
+            },
+            .action("恢复 16:9 标准横屏构图", systemImage: "rectangle", isEnabled: mediaSession.outputDuration > 0) {
+                applyVerticalReframe(.restoreLandscape16x9)
             },
             .separator,
             .info("高定视觉风格（点击切换）"),
@@ -1486,6 +1537,20 @@ struct EditorView: View {
                         }
                     }
                     .disabled(mediaSession.outputDuration <= 0)
+                    Button {
+                        withAnimation(SpringMotion.fade) { showsCanvasPointToEdit.toggle() }
+                    } label: {
+                        EditorMonitorBarButtonSurface(accessibilityTitle: "画布圈选精修") {
+                            HStack(spacing: 5) {
+                                Image(systemName: "viewfinder.rectangular")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text("圈选精修")
+                            }
+                        }
+                    }
+                    .buttonStyle(EditorToolbarPressButtonStyle(cornerRadius: 8, showsHover: true))
+                    .disabled(mediaSession.outputDuration <= 0)
+                    .help(appLocalized("在画面拖拽圈选目标区域直接精修（⌘K）"))
                 }
                 Spacer(minLength: 0)
             }
@@ -1646,6 +1711,20 @@ struct EditorView: View {
             _ = hostActions.renameProject(to: trimmed)
         } catch {
             hostActions.reportError(error.localizedDescription)
+        }
+    }
+
+    private func applyVerticalReframe(_ preset: DirectorVerticalTargetPreset) {
+        let pointers = mediaSession.pointerEventsBySource.values.flatMap { $0 }.sorted { $0.time < $1.time }
+        do {
+            try SmartVerticalReframer.apply(
+                preset: preset,
+                in: editorStore,
+                pointerEvents: pointers,
+                outputDuration: mediaSession.outputDuration
+            )
+        } catch {
+            hostActions.reportError(appErrorDescription(error))
         }
     }
 

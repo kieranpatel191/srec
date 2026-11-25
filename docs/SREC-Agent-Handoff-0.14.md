@@ -34,8 +34,9 @@ AppOps 当前为本机 standalone 模式。涉及构建、签名、安装或回�
 ## 当前工程基线
 
 - 分支为 `codex/srec-aaa-upgrade`。
-- 源码版本为 `0.15.3`，build `153`。
-- 当前发布标签为 `srec-0.15.3-explicit-state-ux-dx-ax`。
+- 源码版本为 `0.19.0`，build `190`（详见 `docs/SREC-导演级工作台架构与推进总计划-2.0.md`）。
+- 当前发布标签为 `srec-0.19.0-agi-director-studio`。
+- 大升级前安全基线分支为 `backup/srec-0.15.3-before-director-overhaul`，标签为 `srec-0.15.3-before-director-overhaul`，签名回滚包为 `/Users/fengyang-macbook-m2max/Applications/SREC-0.15.3-build-153-before-director-overhaul.app`。
 - 0.15.2 回滚标签为 `srec-0.15.2-tear-trough-groove-leveling`。
 - 0.15.1 回滚标签为 `srec-0.15.1-jianying-pro-beauty`。
 - 0.15.0 回滚标签为 `srec-0.15.0-lumina-beauty-aaa`。

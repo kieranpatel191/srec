@@ -8,14 +8,19 @@
 | --- | --- |
 | 工作区 | `/Users/fengyang-macbook-m2max/Documents/ChatGPT/屏幕录像软件（神烦老狗）` |
 | 分支 | `codex/srec-aaa-upgrade` |
-| 源码版本 | `0.15.3`，build `153` |
-| 当前发布标签 | `srec-0.15.3-explicit-state-ux-dx-ax` |
+| 源码版本 | `0.19.0`，build `190` |
+| 当前发布标签 | `srec-0.19.0-agi-director-studio` |
+| 0.18.0 里程碑标签 | `srec-0.18.0-human-centric-capture` |
+| 0.17.0 里程碑标签 | `srec-0.17.0-multimodal-ai-director` |
+| 0.16.0 里程碑标签 | `srec-0.16.0-design-system-packaging` |
+| 大升级前安全基线 | 分支 `backup/srec-0.15.3-before-director-overhaul`、`srec-0.15.3-before-director-overhaul` |
 | 0.15.2 回滚标签 | `srec-0.15.2-tear-trough-groove-leveling` |
 | 0.15.1 回滚标签 | `srec-0.15.1-jianying-pro-beauty` |
 | 0.15.0 回滚标签 | `srec-0.15.0-lumina-beauty-aaa` |
 | 0.14.0 回滚标签 | `srec-0.14.0-before-lumina`、`srec-0.14.0-mediapipe-face-provider-final` |
 | 0.13.3 回滚标签 | `srec-0.13.3-before-mediapipe` |
 | 当前签名安装 | `/Users/fengyang-macbook-m2max/Applications/SREC.app` |
+| 0.15.3 大升级前回滚安装 | `/Users/fengyang-macbook-m2max/Applications/SREC-0.15.3-build-153-before-director-overhaul.app` |
 | 0.15.2 回滚安装 | `/Users/fengyang-macbook-m2max/Applications/SREC-0.15.2-build-152-before-state-audit.app` |
 | 0.15.1 回滚安装 | `/Users/fengyang-macbook-m2max/Applications/SREC-0.15.1-build-151-before-groove-leveling.app` |
 | 0.15.0 回滚安装 | `/Users/fengyang-macbook-m2max/Applications/SREC-0.15.0-build-150-before-jianying-retouch.app` |

@@ -86,6 +86,10 @@ Vision 命中率 95.29%、分析 p95 约 36.3 ms。全套回归当时为 159 项
 
 | 文档 | 用途 |
 | --- | --- |
+| `docs/SREC-AAA-产品与工程PRD-1.0.md` | 产品目标、四种内容模式、功能需求和版本门禁 |
+| `docs/SREC-AAA-总体架构HLD-1.0.md` | 总体分层、领域模型、线程模型、插件和发布架构 |
+| `docs/SREC-AAA-系统架构HLD-1.0.md` | 录制、美颜、编排、恢复和质量门禁的详细实现约束 |
+| `docs/SREC-Agent-Handoff-0.14.md` | 下一位 Agent 的接手顺序、命令和停止条件 |
 | `docs/SREC-实时美颜引擎-0.13-实现说明.md` | 美颜实现、MediaPipe A/B 和当前边界 |
 | `docs/SREC-OBS-美颜滤镜深度研究-0.13.md` | OBS、遮罩、线程和参数研究 |
 | `docs/SREC-Lumina-Beauty-集成研究.md` | Lumina 技术链路、许可证和集成方案 |

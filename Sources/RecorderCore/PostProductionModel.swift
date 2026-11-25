@@ -311,6 +311,13 @@ public enum SubtitleEntrance: String, Codable, CaseIterable, Sendable {
     case none, fade, rise, pop, typewriter
 }
 
+public enum SubtitleKineticMode: String, Codable, CaseIterable, Sendable {
+    case classic
+    case minimalAir
+    case accentPill
+    case wordKaraoke
+}
+
 public struct SubtitleStyle: Codable, Equatable, Sendable {
     /// Font size relative to canvas height.
     public var fontScale: Double
@@ -324,6 +331,12 @@ public struct SubtitleStyle: Codable, Equatable, Sendable {
     public var fontFamily: String?
     public var bold: Bool
     public var entrance: SubtitleEntrance
+    /// Kinetic typography presentation mode (0.16.0+).
+    public var kineticMode: SubtitleKineticMode
+    /// Highlight / karaoke accent color.
+    public var accentColor: HexColor
+    /// Smoothly lifts captions upward when pointer interaction occurs near the bottom edge.
+    public var autoAvoidBottomActivity: Bool
 
     public init(
         fontScale: Double = 0.03,
@@ -333,7 +346,10 @@ public struct SubtitleStyle: Codable, Equatable, Sendable {
         showsSecondary: Bool = true,
         font: SubtitleFont = .system,
         bold: Bool = true,
-        entrance: SubtitleEntrance = .none
+        entrance: SubtitleEntrance = .none,
+        kineticMode: SubtitleKineticMode = .classic,
+        accentColor: HexColor = HexColor(rgb24: 0x60A5FA),
+        autoAvoidBottomActivity: Bool = false
     ) {
         self.fontScale = fontScale
         self.bottomMargin = bottomMargin
@@ -344,6 +360,9 @@ public struct SubtitleStyle: Codable, Equatable, Sendable {
         self.fontFamily = nil
         self.bold = bold
         self.entrance = entrance
+        self.kineticMode = kineticMode
+        self.accentColor = accentColor
+        self.autoAvoidBottomActivity = autoAvoidBottomActivity
     }
 
     /// Used only before a project's first captions, never to restyle existing
@@ -353,6 +372,7 @@ public struct SubtitleStyle: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case fontScale, bottomMargin, textColor, backgroundOpacity, showsSecondary, font, fontFamily, bold, entrance
+        case kineticMode, accentColor, autoAvoidBottomActivity
     }
 
     public init(from decoder: any Decoder) throws {
@@ -367,6 +387,9 @@ public struct SubtitleStyle: Codable, Equatable, Sendable {
         fontFamily = try c.decodeIfPresent(String.self, forKey: .fontFamily)
         bold = try c.decodeIfPresent(Bool.self, forKey: .bold) ?? d.bold
         entrance = try c.decodeIfPresent(SubtitleEntrance.self, forKey: .entrance) ?? d.entrance
+        kineticMode = try c.decodeIfPresent(SubtitleKineticMode.self, forKey: .kineticMode) ?? d.kineticMode
+        accentColor = try c.decodeIfPresent(HexColor.self, forKey: .accentColor) ?? d.accentColor
+        autoAvoidBottomActivity = try c.decodeIfPresent(Bool.self, forKey: .autoAvoidBottomActivity) ?? d.autoAvoidBottomActivity
     }
 }
 

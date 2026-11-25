@@ -288,6 +288,9 @@ struct EditorView: View {
     @State private var tutorialDraftPreview: TutorialRecipePreview?
     @State private var showsAutoOrganize = false
     @State private var autoOrganizeSession: UUID?
+    @State private var showsBrandIdentitySheet = false
+    @AppStorage("srec.director.artStyle") private var selectedArtStyleRaw = SRECMotionArtStyle.pureAir.rawValue
+    @AppStorage("srec.director.microSFX") private var directorMicroSFXEnabled = true
     @State private var comparisonInsertionTime: TimeInterval?
     @State private var sceneInsertion: MotionSceneInspectorMode?
     @State private var teamInsertion: TeamTemplateMode?
@@ -604,6 +607,9 @@ struct EditorView: View {
                 editorStore.scenePresetPreviewSegmentIDs = ids
             }
             .onDisappear { editorStore.scenePresetPreviewSegmentIDs = nil }
+        }
+        .sheet(isPresented: $showsBrandIdentitySheet) {
+            BrandIdentityManagerSheet(brandStore: BrandIdentityStore.shared)
         }
 
         .appDialog(isPresented: Binding(
@@ -1393,19 +1399,50 @@ struct EditorView: View {
         tutorialRecipeStart = playbackController.outputTime
     }
 
+    private var currentDirectorArtStyle: SRECMotionArtStyle {
+        SRECMotionArtStyle(rawValue: selectedArtStyleRaw) ?? .pureAir
+    }
+
     private var overlayActions: [RecorderMenuItem] {
         let saved = hostActions.projectPackageURL() != nil
+        let activeStyle = currentDirectorArtStyle
         var items: [RecorderMenuItem] = [
-            .action("手工教程配方…", systemImage: "list.bullet.rectangle", isEnabled: saved) { openTutorialRecipe() },
+            .action("AI 自动成片编排…", systemImage: "wand.and.stars", isEnabled: saved) {
+                autoOrganizeSession = UUID()
+                showsAutoOrganize = true
+            },
+            .action("品牌署名管理…", systemImage: "person.crop.square.badge.sparkles", detail: BrandIdentityStore.shared.selectedProfile.displayTitle) {
+                showsBrandIdentitySheet = true
+            },
             .separator,
-            .action("快捷键提示", systemImage: "keyboard", isEnabled: saved) { addTutorialOverlayAtPlayhead(.keycap) },
-            .action("步骤标签", systemImage: "list.number", isEnabled: saved) { addTutorialOverlayAtPlayhead(.step) },
-            .action("讲者名牌", systemImage: "person.text.rectangle", isEnabled: saved) { addTutorialOverlayAtPlayhead(.speaker) }
+            .info("高定视觉风格（点击切换）"),
         ]
+        for artStyle in SRECMotionArtStyle.allCases {
+            items.append(
+                .action(
+                    artStyle.title,
+                    systemImage: artStyle == activeStyle ? "checkmark.circle.fill" : "circle",
+                    detail: artStyle.badgeTag,
+                    isOn: artStyle == activeStyle
+                ) {
+                    selectedArtStyleRaw = artStyle.rawValue
+                }
+            )
+        }
+        items.append(.separator)
+        items.append(.info("高定全周期动效组件（\(activeStyle.title)）"))
+        for component in SRECMotionComponentKind.allCases {
+            items.append(
+                .action(component.title, systemImage: component.symbol, isEnabled: saved) {
+                    addDirectorComponentAtPlayhead(component)
+                }
+            )
+        }
+        items.append(.separator)
+        items.append(.action("手工教程配方…", systemImage: "list.bullet.rectangle", isEnabled: saved) { openTutorialRecipe() })
         if hyperFramesEnabled {
-            items.append(.separator)
             for kind in MotionSceneKind.allCases {
-                items.append(.action(kind.title, systemImage: "rectangle.on.rectangle", isEnabled: saved) {
+                items.append(.action(kind.title + "（经典版）", systemImage: "rectangle.on.rectangle", isEnabled: saved) {
                     prepareTemplateInsertion()
                     sceneInsertion = .create(kind, playbackController.outputTime)
                 })
@@ -1603,6 +1640,39 @@ struct EditorView: View {
             _ = hostActions.renameProject(to: trimmed)
         } catch {
             hostActions.reportError(error.localizedDescription)
+        }
+    }
+
+    private func addDirectorComponentAtPlayhead(_ kind: SRECMotionComponentKind) {
+        guard let package = hostActions.projectPackageURL() else { return }
+        let time = overlayInsertionTime
+        playbackController.seek(to: time, pausing: true)
+        let stepCount = editorStore.project.timeline.animationClips.filter {
+            MotionDesignSystem.componentKind(forSourcePath: $0.sourcePath) == .rollingStep
+        }.count + 1
+        let payload = MotionDesignSystem.defaultPayload(
+            kind: kind,
+            style: currentDirectorArtStyle,
+            brand: BrandIdentityStore.shared.selectedProfile,
+            stepOrdinal: stepCount
+        )
+        do {
+            _ = try MotionDesignSystem.insert(
+                payload: payload,
+                in: editorStore,
+                package: package,
+                at: time,
+                outputDuration: mediaSession.outputDuration,
+                enableMicroSFX: directorMicroSFXEnabled
+            )
+            comparisonInsertionTime = nil
+            sceneInsertion = nil
+            teamInsertion = nil
+            showsInspector = true
+            timelineTrackVisibilityBinding.wrappedValue = timelineTrackVisibility.union(.overlays)
+            previewCanvasFocused = true
+        } catch {
+            hostActions.reportError(appErrorDescription(error))
         }
     }
 

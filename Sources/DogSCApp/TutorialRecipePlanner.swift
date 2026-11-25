@@ -136,6 +136,7 @@ enum TutorialRecipePlanner {
             MotionSceneEngine.kind(of: $0) != nil || SOPCComparisonEngine.isCard($0) || TeamTemplateLibrary.isClip($0)
         }.map(\.timing) + timeline.animationClips.filter {
             TutorialOverlayPreset.preset(for: $0.sourcePath) != nil
+                || MotionDesignSystem.isDirectorComponent($0.sourcePath)
         }.map(\.timing)
     }
 

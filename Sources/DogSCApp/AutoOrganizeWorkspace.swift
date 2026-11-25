@@ -175,21 +175,25 @@ struct AutoOrganizePlanItem: Codable, Identifiable, Equatable {
     var pause: MediaTimeRange?
     var zoom: ZoomAnimationClip?
     var recipeItem: TutorialRecipeItem?
+    var directorComponent: SRECMotionComponentPayload?
 
     private enum CodingKeys: String, CodingKey {
         case id, section, start, title, detail, evidence, selected, duration, confidence,
-             evidenceIDs, evidenceInvalid, subtitle, pauseStart, pauseDuration, zoom, recipeItem
+             evidenceIDs, evidenceInvalid, subtitle, pauseStart, pauseDuration, zoom, recipeItem,
+             directorComponent
     }
 
     init(id: UUID, section: AutoOrganizeSection, start: Double, title: String, detail: String,
          evidence: String, selected: Bool, duration: Double, confidence: Double = 0.75,
          evidenceIDs: [String] = [], evidenceInvalid: Bool = false, subtitle: SubtitleCue? = nil, pause: MediaTimeRange? = nil,
-         zoom: ZoomAnimationClip? = nil, recipeItem: TutorialRecipeItem? = nil) {
+         zoom: ZoomAnimationClip? = nil, recipeItem: TutorialRecipeItem? = nil,
+         directorComponent: SRECMotionComponentPayload? = nil) {
         self.id = id; self.section = section; self.start = start; self.title = title
         self.detail = detail; self.evidence = evidence; self.selected = selected
         self.duration = duration; self.confidence = confidence; self.evidenceIDs = evidenceIDs
         self.evidenceInvalid = evidenceInvalid
         self.subtitle = subtitle; self.pause = pause; self.zoom = zoom; self.recipeItem = recipeItem
+        self.directorComponent = directorComponent
     }
 
     init(from decoder: Decoder) throws {
@@ -214,6 +218,7 @@ struct AutoOrganizePlanItem: Codable, Identifiable, Equatable {
         }
         zoom = try c.decodeIfPresent(ZoomAnimationClip.self, forKey: .zoom)
         recipeItem = try c.decodeIfPresent(TutorialRecipeItem.self, forKey: .recipeItem)
+        directorComponent = try c.decodeIfPresent(SRECMotionComponentPayload.self, forKey: .directorComponent)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -229,6 +234,7 @@ struct AutoOrganizePlanItem: Codable, Identifiable, Equatable {
         try c.encodeIfPresent(pause?.duration, forKey: .pauseDuration)
         try c.encodeIfPresent(zoom, forKey: .zoom)
         try c.encodeIfPresent(recipeItem, forKey: .recipeItem)
+        try c.encodeIfPresent(directorComponent, forKey: .directorComponent)
     }
 
     static func recipe(_ item: TutorialRecipeItem) -> Self {
@@ -252,6 +258,9 @@ struct AutoOrganizePlan: Codable, Equatable {
     /// The content mode is optional for backward compatibility with drafts
     /// created before the unified orchestration contract existed.
     var contentMode: SRECContentMode? = .tutorial
+    var artStyle: SRECMotionArtStyle? = .pureAir
+    var brandProfileID: String? = BrandIdentityProfile.cleanNoneID
+    var enableMicroSFX: Bool? = true
     var prompt: String
     var duration: Double
     var narration: [SOPCCardNarration]
@@ -260,6 +269,20 @@ struct AutoOrganizePlan: Codable, Equatable {
     var basis: String
     var semanticSource: String
     var orchestration: SRECContentOrchestrationPlan? = nil
+
+    var selectedDirectorItems: [AutoOrganizePlanItem] {
+        items.filter { $0.selected && $0.directorComponent != nil }.sorted { $0.start < $1.start }
+    }
+
+    var selectedLegacyRecipeItems: [TutorialRecipeItem] {
+        items.compactMap { item in
+            guard item.selected, item.directorComponent == nil, var recipe = item.recipeItem else { return nil }
+            recipe.title = item.title
+            recipe.detail = item.detail
+            recipe.isSelected = true
+            return recipe
+        }
+    }
 
     var selectedRecipeItems: [TutorialRecipeItem] {
         items.compactMap { item in
@@ -277,6 +300,23 @@ struct AutoOrganizePlan: Codable, Equatable {
 
     var selectedZooms: [ZoomAnimationClip] {
         items.compactMap { $0.selected ? $0.zoom : nil }
+    }
+
+    mutating func refreshDirectorStyling(artStyle: SRECMotionArtStyle, brand: BrandIdentityProfile) {
+        self.artStyle = artStyle
+        self.brandProfileID = brand.id
+        let accent = brand.showsSignature ? brand.accentHex : artStyle.tokens.defaultAccent
+        for idx in items.indices {
+            guard var comp = items[idx].directorComponent else { continue }
+            comp.artStyle = artStyle
+            comp.title = items[idx].title
+            comp.detail = items[idx].detail
+            comp.brandName = brand.showsSignature ? brand.name : ""
+            comp.brandSubtitle = brand.subtitle
+            comp.brandLogoDataURI = brand.logoDataURI
+            comp.accentHex = accent
+            items[idx].directorComponent = comp
+        }
     }
 
     /// Keeps `orchestration.visuals` synchronized with user checkbox/title edits on `items`
@@ -314,6 +354,9 @@ enum AutoOrganizePlanner {
     @MainActor
     static func makePlan(style: AutoOrganizeStyle, prompt: String, language: String,
                          mode: SRECContentMode = .tutorial,
+                         artStyle: SRECMotionArtStyle = .pureAir,
+                         brandProfile: BrandIdentityProfile = .cleanNone,
+                         enableMicroSFX: Bool = true,
                          store: EditorStore, media: EditorMediaSession, package: URL,
                          progress: @escaping @MainActor @Sendable (String) -> Void) async throws -> AutoOrganizePlan {
         guard let prepared = media.prepared else {
@@ -426,7 +469,61 @@ enum AutoOrganizePlanner {
                 evidenceIDs: ids, subtitle: nil,
                 pause: nil, zoom: clip, recipeItem: nil)
         }
-        let items = recipeItems.map(AutoOrganizePlanItem.recipe) + presentationItems + captionItems + pauseItems + motionItems
+        let rawVisualItems = recipeItems.map(AutoOrganizePlanItem.recipe) + presentationItems
+        var sectionCounters: [AutoOrganizeSection: Int] = [:]
+        let accent = brandProfile.showsSignature ? brandProfile.accentHex : artStyle.tokens.defaultAccent
+        let enrichedVisualItems: [AutoOrganizePlanItem] = rawVisualItems.map { rawItem in
+            var item = rawItem
+            let ordinal = (sectionCounters[item.section] ?? 0)
+            sectionCounters[item.section] = ordinal + 1
+            let compKind = MotionDesignSystem.recommendedComponent(
+                for: item.section,
+                mode: mode,
+                title: item.title,
+                detail: item.detail,
+                indexInSection: ordinal
+            )
+            let nearbyPointer = pointerEvents.min {
+                abs($0.time - item.start) < abs($1.time - item.start)
+            }
+            let fx = (nearbyPointer.map { abs($0.time - item.start) <= 2.5 ? $0.location.x : 0.56 }) ?? 0.56
+            let fy = (nearbyPointer.map { abs($0.time - item.start) <= 2.5 ? $0.location.y : 0.46 }) ?? 0.46
+            let badge: String = switch compKind {
+            case .rollingStep: String(format: "%02d", ordinal + 1)
+            case .chapterPill: String(format: "CH.%02d", ordinal + 1)
+            case .heroOpener: mode.title
+            case .tactileKeycap: "⌘"
+            case .metricCounter: item.section.title
+            default: item.section.title
+            }
+            let metricMatch: String = {
+                let text = item.title + " " + item.detail
+                if let range = text.range(of: #"[0-9]+(?:\.[0-9]+)?\s*(?:%|倍|x|X|ms|秒|fps|FPS)"#, options: .regularExpression) {
+                    return String(text[range])
+                }
+                return item.title
+            }()
+            let compDuration = min(compKind.defaultDuration, max(1.2, prepared.outputDuration - item.start))
+            item.duration = compDuration
+            item.directorComponent = SRECMotionComponentPayload(
+                kind: compKind,
+                artStyle: artStyle,
+                badge: badge,
+                title: item.title,
+                detail: item.detail,
+                metricValue: compKind == .metricCounter ? metricMatch : "",
+                secondaryLabel: item.section == .problem ? appLocalized("原流程痛点") : "",
+                focusX: fx,
+                focusY: fy,
+                brandName: brandProfile.showsSignature ? brandProfile.name : "",
+                brandSubtitle: brandProfile.subtitle,
+                brandLogoDataURI: brandProfile.logoDataURI,
+                accentHex: accent,
+                duration: compDuration
+            )
+            return item
+        }
+        let items = enrichedVisualItems + captionItems + pauseItems + motionItems
         guard !items.isEmpty || !captions.isEmpty else {
             throw SOPCComparisonError(appLocalized("没有找到可整理的讲解，请检查录音声音或先生成字幕。"))
         }
@@ -449,15 +546,21 @@ enum AutoOrganizePlanner {
                                     "x": String(event.location.x),
                                     "y": String(event.location.y)])
         }
-        let beats = recipeItems.map { item in
-            let kind: SRECBeatKind = switch item.kind {
-                case .chapter: .context
-                case .step: mode == .productIntroduction ? .demo : .step
-                case .summary: mode == .projectIntroduction ? .recap : .outro
+        let beats = enrichedVisualItems.map { item in
+            let kind: SRECBeatKind = switch item.section {
+                case .hook: .hook
+                case .problem: .problem
+                case .demo: .demo
+                case .benefits: .benefit
+                case .architecture: .context
+                case .callToAction, .outro: .outro
+                case .lowerThird, .chapters: .context
+                case .steps: .step
+                default: .step
             }
             return SRECBeat(kind: kind, start: item.start, duration: item.duration, title: item.title,
                      summary: item.detail, evidenceIDs: item.evidenceIDs,
-                     confidence: item.confidence, selected: item.isSelected)
+                     confidence: item.confidence, selected: item.selected)
         }
         let visuals = items.map { item in
             let intent: SRECVisualIntent = switch item.section {
@@ -478,10 +581,12 @@ enum AutoOrganizePlanner {
         }
         let orchestration = SRECContentOrchestrationPlan(brief: brief, evidence: evidenceGraph,
                                                          beats: beats, visuals: visuals,
-                                                         render: .init(engine: "native",
+                                                         render: .init(engine: "native-director-dmhtml",
                                                                        outputs: [SRECOutputVariant(id: "master-16x9", width: 1920, height: 1080)]),
                                                          source: semantic?.source ?? "local-fallback")
-        return AutoOrganizePlan(style: style, contentMode: mode, prompt: prompt, duration: prepared.outputDuration,
+        return AutoOrganizePlan(style: style, contentMode: mode, artStyle: artStyle,
+            brandProfileID: brandProfile.id, enableMicroSFX: enableMicroSFX,
+            prompt: prompt, duration: prepared.outputDuration,
             narration: evidence.cues, items: items, captions: captions, basis: basis,
             semanticSource: semantic?.source ?? appLocalized("本机规则规划（AI 不可用时的保底）"),
             orchestration: orchestration)
@@ -497,8 +602,12 @@ struct AutoOrganizeWorkspace: View {
     let onDismiss: () -> Void
 
     @AppStorage("srec.captions.language") private var language = Locale.preferredLanguages.first ?? "zh-CN"
+    @AppStorage("srec.director.artStyle") private var persistedArtStyleRaw = SRECMotionArtStyle.pureAir.rawValue
+    @AppStorage("srec.director.microSFX") private var enableMicroSFX = true
+    @ObservedObject private var brandStore = BrandIdentityStore.shared
     @State private var style: AutoOrganizeStyle = .sopcWalkthrough
     @State private var contentMode: SRECContentMode = .tutorial
+    @State private var artStyle: SRECMotionArtStyle = .pureAir
     @State private var prompt = SRECOrchestrationPromptSettings.defaultUserPrompt(for: .tutorial)
     @State private var plan: AutoOrganizePlan?
     @State private var status = ""
@@ -548,8 +657,19 @@ struct AutoOrganizeWorkspace: View {
             Divider()
             footer
         }
-        .frame(minWidth: 620, idealWidth: 700, minHeight: 520, idealHeight: 680)
+        .frame(minWidth: 660, idealWidth: 740, minHeight: 560, idealHeight: 740)
         .background(EditorTheme.backgroundDeep)
+        .onAppear {
+            if let saved = SRECMotionArtStyle(rawValue: persistedArtStyleRaw) {
+                artStyle = saved
+            }
+        }
+        .onChange(of: brandStore.selectedProfileID) { _, _ in
+            guard var current = plan else { return }
+            current.refreshDirectorStyling(artStyle: artStyle, brand: brandStore.selectedProfile)
+            plan = current
+            persist(current)
+        }
         .task(id: package) { await loadDraft() }
     }
 
@@ -592,7 +712,18 @@ struct AutoOrganizeWorkspace: View {
             Text(appLocalized("内容类型")).font(.headline)
             modeChooser
             Text(contentMode.description).font(.caption).foregroundStyle(.secondary)
-            Text(appLocalized("呈现方向")).font(.headline)
+            Text(appLocalized("视觉审美套系（6 套内置风格）")).font(.headline)
+            artStyleChooser
+            Text(artStyle.summary).font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 16) {
+                BrandIdentityPickerBar(brandStore: brandStore)
+                Spacer()
+                Toggle(appLocalized("配套微音效（轻风声 / 按键声）"), isOn: $enableMicroSFX)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .font(.caption)
+            }
+            Text(appLocalized("叙事节奏密度")).font(.headline)
             styleChooser
             Text(style.description(for: contentMode)).font(.caption).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 7) {
@@ -650,6 +781,49 @@ struct AutoOrganizeWorkspace: View {
         }
     }
 
+    private var artStyleChooser: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+            ForEach(SRECMotionArtStyle.allCases) { candidate in
+                let accentHex = HexColor(candidate.tokens.defaultAccent) ?? HexColor(rgb24: 0x60A5FA)
+                let c = accentHex.components
+                Button {
+                    artStyle = candidate
+                    persistedArtStyleRaw = candidate.rawValue
+                    if var current = plan {
+                        current.refreshDirectorStyling(artStyle: candidate, brand: brandStore.selectedProfile)
+                        plan = current
+                        persist(current)
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(Color(red: c.red, green: c.green, blue: c.blue))
+                                .frame(width: 8, height: 8)
+                            Text(candidate.title).font(.subheadline.weight(.semibold))
+                            Spacer(minLength: 2)
+                            Text(candidate.badgeTag)
+                                .font(.system(size: 10, weight: .semibold))
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(Color.primary.opacity(0.07), in: Capsule())
+                        }
+                        Text(candidate.summary)
+                            .font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+                    .background(candidate == artStyle ? EditorTheme.accent.opacity(0.11) : Color.primary.opacity(0.035),
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(candidate == artStyle ? EditorTheme.accent.opacity(0.70) : Color.primary.opacity(0.08), lineWidth: candidate == artStyle ? 1.5 : 1)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
     private var styleChooser: some View {
         HStack(spacing: 10) {
             ForEach(AutoOrganizeStyle.allCases) { candidate in
@@ -698,7 +872,34 @@ struct AutoOrganizeWorkspace: View {
                     }
                 }
                 Spacer()
+                Menu {
+                    ForEach(SRECMotionArtStyle.allCases) { candidate in
+                        Button {
+                            artStyle = candidate
+                            persistedArtStyleRaw = candidate.rawValue
+                            if var current = plan {
+                                current.refreshDirectorStyling(artStyle: candidate, brand: brandStore.selectedProfile)
+                                plan = current
+                                persist(current)
+                            }
+                        } label: {
+                            if candidate == artStyle {
+                                Label("\(candidate.title) · \(candidate.badgeTag)", systemImage: "checkmark")
+                            } else {
+                                Text("\(candidate.title) · \(candidate.badgeTag)")
+                            }
+                        }
+                    }
+                } label: {
+                    Label(artStyle.title, systemImage: "paintpalette")
+                }
                 Button(appLocalized("重新生成")) { generate() }.disabled(working || applying)
+            }
+            HStack(spacing: 14) {
+                BrandIdentityPickerBar(brandStore: brandStore)
+                Spacer()
+                Toggle(appLocalized("配套微音效"), isOn: $enableMicroSFX)
+                    .toggleStyle(.switch).controlSize(.small).font(.caption)
             }
             if let qualityReport {
                 AutoOrganizeQualityBanner(report: qualityReport)
@@ -752,10 +953,20 @@ struct AutoOrganizeWorkspace: View {
                         Text(row.evidenceInvalid ? appLocalized("依据已失效") : appLocalized("低置信"))
                             .font(.caption2.weight(.medium)).foregroundStyle(.orange)
                     }
+                    if let comp = row.directorComponent {
+                        Text(comp.kind.title)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(EditorTheme.accent)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(EditorTheme.accent.opacity(0.12), in: Capsule())
+                    }
                     if isEditableTitle(row.section) {
                         TextField(appLocalized("标题"), text: Binding(
                             get: { plan?.items.first(where: { $0.id == row.id })?.title ?? row.title },
-                            set: { value in update(row.id) { $0.title = value } }
+                            set: { value in update(row.id) {
+                                $0.title = value
+                                $0.directorComponent?.title = value
+                            } }
                         ))
                         .textFieldStyle(.plain).font(.subheadline.weight(.medium))
                     } else {
@@ -876,6 +1087,16 @@ struct AutoOrganizeWorkspace: View {
         guard let draftRecord else { return }
         style = draftRecord.plan.style
         contentMode = draftRecord.plan.contentMode ?? .tutorial
+        if let savedArt = draftRecord.plan.artStyle {
+            artStyle = savedArt
+            persistedArtStyleRaw = savedArt.rawValue
+        }
+        if let savedBrandID = draftRecord.plan.brandProfileID {
+            brandStore.selectedProfileID = savedBrandID
+        }
+        if let savedSFX = draftRecord.plan.enableMicroSFX {
+            enableMicroSFX = savedSFX
+        }
         prompt = draftRecord.plan.prompt
         applied = false
         plan = draftRecord.plan
@@ -914,17 +1135,24 @@ struct AutoOrganizeWorkspace: View {
         let requestedPrompt = prompt
         let selectedLanguage = language
         let currentPackage = package
+        let selectedArtStyle = artStyle
+        let selectedBrand = brandStore.selectedProfile
+        let useSFX = enableMicroSFX
         working = true
         applied = false
         plan = nil
         error = ""
         status = appLocalized("正在读取讲解和画面…")
-        Task { await runGeneration(id: id, style: selectedStyle, mode: selectedMode, prompt: requestedPrompt,
+        Task { await runGeneration(id: id, style: selectedStyle, mode: selectedMode,
+                                   artStyle: selectedArtStyle, brandProfile: selectedBrand,
+                                   enableMicroSFX: useSFX, prompt: requestedPrompt,
                                    language: selectedLanguage, package: currentPackage) }
     }
 
     @MainActor
-    private func runGeneration(id: UUID, style: AutoOrganizeStyle, mode: SRECContentMode, prompt: String,
+    private func runGeneration(id: UUID, style: AutoOrganizeStyle, mode: SRECContentMode,
+                               artStyle: SRECMotionArtStyle, brandProfile: BrandIdentityProfile,
+                               enableMicroSFX: Bool, prompt: String,
                                language: String, package: URL) async {
         do {
             let result = try await AutoOrganizePlanner.makePlan(
@@ -932,6 +1160,9 @@ struct AutoOrganizeWorkspace: View {
                 prompt: prompt,
                 language: language,
                 mode: mode,
+                artStyle: artStyle,
+                brandProfile: brandProfile,
+                enableMicroSFX: enableMicroSFX,
                 store: store,
                 media: media,
                 package: package,
@@ -970,16 +1201,34 @@ struct AutoOrganizeWorkspace: View {
                 var staged = store.project
                 var timeline = staged.timeline
                 let captionsSelected = plan.items.contains { $0.section == .captions && $0.selected }
-                if captionsSelected, !plan.captions.isEmpty { timeline.subtitleCues = plan.captions }
+                if captionsSelected, !plan.captions.isEmpty {
+                    timeline.subtitleCues = plan.captions
+                    timeline.subtitleStyle = (plan.artStyle ?? artStyle).preferredSubtitleStyle(existing: timeline.subtitleStyle)
+                }
                 let zooms = plan.selectedZooms
                 let existingIDs = Set(timeline.zoomClips.map(\.id))
                 timeline.zoomClips.append(contentsOf: zooms.filter { !existingIDs.contains($0.id) })
                 staged.timeline = timeline
                 let cuts = plan.selectedPauses
-                let recipe = plan.selectedRecipeItems
+                let directorItems = plan.selectedDirectorItems
+                let legacyRecipe = plan.selectedLegacyRecipeItems
                 try store.replaceTimeline(with: staged.timeline, actionName: appLocalized("自动整理教程"), discreteUndo: true)
-                if !recipe.isEmpty {
-                    try await TutorialRecipeApplication.apply(recipe, in: store, package: package,
+                for item in directorItems {
+                    guard var payload = item.directorComponent else { continue }
+                    payload.title = item.title
+                    payload.detail = item.detail
+                    _ = try MotionDesignSystem.insert(
+                        payload: payload,
+                        in: store,
+                        package: package,
+                        at: item.start,
+                        outputDuration: plan.duration,
+                        enableMicroSFX: enableMicroSFX,
+                        actionName: appLocalized("自动整理教程")
+                    )
+                }
+                if !legacyRecipe.isEmpty {
+                    try await TutorialRecipeApplication.apply(legacyRecipe, in: store, package: package,
                         expectedRevision: store.revision, duration: plan.duration,
                         beforeCommit: { _ in }, validate: {})
                 }

@@ -94,7 +94,8 @@ extension EditorTimelineView {
             TimelineOverlayClip(
                 id: $0.id,
                 timing: $0.timing,
-                title: TutorialOverlayPreset.preset(for: $0.sourcePath).map { appLocalized($0.rawValue) }
+                title: MotionDesignSystem.componentKind(forSourcePath: $0.sourcePath)?.title
+                    ?? TutorialOverlayPreset.preset(for: $0.sourcePath).map { appLocalized($0.rawValue) }
                     ?? motionNames.name(for: $0.sourcePath),
                 kind: .animation,
                 layerIndex: 10_000 + $0.layerIndex,

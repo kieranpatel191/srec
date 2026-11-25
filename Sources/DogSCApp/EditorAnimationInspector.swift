@@ -21,7 +21,19 @@ struct EditorAnimationInspector: View {
                     .task(id: clip.sourcePath) {
                         declared = await AnimationFrames.declaredProperties(sourcePath: clip.sourcePath)
                     }
-                if let preset = TutorialOverlayPreset.preset(for: clip.sourcePath) {
+                if let directorKind = MotionDesignSystem.componentKind(forSourcePath: clip.sourcePath) {
+                    EditorInspectorSection(directorKind.title) {
+                        ForEach(declared) { property in propertyControl(property, clip: clip) }
+                        EditorCommittingTextField(title: appLocalized("时长（秒）"),
+                            text: clip.timing.duration.formatted(.number.precision(.fractionLength(0...2)))) { input in
+                                guard let seconds = try? Double(input, format: .number), seconds > 0 else { return }
+                                do {
+                                    try TutorialOverlayPreset.setDuration(seconds, of: clipID, in: editorStore,
+                                                                          outputDuration: outputDuration)
+                                } catch { editorStore.reportError?(appErrorDescription(error)) }
+                            }.accessibilityIdentifier("packaging.director.duration")
+                    }
+                } else if let preset = TutorialOverlayPreset.preset(for: clip.sourcePath) {
                     EditorInspectorSection(preset.rawValue) {
                         ForEach(declared) { property in propertyControl(property, clip: clip) }
                         EditorCommittingTextField(title: appLocalized("时长（秒）"),
@@ -68,7 +80,9 @@ struct EditorAnimationInspector: View {
                 if HTMLMotion.isHTMLMotion(clip.sourcePath) {
                     EditorMotionElementsSection(editorStore: editorStore, target: .overlay(clipID))
                 }
-                if TutorialOverlayPreset.preset(for: clip.sourcePath) == nil, !declared.isEmpty {
+                if TutorialOverlayPreset.preset(for: clip.sourcePath) == nil,
+                   MotionDesignSystem.componentKind(forSourcePath: clip.sourcePath) == nil,
+                   !declared.isEmpty {
                     EditorInspectorSection("动效参数") {
                         ForEach(declared) { property in propertyControl(property, clip: clip) }
                     }

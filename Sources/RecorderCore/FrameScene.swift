@@ -428,6 +428,26 @@ public struct FrameSubtitleScene: Equatable, Sendable {
     /// Seconds since the cue began and until it ends, for entrances/exits.
     public var elapsed: TimeInterval
     public var remaining: TimeInterval
+    /// True when active pointer interaction occupies the lower caption zone and avoidance is enabled.
+    public var pointerInBottomZone: Bool = false
+
+    public init(
+        cueID: UUID,
+        text: String,
+        secondaryText: String? = nil,
+        style: SubtitleStyle,
+        elapsed: TimeInterval,
+        remaining: TimeInterval,
+        pointerInBottomZone: Bool = false
+    ) {
+        self.cueID = cueID
+        self.text = text
+        self.secondaryText = secondaryText
+        self.style = style
+        self.elapsed = elapsed
+        self.remaining = remaining
+        self.pointerInBottomZone = pointerInBottomZone
+    }
 }
 
 /// One Rive motion graphic at this frame. `localTime` is clip-local and is
@@ -996,6 +1016,8 @@ public enum FrameSceneEvaluator {
             .map { FrameAnimationScene(clip: $0, at: sampleTime) }
         if !animations.isEmpty { order.append(.animations) }
         if camera != nil, camera?.opacity ?? 0 > 0 { order.append(.camera) }
+        let pointerBottomConflict = project.timeline.subtitleStyle.autoAvoidBottomActivity
+            && (cursor.map { ($0.layout.pointer.y / max(height, 1)) >= 0.76 } ?? false)
         let subtitle = project.timeline.subtitleCues
             .first { $0.timing.contains(sampleTime) && !$0.text.isEmpty }
             .map {
@@ -1005,7 +1027,8 @@ public enum FrameSceneEvaluator {
                     secondaryText: project.timeline.subtitleStyle.showsSecondary ? $0.secondaryText : nil,
                     style: project.timeline.subtitleStyle,
                     elapsed: max(sampleTime - $0.timing.startTime, 0),
-                    remaining: max($0.timing.endTime - sampleTime, 0)
+                    remaining: max($0.timing.endTime - sampleTime, 0),
+                    pointerInBottomZone: pointerBottomConflict
                 )
             }
         if subtitle != nil { order.append(.subtitles) }

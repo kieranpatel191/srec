@@ -472,6 +472,31 @@ struct EditorSubtitleStyleControls: View {
             styleSlider("底框", \.backgroundOpacity, 0...1)
             styleSlider("离底部", \.bottomMargin, 0.02...0.6)
             EditorSegmentedControl(
+                options: SubtitleKineticMode.allCases,
+                title: { mode in
+                    switch mode {
+                    case .classic: appLocalized("经典")
+                    case .minimalAir: appLocalized("无界")
+                    case .accentPill: appLocalized("重点词")
+                    case .wordKaraoke: appLocalized("逐词律动")
+                    }
+                },
+                selection: Binding(get: { style.kineticMode }, set: { value in setStyle("更改字幕律动风格") { $0.kineticMode = value } })
+            )
+            if style.kineticMode == .accentPill || style.kineticMode == .wordKaraoke {
+                EditorTransactionalColorInput(
+                    editorStore: editorStore,
+                    title: "重点高亮色",
+                    value: Binding(
+                        get: { editorStore.previewProject.timeline.subtitleStyle.accentColor },
+                        set: { color in editorStore.updateInteraction { $0.timeline.subtitleStyle.accentColor = color } }
+                    ),
+                    commandScope: .selection,
+                    actionName: "更改字幕高亮色",
+                    onError: { editorStore.reportError?($0) }
+                )
+            }
+            EditorSegmentedControl(
                 options: SubtitleEntrance.allCases,
                 title: { entrance in
                     switch entrance {
@@ -484,6 +509,10 @@ struct EditorSubtitleStyleControls: View {
                 },
                 selection: Binding(get: { style.entrance }, set: { value in setStyle("更改字幕动画") { $0.entrance = value } })
             )
+            EditorToggle(isOn: Binding(
+                get: { style.autoAvoidBottomActivity },
+                set: { value in setStyle("切换底部操作避让") { $0.autoAvoidBottomActivity = value } }
+            ), title: "底部操作时自动上移避让")
             EditorToggle(isOn: Binding(
                 get: { style.showsSecondary },
                 set: { value in setStyle("切换第二语言") { $0.showsSecondary = value } }

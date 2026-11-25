@@ -106,6 +106,7 @@ enum AutoOrganizeSemanticAI {
         var narration: [SOPCCardNarration]
         var occupied: [OverlayTiming]
         var pointerEvents: [PointerEventRecord]
+        var visualClicks: [SRECDirectorVisualClickEvidence] = []
     }
 
     /// Ask a local model or the user's configured agent for semantic editorial
@@ -232,6 +233,10 @@ enum AutoOrganizeSemanticAI {
         <pointer_events>
         \(json(events))
         </pointer_events>
+        Recognized on-screen UI controls near clicks (Vision OCR):
+        <visual_ui_clicks>
+        \(json(context.visualClicks.map { ["id": $0.id, "time": $0.time, "label": $0.recognizedLabel, "x": $0.clickLocation.x, "y": $0.clickLocation.y] as [String: Any] }))
+        </visual_ui_clicks>
         """
     }
 

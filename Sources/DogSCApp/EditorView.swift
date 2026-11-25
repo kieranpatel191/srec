@@ -1411,6 +1411,9 @@ struct EditorView: View {
                 autoOrganizeSession = UUID()
                 showsAutoOrganize = true
             },
+            .action("智能摄像头避让与叙事机位", systemImage: "video.badge.waveform", isEnabled: mediaSession.outputDuration > 1) {
+                applySmartCameraChoreography()
+            },
             .action("品牌署名管理…", systemImage: "person.crop.square.badge.sparkles", detail: BrandIdentityStore.shared.selectedProfile.displayTitle) {
                 showsBrandIdentitySheet = true
             },
@@ -1640,6 +1643,32 @@ struct EditorView: View {
             _ = hostActions.renameProject(to: trimmed)
         } catch {
             hostActions.reportError(error.localizedDescription)
+        }
+    }
+
+    private func applySmartCameraChoreography() {
+        let pointers = mediaSession.pointerEventsBySource.values.flatMap { $0 }.sorted { $0.time < $1.time }
+        let cues = editorStore.project.timeline.subtitleCues.map {
+            SOPCCardNarration(start: $0.timing.startTime, end: $0.timing.endTime, text: $0.text)
+        }
+        let proposed = SmartCameraChoreographer.planCameraMotions(
+            project: editorStore.project,
+            duration: mediaSession.outputDuration,
+            narration: cues,
+            pointerEvents: pointers,
+            existingClips: editorStore.project.timeline.cameraMotionClips
+        )
+        guard !proposed.isEmpty else {
+            hostActions.reportError(appLocalized("当前时间线未检测到需要避让的指针冲突或长口播片段（请确认已启用摄像头图层）。"))
+            return
+        }
+        var timeline = editorStore.project.timeline
+        timeline.cameraMotionClips.append(contentsOf: proposed)
+        do {
+            try editorStore.replaceTimeline(with: timeline, actionName: appLocalized("智能摄像头避让与叙事机位"))
+            timelineTrackVisibilityBinding.wrappedValue = timelineTrackVisibility.union(.cameraMotion)
+        } catch {
+            hostActions.reportError(appErrorDescription(error))
         }
     }
 

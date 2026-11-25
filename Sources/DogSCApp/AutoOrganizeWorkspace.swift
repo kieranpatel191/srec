@@ -118,8 +118,10 @@ enum AutoOrganizeSection: String, Codable, CaseIterable, Identifiable {
     case chapters
     case steps
     case captions
+    case retakes
     case pauses
     case motion
+    case cameraChoreography
     case outro
 
     var id: Self { self }
@@ -135,8 +137,10 @@ enum AutoOrganizeSection: String, Codable, CaseIterable, Identifiable {
         case .chapters: return appLocalized("章节")
         case .steps: return appLocalized("步骤标签")
         case .captions: return appLocalized("字幕")
+        case .retakes: return appLocalized("口误与水词精剪")
         case .pauses: return appLocalized("停顿剪辑")
         case .motion: return appLocalized("自动运镜")
+        case .cameraChoreography: return appLocalized("灵动机位与 3D 聚光")
         case .outro: return appLocalized("片尾总结")
         }
     }
@@ -152,8 +156,10 @@ enum AutoOrganizeSection: String, Codable, CaseIterable, Identifiable {
         case .chapters: return "square.split.2x1"
         case .steps: return "list.number"
         case .captions: return "captions.bubble"
+        case .retakes: return "waveform.and.mic"
         case .pauses: return "scissors"
         case .motion: return "viewfinder"
+        case .cameraChoreography: return "video.badge.waveform"
         case .outro: return "sparkles"
         }
     }
@@ -176,24 +182,30 @@ struct AutoOrganizePlanItem: Codable, Identifiable, Equatable {
     var zoom: ZoomAnimationClip?
     var recipeItem: TutorialRecipeItem?
     var directorComponent: SRECMotionComponentPayload?
+    var cameraMotion: CameraMotionClip?
+    var screenMotion3D: ScreenMotionClip?
 
     private enum CodingKeys: String, CodingKey {
         case id, section, start, title, detail, evidence, selected, duration, confidence,
              evidenceIDs, evidenceInvalid, subtitle, pauseStart, pauseDuration, zoom, recipeItem,
-             directorComponent
+             directorComponent, cameraMotion, screenMotion3D
     }
 
     init(id: UUID, section: AutoOrganizeSection, start: Double, title: String, detail: String,
          evidence: String, selected: Bool, duration: Double, confidence: Double = 0.75,
          evidenceIDs: [String] = [], evidenceInvalid: Bool = false, subtitle: SubtitleCue? = nil, pause: MediaTimeRange? = nil,
          zoom: ZoomAnimationClip? = nil, recipeItem: TutorialRecipeItem? = nil,
-         directorComponent: SRECMotionComponentPayload? = nil) {
+         directorComponent: SRECMotionComponentPayload? = nil,
+         cameraMotion: CameraMotionClip? = nil,
+         screenMotion3D: ScreenMotionClip? = nil) {
         self.id = id; self.section = section; self.start = start; self.title = title
         self.detail = detail; self.evidence = evidence; self.selected = selected
         self.duration = duration; self.confidence = confidence; self.evidenceIDs = evidenceIDs
         self.evidenceInvalid = evidenceInvalid
         self.subtitle = subtitle; self.pause = pause; self.zoom = zoom; self.recipeItem = recipeItem
         self.directorComponent = directorComponent
+        self.cameraMotion = cameraMotion
+        self.screenMotion3D = screenMotion3D
     }
 
     init(from decoder: Decoder) throws {
@@ -219,6 +231,8 @@ struct AutoOrganizePlanItem: Codable, Identifiable, Equatable {
         zoom = try c.decodeIfPresent(ZoomAnimationClip.self, forKey: .zoom)
         recipeItem = try c.decodeIfPresent(TutorialRecipeItem.self, forKey: .recipeItem)
         directorComponent = try c.decodeIfPresent(SRECMotionComponentPayload.self, forKey: .directorComponent)
+        cameraMotion = try c.decodeIfPresent(CameraMotionClip.self, forKey: .cameraMotion)
+        screenMotion3D = try c.decodeIfPresent(ScreenMotionClip.self, forKey: .screenMotion3D)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -235,6 +249,8 @@ struct AutoOrganizePlanItem: Codable, Identifiable, Equatable {
         try c.encodeIfPresent(zoom, forKey: .zoom)
         try c.encodeIfPresent(recipeItem, forKey: .recipeItem)
         try c.encodeIfPresent(directorComponent, forKey: .directorComponent)
+        try c.encodeIfPresent(cameraMotion, forKey: .cameraMotion)
+        try c.encodeIfPresent(screenMotion3D, forKey: .screenMotion3D)
     }
 
     static func recipe(_ item: TutorialRecipeItem) -> Self {
@@ -295,11 +311,30 @@ struct AutoOrganizePlan: Codable, Equatable {
     }
 
     var selectedPauses: [MediaTimeRange] {
-        items.compactMap { $0.selected ? $0.pause : nil }
+        let raw = items.compactMap { $0.selected ? $0.pause : nil }.sorted { $0.start < $1.start }
+        var merged: [MediaTimeRange] = []
+        for r in raw {
+            if let last = merged.last, r.start <= last.end + 0.02 {
+                if let combined = MediaTimeRange(start: last.start, duration: max(last.end, r.end) - last.start) {
+                    merged[merged.count - 1] = combined
+                }
+            } else {
+                merged.append(r)
+            }
+        }
+        return merged
     }
 
     var selectedZooms: [ZoomAnimationClip] {
         items.compactMap { $0.selected ? $0.zoom : nil }
+    }
+
+    var selectedCameraMotions: [CameraMotionClip] {
+        items.compactMap { $0.selected ? $0.cameraMotion : nil }
+    }
+
+    var selectedScreenMotions3D: [ScreenMotionClip] {
+        items.compactMap { $0.selected ? $0.screenMotion3D : nil }
     }
 
     mutating func refreshDirectorStyling(artStyle: SRECMotionArtStyle, brand: BrandIdentityProfile) {
@@ -332,8 +367,8 @@ struct AutoOrganizePlan: Codable, Equatable {
             case .chapters: .chapterCard
             case .steps: .stepLabel
             case .captions: .caption
-            case .pauses: .audioDuck
-            case .motion: .zoom
+            case .pauses, .retakes: .audioDuck
+            case .motion, .cameraChoreography: .zoom
             case .outro: .outro
             }
             return SRECVisualPlanItem(
@@ -379,13 +414,20 @@ enum AutoOrganizePlanner {
             narration: evidence.cues, duration: prepared.outputDuration, occupied: occupied)
         let pointerEvents = media.pointerEventsBySource.values.flatMap { $0 }
             .sorted { $0.time < $1.time }
+        progress(appLocalized("正在用本机视觉引擎识别屏幕按钮与焦点…"))
+        let visualClicks = await SRECDirectorVisionAnalyzer.analyzeClickedControls(
+            project: project,
+            media: prepared,
+            pointerEvents: pointerEvents
+        )
         progress(appLocalized("正在让本机 AI 理解教程结构…"))
         let semantic = evidence.cues.isEmpty ? nil : await AutoOrganizeSemanticAI.suggest(.init(
             duration: prepared.outputDuration, prompt: prompt, mode: mode, style: style,
             promptSnapshot: promptSnapshot, narration: evidence.cues,
-            occupied: occupied, pointerEvents: pointerEvents))
+            occupied: occupied, pointerEvents: pointerEvents, visualClicks: visualClicks))
         let validEvidenceIDs = Set(evidence.cues.indices.map { "cue-\($0 + 1)" }
-            + pointerEvents.indices.map { "pointer-\($0 + 1)" })
+            + pointerEvents.indices.map { "pointer-\($0 + 1)" }
+            + visualClicks.map(\.id))
         let presentationItems = semantic.map {
             AutoOrganizeSemanticAI.presentationItems(from: $0, mode: mode,
                                                      duration: prepared.outputDuration,
@@ -418,8 +460,38 @@ enum AutoOrganizePlanner {
                 evidence: captions.prefix(2).map(\.text).joined(separator: " / "), selected: true,
                 duration: captions.last?.timing.endTime ?? 0, subtitle: nil, pause: nil, zoom: nil, recipeItem: nil)
         ]
+        let retakeProposals = RetakeAndFillerDetector.analyze(
+            narration: evidence.cues,
+            pointerEvents: pointerEvents,
+            duration: prepared.outputDuration
+        )
+        let retakeItems = retakeProposals.map { proposal in
+            let labelTitle = proposal.kind == .retake
+                ? String(format: appLocalized("消隐重说口误（%.1f 秒）"), proposal.cutRange.duration)
+                : String(format: appLocalized("清理语气水词「%@」"), proposal.removedText)
+            let detailText = proposal.kind == .retake
+                ? String(format: appLocalized("剔除废遍「%@」，保留流畅遍「%@」"), proposal.removedText, proposal.keptText)
+                : appLocalized("孤立停顿语气词，剪后自动保留呼吸余量与跳剪掩蔽")
+            return AutoOrganizePlanItem(
+                id: proposal.id,
+                section: .retakes,
+                start: proposal.cutRange.start,
+                title: labelTitle,
+                detail: detailText,
+                evidence: proposal.removedText,
+                selected: true,
+                duration: proposal.cutRange.duration,
+                confidence: proposal.confidence,
+                pause: proposal.cutRange
+            )
+        }
         let pauseReview = try? await NarrationPauseReview.analyze(project: project, media: prepared)
-        let pauseItems = (pauseReview?.candidates ?? []).filter { !$0.preserve }.map { candidate in
+        let pauseItems = (pauseReview?.candidates ?? []).filter { candidate in
+            guard !candidate.preserve else { return false }
+            return !retakeProposals.contains {
+                candidate.cut.start < $0.cutRange.end && $0.cutRange.start < candidate.cut.end
+            }
+        }.map { candidate in
             AutoOrganizePlanItem(id: UUID(), section: .pauses, start: candidate.cut.start,
                 title: String(format: appLocalized("缩短 %.1f 秒"), candidate.cut.duration),
                 detail: appLocalized("已检查画面变化和讲解活动"), evidence: "", selected: true,
@@ -483,16 +555,30 @@ enum AutoOrganizePlanner {
                 detail: item.detail,
                 indexInSection: ordinal
             )
+            let nearbyVision = visualClicks.min {
+                abs($0.time - item.start) < abs($1.time - item.start)
+            }.flatMap { abs($0.time - item.start) <= 2.8 ? $0 : nil }
             let nearbyPointer = pointerEvents.min {
                 abs($0.time - item.start) < abs($1.time - item.start)
             }
-            let fx = (nearbyPointer.map { abs($0.time - item.start) <= 2.5 ? $0.location.x : 0.56 }) ?? 0.56
-            let fy = (nearbyPointer.map { abs($0.time - item.start) <= 2.5 ? $0.location.y : 0.46 }) ?? 0.46
+            let fx = nearbyVision?.clickLocation.x
+                ?? (nearbyPointer.map { abs($0.time - item.start) <= 2.5 ? $0.location.x : 0.56 }) ?? 0.56
+            let fy = nearbyVision?.clickLocation.y
+                ?? (nearbyPointer.map { abs($0.time - item.start) <= 2.5 ? $0.location.y : 0.46 }) ?? 0.46
+            if let nearbyVision {
+                if !item.evidenceIDs.contains(nearbyVision.id) {
+                    item.evidenceIDs.append(nearbyVision.id)
+                }
+                if item.detail.isEmpty {
+                    item.detail = String(format: appLocalized("界面焦点：%@"), nearbyVision.recognizedLabel)
+                }
+            }
             let badge: String = switch compKind {
             case .rollingStep: String(format: "%02d", ordinal + 1)
             case .chapterPill: String(format: "CH.%02d", ordinal + 1)
             case .heroOpener: mode.title
             case .tactileKeycap: "⌘"
+            case .spotlightCallout: nearbyVision?.recognizedLabel ?? item.section.title
             case .metricCounter: item.section.title
             default: item.section.title
             }
@@ -523,7 +609,57 @@ enum AutoOrganizePlanner {
             )
             return item
         }
-        let items = enrichedVisualItems + captionItems + pauseItems + motionItems
+
+        let camClips = SmartCameraChoreographer.planCameraMotions(
+            project: project,
+            duration: prepared.outputDuration,
+            narration: evidence.cues,
+            pointerEvents: pointerEvents,
+            existingClips: project.timeline.cameraMotionClips
+        )
+        let fullCardSpans = enrichedVisualItems
+            .filter { $0.selected && ($0.directorComponent?.kind.isFullCanvasMoment == true) }
+            .map { OverlayTiming(startTime: $0.start, duration: $0.duration) }
+        let hero3DClips = SmartCameraChoreographer.plan3DScreenHighlights(
+            visualClicks: visualClicks,
+            duration: prepared.outputDuration,
+            existing3D: project.timeline.screenMotionClips,
+            occupiedOverlays: occupied + fullCardSpans,
+            maxCount: style == .concise ? 1 : 2
+        )
+        let choreographyItems: [AutoOrganizePlanItem] = camClips.map { clip in
+            let isEnlarge = clip.target.size > project.camera.size * 1.12
+            return AutoOrganizePlanItem(
+                id: clip.id,
+                section: .cameraChoreography,
+                start: clip.timing.startTime,
+                title: isEnlarge ? appLocalized("纯口播段柔和放大讲者画幅") : appLocalized("真人头像弹簧让路（避开鼠标点击）"),
+                detail: isEnlarge ? appLocalized("无屏幕操作期间增强面对面交流感") : appLocalized("检测到指针进入摄像头角落，自动滑向安全象限"),
+                evidence: appLocalized("基于指针轨迹与语音区间自动编排"),
+                selected: true,
+                duration: clip.timing.duration,
+                confidence: 0.86,
+                cameraMotion: clip
+            )
+        } + hero3DClips.map { clip in
+            let matchedVision = visualClicks.min { abs($0.time - clip.timing.startTime) < abs($1.time - clip.timing.startTime) }
+            return AutoOrganizePlanItem(
+                id: clip.id,
+                section: .cameraChoreography,
+                start: clip.timing.startTime,
+                title: appLocalized("3D 微倾聚光特写镜头"),
+                detail: matchedVision.map { String(format: appLocalized("聚焦界面按钮「%@」并柔化周边背景"), $0.recognizedLabel) }
+                    ?? appLocalized("空间透视微倾 + 光学景深暗角聚焦"),
+                evidence: matchedVision?.recognizedLabel ?? "",
+                selected: true,
+                duration: clip.timing.duration,
+                confidence: 0.84,
+                evidenceIDs: matchedVision.map { [$0.id] } ?? [],
+                screenMotion3D: clip
+            )
+        }
+
+        let items = enrichedVisualItems + captionItems + retakeItems + pauseItems + motionItems + choreographyItems
         guard !items.isEmpty || !captions.isEmpty else {
             throw SOPCComparisonError(appLocalized("没有找到可整理的讲解，请检查录音声音或先生成字幕。"))
         }
@@ -545,6 +681,11 @@ enum AutoOrganizePlanner {
                          metadata: ["kind": event.kind.rawValue,
                                     "x": String(event.location.x),
                                     "y": String(event.location.y)])
+        } + visualClicks.map { hit in
+            SRECEvidence(id: hit.id, kind: .scene, start: hit.time,
+                         duration: 0.25, text: hit.recognizedLabel,
+                         confidence: hit.confidence, source: "apple-vision-ocr",
+                         metadata: ["x": String(hit.clickLocation.x), "y": String(hit.clickLocation.y)])
         }
         let beats = enrichedVisualItems.map { item in
             let kind: SRECBeatKind = switch item.section {
@@ -571,8 +712,8 @@ enum AutoOrganizePlanner {
                 case .chapters: .chapterCard
                 case .steps: .stepLabel
                 case .captions: .caption
-                case .pauses: .audioDuck
-                case .motion: .zoom
+                case .pauses, .retakes: .audioDuck
+                case .motion, .cameraChoreography: .zoom
                 case .outro: .outro
             }
             return SRECVisualPlanItem(intent: intent, start: item.start, duration: item.duration, title: item.title,
@@ -1046,7 +1187,7 @@ struct AutoOrganizeWorkspace: View {
         case .hook, .problem, .demo, .benefits, .architecture, .callToAction,
              .lowerThird, .chapters, .steps, .outro:
             return true
-        case .captions, .pauses, .motion:
+        case .captions, .retakes, .pauses, .motion, .cameraChoreography:
             return false
         }
     }
@@ -1208,6 +1349,12 @@ struct AutoOrganizeWorkspace: View {
                 let zooms = plan.selectedZooms
                 let existingIDs = Set(timeline.zoomClips.map(\.id))
                 timeline.zoomClips.append(contentsOf: zooms.filter { !existingIDs.contains($0.id) })
+                let camMotions = plan.selectedCameraMotions
+                let existingCamIDs = Set(timeline.cameraMotionClips.map(\.id))
+                timeline.cameraMotionClips.append(contentsOf: camMotions.filter { !existingCamIDs.contains($0.id) })
+                let screen3D = plan.selectedScreenMotions3D
+                let existing3DIDs = Set(timeline.screenMotionClips.map(\.id))
+                timeline.screenMotionClips.append(contentsOf: screen3D.filter { !existing3DIDs.contains($0.id) })
                 staged.timeline = timeline
                 let cuts = plan.selectedPauses
                 let directorItems = plan.selectedDirectorItems
@@ -1233,8 +1380,18 @@ struct AutoOrganizeWorkspace: View {
                         beforeCommit: { _ in }, validate: {})
                 }
                 if !cuts.isEmpty {
-                    let result = try TimelineRangeRemoval.apply(descending: cuts.sorted { $0.start > $1.start }.map { ($0.start, $0.end) },
+                    let descending = cuts.sorted { $0.start > $1.start }.map { ($0.start, $0.end) }
+                    var result = try TimelineRangeRemoval.apply(descending: descending,
                         to: store.project, durations: prepared.plan.timelineMap.sourceDurations)
+                    let camZooms = RetakeAndFillerDetector.jumpCutCamouflageZooms(
+                        appliedCutsDescending: result.applied,
+                        resultingDuration: result.duration,
+                        existingZooms: result.timeline.zoomClips,
+                        occupiedOverlays: TutorialRecipePlanner.occupied(in: result.timeline)
+                    )
+                    if !camZooms.isEmpty {
+                        result.timeline.zoomClips.append(contentsOf: camZooms)
+                    }
                     try store.replaceTimeline(with: result.timeline, actionName: appLocalized("自动整理教程"), discreteUndo: true)
                 }
                 hostActions.saveProjectImmediately()

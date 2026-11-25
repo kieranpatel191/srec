@@ -368,7 +368,7 @@ enum MotionDesignSystem {
             return .rollingStep
         case .callToAction, .outro:
             return .summaryCTA
-        case .captions, .pauses, .motion:
+        case .captions, .pauses, .retakes, .motion, .cameraChoreography:
             return .rollingStep
         }
     }

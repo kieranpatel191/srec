@@ -128,7 +128,9 @@ enum AutoOrganizeEvidenceResolver {
         case .chapters: return String(format: appLocalized("根据 %@ 划分内容章节"), subject)
         case .captions: return String(format: appLocalized("根据 %@ 生成字幕"), subject)
         case .pauses: return String(format: appLocalized("根据 %@ 检测可试听的停顿"), subject)
+        case .retakes: return String(format: appLocalized("根据 %@ 识别重说口误与语气水词"), subject)
         case .motion: return String(format: appLocalized("根据 %@ 安排轻微聚焦"), subject)
+        case .cameraChoreography: return String(format: appLocalized("根据 %@ 安排灵动机位与 3D 聚光运镜"), subject)
         case .outro: return String(format: appLocalized("根据 %@ 总结片尾要点"), subject)
         }
     }

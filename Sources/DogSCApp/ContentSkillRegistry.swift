@@ -70,8 +70,8 @@ struct SRECContentSkillDescriptor: Codable, Equatable, Identifiable, Sendable {
         case .chapters: return supports(SRECContentSkillCapability.chapters)
         case .steps: return supports(SRECContentSkillCapability.steps)
         case .captions: return supports(SRECContentSkillCapability.captions)
-        case .pauses: return supports(SRECContentSkillCapability.pauseReview)
-        case .motion: return supports(SRECContentSkillCapability.automaticMotion)
+        case .pauses, .retakes: return supports(SRECContentSkillCapability.pauseReview)
+        case .motion, .cameraChoreography: return supports(SRECContentSkillCapability.automaticMotion)
         case .outro: return supports(SRECContentSkillCapability.outro)
         }
     }

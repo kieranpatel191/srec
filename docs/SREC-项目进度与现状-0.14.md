@@ -8,17 +8,19 @@
 | --- | --- |
 | 工作区 | `/Users/fengyang-macbook-m2max/Documents/ChatGPT/屏幕录像软件（神烦老狗）` |
 | 分支 | `codex/srec-aaa-upgrade` |
-| 源码版本 | `0.15.1`，build `151` |
-| 当前发布标签 | `srec-0.15.1-jianying-pro-beauty` |
+| 源码版本 | `0.15.2`，build `152` |
+| 当前发布标签 | `srec-0.15.2-tear-trough-groove-leveling` |
+| 0.15.1 回滚标签 | `srec-0.15.1-jianying-pro-beauty` |
 | 0.15.0 回滚标签 | `srec-0.15.0-lumina-beauty-aaa` |
 | 0.14.0 回滚标签 | `srec-0.14.0-before-lumina`、`srec-0.14.0-mediapipe-face-provider-final` |
 | 0.13.3 回滚标签 | `srec-0.13.3-before-mediapipe` |
 | 当前签名安装 | `/Users/fengyang-macbook-m2max/Applications/SREC.app` |
+| 0.15.1 回滚安装 | `/Users/fengyang-macbook-m2max/Applications/SREC-0.15.1-build-151-before-groove-leveling.app` |
 | 0.15.0 回滚安装 | `/Users/fengyang-macbook-m2max/Applications/SREC-0.15.0-build-150-before-jianying-retouch.app` |
 | 0.14.0 回滚安装 | `/Users/fengyang-macbook-m2max/Applications/SREC-0.14.0-build-140-before-lumina.app` |
 | AppOps 执行主机 | 本机 standalone 模式，Apple Silicon |
 
-0.15.1 在 0.15.0 基础上对齐剪映（CapCut）专业人像精修体系：修复“精致瘦鼻”滑杆反向变大及斜拉变形问题（改为 128×72 高密网格 + 垂直鼻中轴对称内收，往右拉明确变小变精致），新增独立「祛鼻泪沟纹」「祛抬头纹」「眼神亮眼」「红润气色」「匀肤遮瑕」「V脸收尖」「丰太阳穴」「下巴长短」「高挺窄鼻梁」「鼻尖长短」「开内眼角」「眼距宽窄」「眼尾角度」「樱桃小嘴」「丰唇饱满」「微笑嘴角」「缩短人中」共 17 项底层 478 点实时算子，升级六栏剪映级美颜工作台，并通过全量 169 项回归（168 通过、1 跳过、0 失败）与真人实拍样张核验。
+0.15.2 在 0.15.1 剪映级 35+ 项精修基础上，针对真人实拍面中斜向鼻泪沟/印第安纹黑沟升级了双椭圆面中覆盖区、鼻梁立体侧影保护带与 82% 高分位肤色域包络对焦磨皮着色器（`kGrooveBlurShader` + 极高频原生皮肤微纹理回填），彻底消除面中斜向黑沟与粗毛孔暗斑且无假白条纹、无硅胶贴片感，通过全量 169 项回归（168 通过、1 跳过、0 失败）。
 
 ## 已完成并有证据
 

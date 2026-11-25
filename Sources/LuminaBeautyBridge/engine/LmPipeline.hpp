@@ -119,6 +119,7 @@ private:
     unsigned int m_progGuideCoef = 0;
     unsigned int m_progMakeup = 0;
     unsigned int m_progAvatar = 0;
+    unsigned int m_progGrooveBlur = 0;
 
     unsigned int m_texMask = 0;        ///< 人像掩膜
     unsigned int m_texBackground = 0;  ///< 背景图片

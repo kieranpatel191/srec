@@ -443,12 +443,19 @@ int LmBuildRegions(const LmFace& face, const LmParams& params, std::vector<LmReg
                   faceHeight * 0.56f, faceWidth * 0.56f, 1.0f, LM_REGION_FACE);
         const int outer[2] = {kEyeOuterLeft, kEyeOuterRight};
         const int inner[2] = {kEyeInnerLeft, kEyeInnerRight};
+        const int upperLid[2] = {kEyeUpperLeft, kEyeUpperRight};
+        const int lowerLid[2] = {kEyeLowerLeft, kEyeLowerRight};
         for (int i = 0; i < 2; ++i) {
             const Vec2 a = Point(face, outer[i]);
             const Vec2 b = Point(face, inner[i]);
+            const Vec2 u = Point(face, upperLid[i]);
+            const Vec2 l = Point(face, lowerLid[i]);
             const float eyeWidth = Distance(a, b);
-            AddRegion(regions, Lerp(a, b, 0.5f), Vec2{b.x - a.x, b.y - a.y},
-                      eyeWidth * 0.78f, eyeWidth * 0.42f, 1.0f, LM_REGION_PROTECT);
+            const float eyeOpen = Distance(u, l);
+            // 眼睛保护区严格贴合眼球与上下睫毛根部，不向下外溢阻挡眼下泪沟与面中黑沟磨皮
+            const Vec2 eyeCenter = Lerp(u, l, 0.45f);
+            AddRegion(regions, eyeCenter, Vec2{b.x - a.x, b.y - a.y},
+                      eyeWidth * 0.64f, std::max(eyeOpen * 0.76f, eyeWidth * 0.18f), 1.0f, LM_REGION_PROTECT);
         }
         const int browInner[2] = {kBrowInnerLeft, kBrowInnerRight};
         const int browOuter[2] = {kBrowOuterLeft, kBrowOuterRight};
@@ -467,6 +474,17 @@ int LmBuildRegions(const LmFace& face, const LmParams& params, std::vector<LmReg
         AddRegion(regions, Vec2{(left.x + right.x + upper.x + lower.x) * 0.25f, (left.y + right.y + upper.y + lower.y) * 0.25f},
                   Vec2{right.x - left.x, right.y - left.y}, mouthWidth * 0.58f,
                   std::max(mouthWidth * 0.22f, Distance(upper, lower) * 0.9f), 1.0f, LM_REGION_PROTECT);
+
+        // 鼻梁与鼻头中轴立体侧影保护带：防止泪沟/面中包络磨皮冲淡山根与鼻背两侧的自然立体鼻影
+        const Vec2 nasion = Point(face, kNasion);
+        const Vec2 noseTip = Point(face, kNoseTip);
+        const float noseBridgeLen = Distance(nasion, noseTip);
+        const float alarSpan = Distance(Point(face, kNoseAlarOuterLeft), Point(face, kNoseAlarOuterRight));
+        if (noseBridgeLen > 4.0f && alarSpan > 4.0f) {
+            AddRegion(regions, Lerp(nasion, noseTip, 0.50f),
+                      Vec2{noseTip.x - nasion.x, noseTip.y - nasion.y},
+                      noseBridgeLen * 0.62f, alarSpan * 0.42f, 0.92f, LM_REGION_PROTECT);
+        }
     }
 
     // 1. 白牙：内唇围成的区域
@@ -505,25 +523,52 @@ int LmBuildRegions(const LmFace& face, const LmParams& params, std::vector<LmReg
         }
     }
 
-    // 3. 鼻泪沟纹（泪沟）：从内眼角下方泪阜凹槽 (114/343) 斜向外下延伸至苹果肌上缘 (101/330, 118/347)
+    // 3. 鼻泪沟纹与面中斜沟（含眼下泪沟 + 延伸至苹果肌中部的印第安纹黑沟与毛孔暗沉区）：
+    //    双椭圆无缝并集覆盖从下眼睑下方、鼻梁中下侧（114->49）斜穿面中（101）至苹果肌（50/280, 118/347）的完整三角区，
+    //    同时避开鼻梁骨立体侧影、下睫毛与下方胡须/法令纹区
     if (params.removeTearTrough > 0.001f) {
         const int innerEye[2] = {kEyeInnerLeft, kEyeInnerRight};
         const int outerEye[2] = {kEyeOuterLeft, kEyeOuterRight};
-        const int troughStart[2] = {kTearTroughStartLeft, kTearTroughStartRight};
-        const int troughMid[2] = {kTearTroughEndLeft, kTearTroughEndRight};
-        const int troughOuter[2] = {kTearTroughOuterLeft, kTearTroughOuterRight};
+        const int lowerLid[2] = {kEyeLowerLeft, kEyeLowerRight};
+        const int troughUpper[2] = {kTearTroughStartLeft, kTearTroughStartRight}; // 114 / 343
+        const int alarOuter[2] = {kNoseAlarOuterLeft, kNoseAlarOuterRight};       // 49 / 279
+        const int malarMid[2] = {kTearTroughEndLeft, kTearTroughEndRight};        // 101 / 330
+        const int malarOuter[2] = {kTearTroughOuterLeft, kTearTroughOuterRight};  // 118 / 347
+        const int appleCheek[2] = {50, 280};                                      // 苹果肌中心
         for (int i = 0; i < 2; ++i) {
             const float eyeW = Distance(Point(face, outerEye[i]), Point(face, innerEye[i]));
             const Vec2 inner = Point(face, innerEye[i]);
-            const Vec2 rawStart = Point(face, troughStart[i]);
-            // 起点放在内眼角正下偏鼻侧凹槽，避开卧蚕与内眦睫毛
-            const Vec2 start = Lerp(Vec2{inner.x + down.x * eyeW * 0.24f, inner.y + down.y * eyeW * 0.24f}, rawStart, 0.55f);
-            const Vec2 end = Lerp(Point(face, troughMid[i]), Point(face, troughOuter[i]), 0.45f);
-            const float len = Distance(start, end);
-            if (len > 2.0f) {
-                const Vec2 center = Lerp(start, end, 0.48f);
-                AddRegion(regions, center, Vec2{end.x - start.x, end.y - start.y},
-                          len * 0.72f, std::max(eyeW * 0.22f, len * 0.26f),
+            const Vec2 lid = Point(face, lowerLid[i]);
+            const Vec2 p114 = Point(face, troughUpper[i]);
+            const Vec2 p49 = Point(face, alarOuter[i]);
+            const Vec2 p101 = Point(face, malarMid[i]);
+            const Vec2 p118 = Point(face, malarOuter[i]);
+            const Vec2 p50 = Point(face, appleCheek[i]);
+
+            // 子区 A：上段眼下泪沟至苹果肌上缘（内侧从鼻梁侧壁外退，保护立体鼻影；外侧放宽平滑过渡）
+            const Vec2 rawUpperInner = Lerp(Vec2{inner.x + down.x * eyeW * 0.26f, inner.y + down.y * eyeW * 0.26f}, p114, 0.50f);
+            const Vec2 upperStart = Lerp(rawUpperInner, p101, 0.26f);
+            const Vec2 upperEnd = Lerp(p101, p118, 0.72f);
+            const float upperLen = Distance(upperStart, upperEnd);
+            if (upperLen > 2.0f) {
+                AddRegion(regions, Lerp(upperStart, upperEnd, 0.52f),
+                          Vec2{upperEnd.x - upperStart.x, upperEnd.y - upperStart.y},
+                          upperLen * 0.96f, std::max(eyeW * 0.42f, upperLen * 0.40f),
+                          params.removeTearTrough, LM_REGION_TEAR_TROUGH);
+            }
+
+            // 子区 B：中段面中斜沟（覆盖面中斜向黑沟及周围毛孔区，内侧避开鼻翼侧壁，外下侧宽羽化融入苹果肌）
+            const Vec2 midInnerRaw = Lerp(p114, p49, 0.56f);
+            const Vec2 midStart = Lerp(midInnerRaw, p101, 0.36f);
+            const Vec2 midEnd = Vec2{Lerp(p50, p118, 0.35f).x + (p118.x - p114.x) * 0.14f,
+                                     Lerp(p50, p118, 0.35f).y + down.y * eyeW * 0.10f};
+            const float midLen = Distance(midStart, midEnd);
+            if (midLen > 2.0f) {
+                const Vec2 midCenter = Lerp(p101, Lerp(midStart, midEnd, 0.54f), 0.62f);
+                const float verticalSpan = std::max(eyeW * 0.54f, Distance(lid, p49) * 0.45f);
+                AddRegion(regions, midCenter,
+                          Vec2{midEnd.x - midStart.x, midEnd.y - midStart.y},
+                          std::max(midLen * 0.98f, eyeW * 0.84f), verticalSpan,
                           params.removeTearTrough, LM_REGION_TEAR_TROUGH);
             }
         }

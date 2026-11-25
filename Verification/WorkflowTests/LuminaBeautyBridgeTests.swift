@@ -212,6 +212,125 @@ final class LuminaBeautyBridgeTests: XCTestCase {
             try writePNG(tearOut.pixelBuffer, to: outDir.appendingPathComponent("02_tear_trough_85.png"))
             try writePNG(noseSlimOut.pixelBuffer, to: outDir.appendingPathComponent("03_nose_slim_right_85.png"))
             try writePNG(comboOut.pixelBuffer, to: outDir.appendingPathComponent("04_jianying_full_combo.png"))
+
+            if let userPhotoPath = ProcessInfo.processInfo.environment["SREC_USER_TEAR_TROUGH_PHOTO"],
+               FileManager.default.fileExists(atPath: userPhotoPath) {
+                try renderUserUploadedFaceComparison(photoPath: userPhotoPath, outDir: outDir)
+            }
+        }
+    }
+
+    private func renderUserUploadedFaceComparison(photoPath: String, outDir: URL) throws {
+        guard let nsImage = NSImage(contentsOfFile: photoPath),
+              let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return
+        }
+        let w = cgImage.width & ~1
+        let h = cgImage.height & ~1
+        var rawBuf: CVPixelBuffer?
+        let attrs: [String: Any] = [
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:],
+            kCVPixelBufferCGImageCompatibilityKey as String: true,
+            kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
+        ]
+        guard CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, attrs as CFDictionary, &rawBuf) == kCVReturnSuccess,
+              let buf = rawBuf else { return }
+
+        CVPixelBufferLockBaseAddress(buf, [])
+        if let base = CVPixelBufferGetBaseAddress(buf) {
+            let bpr = CVPixelBufferGetBytesPerRow(buf)
+            let cs = CGColorSpaceCreateDeviceRGB()
+            let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+            if let ctx = CGContext(data: base, width: w, height: h, bitsPerComponent: 8, bytesPerRow: bpr, space: cs, bitmapInfo: bitmapInfo) {
+                ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+            // Inpaint out the hand-drawn red marker circles strictly within cheek boxes (avoiding lips/nostrils):
+            let ptr = base.assumingMemoryBound(to: UInt8.self)
+            var redMask = [Bool](repeating: false, count: w * h)
+            for y in Int(Double(h) * 0.44)..<Int(Double(h) * 0.68) {
+                for x in 0..<w where (Double(x) < Double(w) * 0.44 || Double(x) > Double(w) * 0.59) {
+                    let i = y * bpr + x * 4
+                    let b = Int(ptr[i + 0]), g = Int(ptr[i + 1]), r = Int(ptr[i + 2])
+                    if r > 190 && (r - g) > 78 && (r - b) > 72 {
+                        redMask[y * w + x] = true
+                    }
+                }
+            }
+            // Dilate red mask by 6px to remove all dark/pink JPEG ringing around the red pen stroke:
+            var dilated = redMask
+            for y in 6..<(h - 6) {
+                for x in 6..<(w - 6) where redMask[y * w + x] {
+                    for dy in -6...6 {
+                        for dx in -6...6 where dx * dx + dy * dy <= 38 {
+                            dilated[(y + dy) * w + (x + dx)] = true
+                        }
+                    }
+                }
+            }
+            // Iterative outer-inward clean skin fill for the marker stroke only:
+            for _ in 0..<26 {
+                var nextDilated = dilated
+                for y in 1..<(h - 1) {
+                    for x in 1..<(w - 1) where dilated[y * w + x] {
+                        var sr = 0, sg = 0, sb = 0, cnt = 0
+                        for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
+                            let nx = x + dx, ny = y + dy
+                            if !dilated[ny * w + nx] {
+                                let ni = ny * bpr + nx * 4
+                                sb += Int(ptr[ni + 0]); sg += Int(ptr[ni + 1]); sr += Int(ptr[ni + 2])
+                                cnt += 1
+                            }
+                        }
+                        if cnt >= 2 {
+                            let i = y * bpr + x * 4
+                            ptr[i + 0] = UInt8(sb / cnt)
+                            ptr[i + 1] = UInt8(sg / cnt)
+                            ptr[i + 2] = UInt8(sr / cnt)
+                            nextDilated[y * w + x] = false
+                        }
+                    }
+                }
+                dilated = nextDilated
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(buf, [])
+
+        try writePNG(buf, to: outDir.appendingPathComponent("user_01_before_groove.png"))
+
+        var fmt: CMVideoFormatDescription?
+        CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: buf, formatDescriptionOut: &fmt)
+        guard let fmt else { return }
+
+        let userSession = LuminaBeautySession(label: "test.lumina.userphoto")
+        let tear85 = CameraBeautySettings(captureMode: .beauty, smoothing: 0.35, removeTearTrough: 0.85, evenSkin: 0.25)
+        let tear100 = CameraBeautySettings(captureMode: .beauty, smoothing: 0.45, removeTearTrough: 1.0, evenSkin: 0.35)
+
+        var last85: CVPixelBuffer?
+        for frameIdx in 0..<4 {
+            var timing = CMSampleTimingInfo(
+                duration: CMTime(value: 1, timescale: 30),
+                presentationTimeStamp: CMTime(value: Int64(frameIdx), timescale: 30),
+                decodeTimeStamp: .invalid
+            )
+            var sample: CMSampleBuffer?
+            CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: buf, formatDescription: fmt, sampleTiming: &timing, sampleBufferOut: &sample)
+            if let sample, let out = userSession.process(sample, settings: tear85) {
+                last85 = out.pixelBuffer
+            }
+        }
+        if let last85 {
+            try writePNG(last85, to: outDir.appendingPathComponent("user_02_after_tear_trough_85.png"))
+        }
+
+        var timing100 = CMSampleTimingInfo(
+            duration: CMTime(value: 1, timescale: 30),
+            presentationTimeStamp: CMTime(value: 5, timescale: 30),
+            decodeTimeStamp: .invalid
+        )
+        var sample100: CMSampleBuffer?
+        CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: buf, formatDescription: fmt, sampleTiming: &timing100, sampleBufferOut: &sample100)
+        if let sample100, let out100 = userSession.process(sample100, settings: tear100) {
+            try writePNG(out100.pixelBuffer, to: outDir.appendingPathComponent("user_03_after_tear_trough_100.png"))
         }
     }
 

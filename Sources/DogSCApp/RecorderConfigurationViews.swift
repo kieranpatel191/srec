@@ -468,6 +468,7 @@ struct RecorderSavePopover: View {
     }
     @ObservedObject var model: AppModel
     @ObservedObject private var memo = RecorderMemoController.shared
+    @ObservedObject private var teleprompter = NotchTeleprompterController.shared
     @State private var expandedQuality = false
     @State private var expandedRecovery = false
     @Namespace private var codecSelection
@@ -584,6 +585,9 @@ struct RecorderSavePopover: View {
                 }
                 if !model.captureReadiness.hasScreenRecordingPermission {
                     projectAction("打开录屏权限设置", symbol: "lock.shield") { model.openScreenRecordingSettings() }
+                }
+                RecorderSaveActionRow(title: teleprompter.isVisible ? "收起刘海隐形提词器" : "打开刘海隐形提词器", symbol: "text.viewfinder", showsChevron: false) {
+                    RecorderPopoverPresenter.shared.dismissAndPerform { NotchTeleprompterController.shared.toggle() }
                 }
                 RecorderSaveActionRow(title: memo.isVisible ? "收起备忘录" : "打开备忘录", symbol: "text.alignleft", showsChevron: false) {
                     RecorderPopoverPresenter.shared.dismissAndPerform { WindowCoordinator.toggleRecorderMemo() }

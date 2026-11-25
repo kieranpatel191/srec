@@ -1414,6 +1414,9 @@ struct EditorView: View {
             .action("智能摄像头避让与叙事机位", systemImage: "video.badge.waveform", isEnabled: mediaSession.outputDuration > 1) {
                 applySmartCameraChoreography()
             },
+            .action("导入录制快捷键 3D 键帽", systemImage: "keyboard.badge.ellipsis", isEnabled: saved) {
+                importRecordedKeystrokeKeycaps()
+            },
             .action("品牌署名管理…", systemImage: "person.crop.square.badge.sparkles", detail: BrandIdentityStore.shared.selectedProfile.displayTitle) {
                 showsBrandIdentitySheet = true
             },
@@ -1643,6 +1646,30 @@ struct EditorView: View {
             _ = hostActions.renameProject(to: trimmed)
         } catch {
             hostActions.reportError(error.localizedDescription)
+        }
+    }
+
+    private func importRecordedKeystrokeKeycaps() {
+        guard let package = hostActions.projectPackageURL() else { return }
+        let shortcuts = KeystrokeSidecarRecorder.load(in: package)
+        guard !shortcuts.isEmpty else {
+            hostActions.reportError(appLocalized("当前工程未记录到修饰键快捷键侧车（录制时按下 ⌘ / ⌥ / ⌃ 组合键会自动记录）。"))
+            return
+        }
+        do {
+            let count = try KeystrokeSidecarRecorder.applyAsTactileKeycaps(
+                shortcuts: shortcuts,
+                artStyle: currentDirectorArtStyle,
+                enableMicroSFX: directorMicroSFXEnabled,
+                in: editorStore,
+                package: package,
+                outputDuration: mediaSession.outputDuration
+            )
+            if count > 0 {
+                timelineTrackVisibilityBinding.wrappedValue = timelineTrackVisibility.union(.overlays)
+            }
+        } catch {
+            hostActions.reportError(appErrorDescription(error))
         }
     }
 

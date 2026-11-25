@@ -659,7 +659,33 @@ enum AutoOrganizePlanner {
             )
         }
 
-        let items = enrichedVisualItems + captionItems + retakeItems + pauseItems + motionItems + choreographyItems
+        let sidecarShortcuts = KeystrokeSidecarRecorder.load(in: package)
+        let keycapSidecarItems: [AutoOrganizePlanItem] = sidecarShortcuts.prefix(8).compactMap { sc in
+            guard sc.time >= 0, sc.time < prepared.outputDuration - 0.5 else { return nil }
+            let dur = min(2.2, max(1.0, prepared.outputDuration - sc.time))
+            let accentHex = brandProfile.showsSignature ? brandProfile.accentHex : artStyle.tokens.defaultAccent
+            return AutoOrganizePlanItem(
+                id: sc.id,
+                section: .steps,
+                start: sc.time,
+                title: String(format: appLocalized("按键操作：%@"), sc.displayShortcut),
+                detail: appLocalized("来自录制快捷键侧车，自动生成 3D 按压键帽与微音效"),
+                evidence: sc.displayShortcut,
+                selected: true,
+                duration: dur,
+                confidence: 0.92,
+                directorComponent: SRECMotionComponentPayload(
+                    kind: .tactileKeycap,
+                    artStyle: artStyle,
+                    badge: sc.displayShortcut,
+                    title: appLocalized("快捷键操作"),
+                    accentHex: accentHex,
+                    duration: dur
+                )
+            )
+        }
+
+        let items = enrichedVisualItems + keycapSidecarItems + captionItems + retakeItems + pauseItems + motionItems + choreographyItems
         guard !items.isEmpty || !captions.isEmpty else {
             throw SOPCComparisonError(appLocalized("没有找到可整理的讲解，请检查录音声音或先生成字幕。"))
         }

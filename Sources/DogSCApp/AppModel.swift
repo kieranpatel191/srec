@@ -731,8 +731,12 @@ final class AppModel: ObservableObject {
                     if pointerStartedAt != nil {
                         recordingRuns.markStarted(.pointer, for: run.id)
                     }
+                    KeystrokeSidecarRecorder.shared.start()
                 } else {
                     pointerStartedAt = nil
+                    if plan.configuration.source != .device {
+                        KeystrokeSidecarRecorder.shared.start()
+                    }
                 }
                 guard recordingRuns.isCurrent(run.id) else { return }
                 do {
@@ -1052,6 +1056,7 @@ final class AppModel: ObservableObject {
                 project.media = recordingIsUsable ? media : nil
             }
             if let currentSession {
+                let capturedShortcuts = KeystrokeSidecarRecorder.shared.stopAndDrain()
                 do {
                     recorderTransitionStage = .savingProject
                     let pointerSaveWorker = Task.detached(priority: .userInitiated) {
@@ -1059,6 +1064,7 @@ final class AppModel: ObservableObject {
                             pointerEvents,
                             session: currentSession
                         )
+                        try? KeystrokeSidecarRecorder.save(capturedShortcuts, in: currentSession.packageURL)
                     }
                     try await withTaskCancellationHandler {
                         try await pointerSaveWorker.value
@@ -1260,6 +1266,7 @@ final class AppModel: ObservableObject {
                     }
                 }
                 resumePauseAccounting()
+                KeystrokeSidecarRecorder.shared.setPaused(false)
                 isRecordingPaused = false
             } else {
                 if run.startedTracks.contains(.device) {
@@ -1270,6 +1277,7 @@ final class AppModel: ObservableObject {
                 }
                 if !renewsNativeStream { pauseAuxiliaryTracks(for: run) }
                 beginPauseAccounting()
+                KeystrokeSidecarRecorder.shared.setPaused(true)
                 isRecordingPaused = true
             }
         }

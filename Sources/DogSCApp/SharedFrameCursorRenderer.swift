@@ -65,7 +65,18 @@ enum SharedFrameCursorRenderer {
             )
             .rotated(by: scene.rotationRadians)
             .translatedBy(x: -pointer.x, y: -pointer.y)
-            visualCursor = placed.transformed(by: rotation)
+            let rotated = placed.transformed(by: rotation)
+            // Subtle optical velocity streak on rapid glides while keeping clicks razor-sharp
+            if !scene.isClicking, abs(scene.rotationRadians) > 0.035 {
+                let blurRadius = min(abs(scene.rotationRadians) * 16.0, 3.8)
+                let padded = rotated.extent.insetBy(dx: -8, dy: -8)
+                visualCursor = rotated.applyingFilter("CIMotionBlur", parameters: [
+                    "inputRadius": blurRadius,
+                    "inputAngle": scene.rotationRadians + (.pi / 2),
+                ]).cropped(to: padded)
+            } else {
+                visualCursor = rotated
+            }
         } else {
             visualCursor = placed
         }

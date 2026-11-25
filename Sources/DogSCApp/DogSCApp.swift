@@ -421,6 +421,7 @@ enum WindowCoordinator {
         }
         if model.showsRequiredPermissionGate || (phase != .setup && phase != .preparing && phase != .recording) {
             RecorderMemoController.shared.hide()
+            NotchTeleprompterController.shared.hide()
         }
         let guideAvailable = phase == .setup || phase == .editor
         if FirstLaunchGuideAccess.shared.isAvailable != guideAvailable {
@@ -676,6 +677,7 @@ enum WindowCoordinator {
     static func shutdown() {
         CameraBeautyStudioWindowController.shared.close()
         RecorderMemoController.shared.shutdown()
+        NotchTeleprompterController.shared.shutdown()
         presentationObservation = nil
         completionWindowController.close()
         editorWindowController.closeForPhaseChange()

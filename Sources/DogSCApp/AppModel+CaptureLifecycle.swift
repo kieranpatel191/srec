@@ -301,6 +301,7 @@ extension AppModel {
         microphoneMeterTask = nil
         cameraPreviewController.releaseResources()
         _ = pointerRecorder.stop()
+        _ = KeystrokeSidecarRecorder.shared.stopAndDrain()
         cameraRecorder.releaseIdleResourcesSynchronously()
         microphoneRecorder.releaseIdleResourcesSynchronously()
         deviceRecorder.releaseIdleResourcesSynchronously()

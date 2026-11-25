@@ -271,19 +271,29 @@ struct RecordingBar: View {
             }
             .accessibilityLabel(appLocalized(model.isRecordingPaused ? "已暂停" : "录制中"))
             if let config = model.recordingRuns.active?.plan.configuration {
-                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                TimelineView(.periodic(from: .now, by: 0.25)) { context in
                     let now = ProcessInfo.processInfo.systemUptime
                     let mic = model.microphoneRecorder.audioMeter.snapshot
                     let system = model.recorder.liveSystemAudioEvidence
                     let deviceAudio = config.source == .device && config.recordsSystemAudio
-                    VStack(alignment: .leading, spacing: 2) {
-                        AudioTrackStatusLine(name: appLocalized("麦克风"),
-                            status: mic.status(at: now, enabled: config.recordsMicrophone, recording: true,
-                                               paused: model.isRecordingPaused, interrupted: model.microphoneInterruptionWarning != nil), level: mic.level)
-                        AudioTrackStatusLine(name: config.localizedSystemAudioSourceName,
-                            status: deviceAudio ? (model.isRecordingPaused ? .paused : .unavailable) :
-                                system.status(at: now, enabled: config.recordsSystemAudio, recording: true,
-                                              paused: model.isRecordingPaused, interrupted: model.recorder.systemAudioWasInterrupted), level: system.level)
+                    let elapsedSec = max(model.elapsedRecordingTime(at: context.date), 0)
+                    let auraHealth = SonicMicrophoneAuraEvaluator.evaluate(
+                        enabled: config.recordsMicrophone,
+                        isPaused: model.isRecordingPaused,
+                        level: mic.level,
+                        elapsedRecordingSeconds: elapsedSec
+                    )
+                    HStack(spacing: 6) {
+                        SonicMicrophoneAuraBadge(health: auraHealth)
+                        VStack(alignment: .leading, spacing: 2) {
+                            AudioTrackStatusLine(name: appLocalized("麦克风"),
+                                status: mic.status(at: now, enabled: config.recordsMicrophone, recording: true,
+                                                   paused: model.isRecordingPaused, interrupted: model.microphoneInterruptionWarning != nil), level: mic.level)
+                            AudioTrackStatusLine(name: config.localizedSystemAudioSourceName,
+                                status: deviceAudio ? (model.isRecordingPaused ? .paused : .unavailable) :
+                                    system.status(at: now, enabled: config.recordsSystemAudio, recording: true,
+                                                  paused: model.isRecordingPaused, interrupted: model.recorder.systemAudioWasInterrupted), level: system.level)
+                        }
                     }
                 }
             }
@@ -327,6 +337,7 @@ struct RecordingBar: View {
                 .help(appLocalized(model.recordingMarkerShortcutAvailable
                     ? "添加录制标记（⌃⌥M）；保存到项目，不会录入画面"
                     : "添加录制标记；全局快捷键不可用，请使用此按钮"))
+            NotchTeleprompterButton(size: 36)
             RecorderMemoButton(size: 36)
             recordingActionButton(icon: model.isRecordingPaused ? "play.fill" : "pause.fill",
                 accessibilityLabel: model.isRecordingPaused ? "继续录制" : "暂停录制",

@@ -149,14 +149,45 @@ final class ImmediateCameraPreviewFrameSink: @unchecked Sendable {
 @MainActor
 final class CameraPreviewWindowController {
     let frameSink = ImmediateCameraPreviewFrameSink()
+    var onDoubleClick: (() -> Void)? {
+        didSet {
+            (panel?.contentView as? CameraPreviewSurface)?.onDoubleClick = onDoubleClick
+        }
+    }
+    var onToggleMirror: (() -> Void)? {
+        didSet {
+            (panel?.contentView as? CameraPreviewSurface)?.onToggleMirror = onToggleMirror
+        }
+    }
+    var onToggleBeauty: (() -> Void)? {
+        didSet {
+            (panel?.contentView as? CameraPreviewSurface)?.onToggleBeauty = onToggleBeauty
+        }
+    }
+    var isVisible: Bool {
+        panel?.isVisible == true
+    }
     private var panel: CameraPreviewPanel?
     private var presentationGeneration = 0
     private var hasPositionedPanel = false
     private var mirrored = UserDefaults.standard.object(forKey: "recording.camera-mirrored") as? Bool ?? true
+    private var beautyActive = false
+    private var allowsLensHUD = true
     func setMirrored(_ value: Bool) {
         mirrored = value
-        (panel?.contentView as? CameraPreviewSurface)?.mirrored = value
+        (panel?.contentView as? CameraPreviewSurface)?.setMirroredState(value)
         panel?.contentView?.needsLayout = true
+    }
+    func setBeautyActive(_ value: Bool) {
+        beautyActive = value
+        (panel?.contentView as? CameraPreviewSurface)?.setBeautyState(value)
+    }
+    func setLensHUDAllowed(_ allowed: Bool) {
+        allowsLensHUD = allowed
+        (panel?.contentView as? CameraPreviewSurface)?.setLensHUDAllowed(allowed)
+    }
+    func simulateDoubleClickForTesting() {
+        onDoubleClick?()
     }
     private var sourceAspectRatio: CGFloat?
     private var sourcePixelSize: CGSize?
@@ -273,12 +304,24 @@ final class CameraPreviewWindowController {
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.sharingType = .readOnly
-        panel.isMovableByWindowBackground = true
+        panel.isMovableByWindowBackground = false
+        panel.acceptsMouseMovedEvents = true
         let surface = CameraPreviewSurface(
             frame: CGRect(origin: .zero, size: size),
             frameSink: frameSink
         )
-        surface.mirrored = mirrored
+        surface.setMirroredState(mirrored)
+        surface.setBeautyState(beautyActive)
+        surface.setLensHUDAllowed(allowsLensHUD)
+        surface.onDoubleClick = { [weak self] in
+            self?.onDoubleClick?()
+        }
+        surface.onToggleMirror = { [weak self] in
+            self?.onToggleMirror?()
+        }
+        surface.onToggleBeauty = { [weak self] in
+            self?.onToggleBeauty?()
+        }
         surface.autoresizingMask = [.width, .height]
         panel.contentView = surface
         return panel
@@ -354,8 +397,15 @@ private final class CameraPreviewPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+private final class CameraLensHUDButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 private final class CameraPreviewSurface: NSView {
     var mirrored = true
+    var onDoubleClick: (() -> Void)?
+    var onToggleMirror: (() -> Void)?
+    var onToggleBeauty: (() -> Void)?
     private let frameSink: ImmediateCameraPreviewFrameSink
     private let previewLayer: AVSampleBufferDisplayLayer
     private let statusView = NSView()
@@ -368,6 +418,16 @@ private final class CameraPreviewSurface: NSView {
     private var sourceSize: CGSize?
     private let apertureMaskLayer = CAShapeLayer()
     private let apertureBorderLayer = CAShapeLayer()
+    private let lensHUDView = NSView()
+    private let shapeHUDButton = CameraLensHUDButton()
+    private let mirrorHUDButton = CameraLensHUDButton()
+    private let beautyHUDButton = CameraLensHUDButton()
+    private var isBeautyActive = false
+    private var allowsLensHUD = true
+    private var hoverTrackingArea: NSTrackingArea?
+    private var isHoveringAperture = false
+    private var lastClickUptime: TimeInterval = 0
+    private var lastClickScreenPoint: NSPoint = .zero
     /// The compositor draws video outside an arbitrary path mask, which left a
     /// circular bubble with four flat sides. A corner radius on the video's
     /// own container is honoured exactly.
@@ -384,6 +444,7 @@ private final class CameraPreviewSurface: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         layer = CALayer()
+        toolTip = appLocalized("按住拖动位置 · 双击画面关闭摄像头")
         // Opaque inside the aperture: wherever the picture does not reach, the
         // bubble is still a whole shape instead of a clipped one.
         layer?.backgroundColor = NSColor.black.cgColor
@@ -399,6 +460,8 @@ private final class CameraPreviewSurface: NSView {
         videoClipLayer.cornerCurve = .circular
         videoClipLayer.addSublayer(previewLayer)
         layer?.insertSublayer(videoClipLayer, below: apertureBorderLayer)
+
+        configureLensHUD()
 
         statusView.wantsLayer = true
         statusView.layer?.backgroundColor = RecorderStyle.baseNSColor.withAlphaComponent(0.94).cgColor
@@ -449,7 +512,184 @@ private final class CameraPreviewSurface: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    override var mouseDownCanMoveWindow: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func updateTrackingAreas() {
+        if let hoverTrackingArea {
+            removeTrackingArea(hoverTrackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+        super.updateTrackingAreas()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        updateApertureHover(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        updateApertureHover(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        setHoveringAperture(false)
+    }
+
+    private func updateApertureHover(at localPoint: NSPoint) {
+        let aperture = bounds.insetBy(dx: Self.margin, dy: Self.margin)
+        let inside = apertureMaskLayer.path?.contains(localPoint) ?? aperture.contains(localPoint)
+        setHoveringAperture(inside)
+    }
+
+    private func configureLensHUD() {
+        lensHUDView.wantsLayer = true
+        lensHUDView.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.54).cgColor
+        lensHUDView.layer?.cornerRadius = 13
+        lensHUDView.layer?.cornerCurve = .continuous
+        lensHUDView.layer?.borderWidth = 0.75
+        lensHUDView.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
+        lensHUDView.alphaValue = 0
+        lensHUDView.isHidden = true
+        addSubview(lensHUDView)
+
+        for (btn, action, tip) in [
+            (shapeHUDButton, #selector(cycleShapeFromHUD), "切换画幅形状（圆 / 方圆角 / 原始比例）"),
+            (mirrorHUDButton, #selector(toggleMirrorFromHUD), "水平镜像翻转"),
+            (beautyHUDButton, #selector(toggleBeautyFromHUD), "一键开关自然美颜")
+        ] {
+            btn.isBordered = false
+            btn.bezelStyle = .regularSquare
+            btn.imagePosition = .imageOnly
+            btn.target = self
+            btn.action = action
+            btn.toolTip = appLocalized(tip)
+            lensHUDView.addSubview(btn)
+        }
+        refreshLensHUDIcons()
+    }
+
+    @objc private func cycleShapeFromHUD() {
+        let next = AppPreferences.cycleRecordingCameraPreviewShape()
+        previewShape = next
+        refreshLensHUDIcons()
+    }
+
+    @objc private func toggleMirrorFromHUD() {
+        onToggleMirror?()
+    }
+
+    @objc private func toggleBeautyFromHUD() {
+        onToggleBeauty?()
+    }
+
+    func setMirroredState(_ value: Bool) {
+        mirrored = value
+        refreshLensHUDIcons()
+    }
+
+    func setBeautyState(_ value: Bool) {
+        isBeautyActive = value
+        refreshLensHUDIcons()
+    }
+
+    func setLensHUDAllowed(_ allowed: Bool) {
+        allowsLensHUD = allowed
+        updateLensHUDVisibility(animated: false)
+    }
+
+    private func refreshLensHUDIcons() {
+        let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+        let shapeSymbol: String
+        switch previewShape {
+        case .circle: shapeSymbol = "circle"
+        case .roundedSquare: shapeSymbol = "app"
+        case .sourceAspect: shapeSymbol = "rectangle"
+        }
+        shapeHUDButton.image = NSImage(systemSymbolName: shapeSymbol, accessibilityDescription: nil)?.withSymbolConfiguration(config)
+        shapeHUDButton.contentTintColor = .white.withAlphaComponent(0.92)
+
+        mirrorHUDButton.image = NSImage(systemSymbolName: "arrow.left.and.right", accessibilityDescription: nil)?.withSymbolConfiguration(config)
+        mirrorHUDButton.contentTintColor = mirrored ? .white : .white.withAlphaComponent(0.55)
+
+        beautyHUDButton.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)?.withSymbolConfiguration(config)
+        beautyHUDButton.contentTintColor = isBeautyActive
+            ? NSColor(calibratedRed: 1.0, green: 0.82, blue: 0.42, alpha: 1)
+            : .white.withAlphaComponent(0.82)
+    }
+
+    private func updateLensHUDVisibility(animated: Bool) {
+        let shouldShow = isHoveringAperture && allowsLensHUD && statusView.isHidden
+        if shouldShow {
+            lensHUDView.isHidden = false
+        }
+        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.16
+                lensHUDView.animator().alphaValue = shouldShow ? 1 : 0
+            } completionHandler: { [weak self] in
+                guard let self, !(self.isHoveringAperture && self.allowsLensHUD && self.statusView.isHidden) else { return }
+                self.lensHUDView.isHidden = true
+            }
+        } else {
+            lensHUDView.alphaValue = shouldShow ? 1 : 0
+            lensHUDView.isHidden = !shouldShow
+        }
+    }
+
+    private func setHoveringAperture(_ hovering: Bool) {
+        guard isHoveringAperture != hovering else { return }
+        isHoveringAperture = hovering
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.14)
+        apertureBorderLayer.strokeColor = NSColor.white.withAlphaComponent(hovering ? 0.48 : 0.22).cgColor
+        apertureBorderLayer.lineWidth = hovering ? 1.4 : 1.0
+        CATransaction.commit()
+        updateLensHUDVisibility(animated: true)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let localPoint = convert(event.locationInWindow, from: nil)
+        let aperture = bounds.insetBy(dx: Self.margin, dy: Self.margin)
+        let insideAperture = apertureMaskLayer.path?.contains(localPoint) ?? aperture.contains(localPoint)
+        guard insideAperture else { return }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        let screenStart = NSEvent.mouseLocation
+        let withinInterval = (now - lastClickUptime) <= max(NSEvent.doubleClickInterval, 0.25)
+        let withinDistance = hypot(screenStart.x - lastClickScreenPoint.x, screenStart.y - lastClickScreenPoint.y) <= 12
+        if event.clickCount >= 2 || (lastClickUptime > 0 && withinInterval && withinDistance) {
+            lastClickUptime = 0
+            onDoubleClick?()
+            return
+        }
+
+        guard let window else { return }
+        var startedDrag = false
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            if next.type == .leftMouseUp {
+                break
+            }
+            let currentScreen = NSEvent.mouseLocation
+            if hypot(currentScreen.x - screenStart.x, currentScreen.y - screenStart.y) >= 2.5 {
+                startedDrag = true
+                lastClickUptime = 0
+                window.performDrag(with: event)
+                break
+            }
+        }
+        if !startedDrag {
+            lastClickUptime = now
+            lastClickScreenPoint = screenStart
+        }
+    }
 
     func showConnecting(deviceName: String) {
         previewLayer.flushAndRemoveImage()
@@ -475,11 +715,13 @@ private final class CameraPreviewSurface: NSView {
     func showPreview() {
         statusSpinner.stopAnimation(nil)
         statusView.isHidden = true
+        updateLensHUDVisibility(animated: false)
         needsLayout = true
     }
 
     func apply(shape: RecordingCameraPreviewShape) {
         previewShape = shape
+        refreshLensHUDIcons()
         needsLayout = true
     }
 
@@ -562,6 +804,17 @@ private final class CameraPreviewSurface: NSView {
             width: aperture.width - 60,
             height: 18
         )
+        let hudWidth: CGFloat = 92
+        let hudHeight: CGFloat = 26
+        lensHUDView.frame = CGRect(
+            x: aperture.midX - hudWidth / 2,
+            y: aperture.minY + 14,
+            width: hudWidth,
+            height: hudHeight
+        )
+        shapeHUDButton.frame = CGRect(x: 4, y: 1, width: 28, height: 24)
+        mirrorHUDButton.frame = CGRect(x: 32, y: 1, width: 28, height: 24)
+        beautyHUDButton.frame = CGRect(x: 60, y: 1, width: 28, height: 24)
     }
 
     private static func aperturePath(

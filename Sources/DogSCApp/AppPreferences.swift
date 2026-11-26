@@ -531,6 +531,19 @@ enum AppPreferences {
             ?? .circle
     }
 
+    @discardableResult
+    static func cycleRecordingCameraPreviewShape() -> RecordingCameraPreviewShape {
+        let next: RecordingCameraPreviewShape
+        switch recordingCameraPreviewShape {
+        case .circle: next = .roundedSquare
+        case .roundedSquare: next = .sourceAspect
+        case .sourceAspect: next = .circle
+        }
+        UserDefaults.standard.set(next.rawValue, forKey: recordingCameraPreviewShapeKey)
+        NotificationCenter.default.post(name: .recordingCameraPreviewShapeDidChange, object: nil)
+        return next
+    }
+
     static var isDefaultSystemAudioRecordingEnabled: Bool {
         let defaults = UserDefaults.standard
         guard defaults.object(
@@ -553,6 +566,14 @@ enum AppPreferences {
         // Earlier English builds persisted their display labels.
         if rawValue == "Selected Window App" { return .selectedApplication }
         return SystemAudioScope(rawValue: rawValue) ?? .all
+    }
+
+    static var isDefaultCameraRecordingEnabled: Bool {
+        let defaults = UserDefaults.standard
+        guard defaults.object(forKey: CaptureDevicePreferenceKey.cameraEnabled) != nil else {
+            return false
+        }
+        return defaults.bool(forKey: CaptureDevicePreferenceKey.cameraEnabled)
     }
 
     static var isDefaultMicrophoneRecordingEnabled: Bool {

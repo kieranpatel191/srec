@@ -18,7 +18,7 @@ final class CameraBeautyStudioWindowController: NSObject, NSWindowDelegate {
             return
         }
 
-        let panel = NSWindow(
+        let panel = EscapeDismissibleWindow(
             contentRect: NSRect(x: 0, y: 0, width: 880, height: 600),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
@@ -298,6 +298,14 @@ struct CameraBeautyStudioView: View {
             ))
             .labelsHidden()
             .toggleStyle(.switch)
+
+            Button(appLocalized("完成")) {
+                CameraBeautyStudioWindowController.shared.close()
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .keyboardShortcut(.defaultAction)
+            .padding(.leading, 4)
         }
     }
 

@@ -396,12 +396,17 @@ extension EditorTimelineView {
         tint: Color,
         height: CGFloat,
         count: Int? = nil,
-        emphasized: Bool = false) -> some View {
+        emphasized: Bool = false,
+        isEffectEnabled: Bool = true,
+        onToggleEffect: (() -> Void)? = nil
+    ) -> some View {
         EditorTimelineLaneLabel(title: title, symbol: symbol, tint: tint,
+                                isEffectEnabled: isEffectEnabled,
+                                onToggleEffect: onToggleEffect,
                                 collapsed: timelineLabelsCollapsed, count: count,
                                 emphasized: emphasized)
             .frame(height: height)
-            .accessibilityElement(children: .ignore)
+            .accessibilityElement(children: .contain)
             .accessibilityLabel(String(format: appLocalized("%@轨道"), appLocalized(title)))
             .accessibilityAddTraits(.isHeader)
     }
@@ -433,6 +438,8 @@ extension EditorTimelineView {
                 }
                 if showsZoomTimeline {
                     zoomTimeline(width: width, duration: duration)
+                        .opacity(editorStore.previewProject.timeline.disabledTracks.zoom ? 0.36 : 1)
+                        .saturation(editorStore.previewProject.timeline.disabledTracks.zoom ? 0.25 : 1)
                         .editorTimelineEdits()
                         .transition(.timelineLane)
                 }
@@ -443,6 +450,8 @@ extension EditorTimelineView {
                         width: width,
                         duration: duration
                     )
+                    .opacity(editorStore.previewProject.timeline.disabledTracks.screenMotion ? 0.36 : 1)
+                    .saturation(editorStore.previewProject.timeline.disabledTracks.screenMotion ? 0.25 : 1)
                     .editorTimelineEdits()
                     .transition(.timelineLane)
                 }
@@ -453,6 +462,8 @@ extension EditorTimelineView {
                         width: width,
                         duration: duration
                     )
+                    .opacity(editorStore.previewProject.timeline.disabledTracks.cameraMotion ? 0.36 : 1)
+                    .saturation(editorStore.previewProject.timeline.disabledTracks.cameraMotion ? 0.25 : 1)
                     .editorTimelineEdits()
                     .transition(.timelineLane)
                 }

@@ -131,7 +131,7 @@ private final class RecorderConfigurationPanel: NSPanel {
 struct RecorderPopoverButton<Label: View, Panel: View>: View {
     let id: String
     let title: String
-    let width: CGFloat
+    var width: CGFloat? = nil
     let height: CGFloat
     var accessibilityValue: String? = nil
     var accessibilityIdentifier: String? = nil
@@ -141,17 +141,18 @@ struct RecorderPopoverButton<Label: View, Panel: View>: View {
     @State private var pressed = false
     private var cornerRadius: CGFloat { RecorderStyle.controlRadius }
     var body: some View {
-        ZStack {
-            label()
-                .frame(width: width, height: height)
-                .modifier(RecorderPressFeedback(isPressed: pressed))
-                .accessibilityHidden(true)
-            RecorderPopoverTrigger(id: id, title: title, value: accessibilityValue, content: AnyView(panel()), panelWidth: panelWidth,
-                                   cornerRadius: cornerRadius,
-                                   accessibilityIdentifier: accessibilityIdentifier,
-                                   onPressChange: { pressed = $0 })
-        }
-        .frame(width: width, height: height)
+        label()
+            .frame(width: width, height: height)
+            .fixedSize(horizontal: width == nil, vertical: false)
+            .modifier(RecorderPressFeedback(isPressed: pressed))
+            .accessibilityHidden(true)
+            .overlay {
+                RecorderPopoverTrigger(id: id, title: title, value: accessibilityValue, content: AnyView(panel()), panelWidth: panelWidth,
+                                       cornerRadius: cornerRadius,
+                                       accessibilityIdentifier: accessibilityIdentifier,
+                                       onPressChange: { pressed = $0 })
+            }
+            .frame(width: width, height: height)
     }
 }
 

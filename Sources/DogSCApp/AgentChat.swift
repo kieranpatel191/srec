@@ -696,6 +696,7 @@ final class AgentChatModel: ObservableObject {
             guard Keychain.read() != nil else { return }
             UserDefaults.standard.set(apiBaseURL, forKey: "agent.api.baseURL")
             UserDefaults.standard.set(apiModel, forKey: "agent.api.model")
+            objectWillChange.send()
         } else if !isAvailable(candidate) {
             return
         }
@@ -706,6 +707,24 @@ final class AgentChatModel: ObservableObject {
         if candidate == .claude { refreshClaudeAccount() }
         if candidate == .gemini { refreshAntigravityAccount() }
         if candidate == .kimi { refreshKimiAccount() }
+    }
+
+    /// Saves the unified OpenAI-compatible API endpoint/key/model (used by both
+    /// the AI Teleprompter Studio and the Editor AI) without overriding an active CLI provider.
+    func saveAPIKeyConfiguration(apiKey: String?) {
+        let trimmedKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !trimmedKey.isEmpty {
+            Keychain.write(trimmedKey)
+        } else if TeleprompterLLMConfig(baseURL: apiBaseURL, model: apiModel, apiKey: Keychain.read()).isLocalOllama,
+                  Keychain.read() == nil {
+            Keychain.write("ollama")
+        }
+        UserDefaults.standard.set(apiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "agent.api.baseURL")
+        UserDefaults.standard.set(apiModel.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "agent.api.model")
+        objectWillChange.send()
+        if provider == nil, Keychain.read() != nil {
+            connect(.api)
+        }
     }
 
     /// AIs that can take over this conversation right now: installed CLIs
@@ -742,6 +761,7 @@ final class AgentChatModel: ObservableObject {
 
     func forgetKey() {
         Keychain.delete()
+        objectWillChange.send()
         if provider == .api { disconnect() }
     }
 

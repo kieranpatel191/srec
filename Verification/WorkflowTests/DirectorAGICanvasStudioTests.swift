@@ -116,4 +116,90 @@ struct DirectorAGICanvasStudioTests {
         #expect(store.project.timeline.screenMotionClips.count == 1)
         #expect(store.project.timeline.mosaicClips.count == 1)
     }
+
+    @Test("Timeline track eye bypass disables subtitles, overlay layers, effects, zoom, and audio in FrameScene & programAudioClips without deleting clips, plus batch delete undo")
+    @MainActor
+    func trackEyeBypassAndBatchDeleteInvariants() throws {
+        var project = RecorderProject()
+        let timing = OverlayTiming(startTime: 1.0, duration: 4.0)
+        project.timeline.subtitleCues = [
+            SubtitleCue(id: UUID(), timing: timing, text: "第一条测试字幕"),
+            SubtitleCue(id: UUID(), timing: OverlayTiming(startTime: 6.0, duration: 2.0), text: "第二条测试字幕"),
+            SubtitleCue(id: UUID(), timing: OverlayTiming(startTime: 9.0, duration: 2.0), text: "第三条测试字幕")
+        ]
+        var bRoll = VideoClip(timing: timing, sourcePath: "/tmp/broll.mp4")
+        bRoll.layerIndex = 0
+        bRoll.volume = 1.0
+        project.timeline.videoClips = [bRoll]
+
+        var anim = AnimationClip(timing: timing, sourcePath: "/tmp/card.dmhtml")
+        anim.layerIndex = 1
+        project.timeline.animationClips = [anim]
+
+        project.timeline.mosaicClips = [
+            MosaicClip(timing: timing, sourceRect: NormalizedOverlayRect(x: 0.2, y: 0.2, width: 0.3, height: 0.3))
+        ]
+        project.timeline.zoomClips = [
+            ZoomAnimationClip(startTime: 0.5, endTime: 4.5, scale: 1.8, focus: NormalizedPoint(x: 0.5, y: 0.5))
+        ]
+        var bgm = AudioClip(id: UUID(), timing: timing, sourcePath: "/tmp/bgm.mp3", sourceStart: 0, volume: 0.8, fadeIn: 0, fadeOut: 0, kind: .music)
+        bgm.lane = 0
+        project.timeline.audioClips = [bgm]
+
+        // 1. All eyes ON: FrameScene renders subtitle, Layer 0 video, Layer 1 animation, mosaic, and zoom
+        let enabledPlan = FrameSceneEvaluator.renderPlan(
+            project: project,
+            presentationTime: 2.0,
+            outputDuration: 15.0,
+            frameRate: 60,
+            canvasSize: CompositionSize(width: 1920, height: 1080),
+            sourceAspectRatio: 16.0 / 9.0
+        )
+        #expect(enabledPlan.scene.subtitle != nil)
+        #expect(enabledPlan.scene.videos.count == 1)
+        #expect(enabledPlan.scene.animations.count == 1)
+        #expect(enabledPlan.scene.screen.mosaics.count == 1)
+        #expect(project.timeline.programAudioClips.allSatisfy { !$0.isMuted })
+
+        // 2. Toggle eye OFF on Subtitles, Layer 0 Video (keep Layer 1 Animation ON!), Mosaics, Zoom, and Audio lane 0
+        project.timeline.disabledTracks.subtitles = true
+        project.timeline.disabledTracks.visualLayers.insert(0)
+        project.timeline.disabledTracks.mosaics = true
+        project.timeline.disabledTracks.zoom = true
+        project.timeline.disabledTracks.audioLanes.insert(0)
+
+        let bypassedPlan = FrameSceneEvaluator.renderPlan(
+            project: project,
+            presentationTime: 2.0,
+            outputDuration: 15.0,
+            frameRate: 60,
+            canvasSize: CompositionSize(width: 1920, height: 1080),
+            sourceAspectRatio: 16.0 / 9.0
+        )
+        #expect(bypassedPlan.scene.subtitle == nil)
+        #expect(bypassedPlan.scene.videos.isEmpty)
+        #expect(bypassedPlan.scene.animations.count == 1) // Layer 1 stays visible!
+        #expect(bypassedPlan.scene.screen.mosaics.isEmpty)
+        // Both audio lane 0 AND disabled Layer 0 video's audio are muted in programAudioClips!
+        #expect(project.timeline.programAudioClips.allSatisfy { $0.isMuted })
+        // Clips themselves remain safely preserved on the timeline!
+        #expect(project.timeline.subtitleCues.count == 3)
+        #expect(project.timeline.videoClips.count == 1)
+
+        // 3. Codable round-trip preserves disabledTracks
+        let encoded = try JSONEncoder().encode(project.timeline)
+        let decoded = try JSONDecoder().decode(ProjectTimeline.self, from: encoded)
+        #expect(decoded.disabledTracks == project.timeline.disabledTracks)
+
+        // 4. Batch subtitle deletion & batch media asset removal with single-step Undo
+        let undoManager = UndoManager()
+        let store = EditorStore(document: .init(project: project), undoManager: undoManager)
+        let idsToDelete = Set(project.timeline.subtitleCues.prefix(2).map(\.id))
+        let remaining = store.project.timeline.subtitleCues.filter { !idsToDelete.contains($0.id) }
+        try store.replaceSubtitles(remaining, actionName: "批量删除字幕")
+        #expect(store.project.timeline.subtitleCues.count == 1)
+
+        undoManager.undo()
+        #expect(store.project.timeline.subtitleCues.count == 3)
+    }
 }

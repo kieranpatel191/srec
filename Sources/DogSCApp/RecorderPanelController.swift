@@ -294,13 +294,49 @@ final class SRECApplicationDelegate: NSObject,
         menu.removeAllItems()
         let applicationName = AppIdentity.displayName
 
+        let showTitle: String = {
+            if WindowCoordinator.activeEditorModel != nil {
+                return String(format: appLocalized("显示%@编辑器"), applicationName)
+            }
+            return WindowCoordinator.isSetupBarMinimized
+                ? appLocalized("显示录制栏")
+                : appLocalized("收起录制栏")
+        }()
         let showApp = NSMenuItem(
-            title: String(format: appLocalized("显示%@"), applicationName),
+            title: showTitle,
             action: #selector(showCurrentWindowFromStatusItem(_:)),
             keyEquivalent: ""
         )
         showApp.target = self
         menu.addItem(showApp)
+
+        if WindowCoordinator.activeEditorModel != nil {
+            let newTake = NSMenuItem(
+                title: appLocalized("新建录制（返回录制栏）"),
+                action: #selector(newRecordingFromStatusItem(_:)),
+                keyEquivalent: "n"
+            )
+            newTake.target = self
+            menu.addItem(newTake)
+        }
+
+        let openProject = NSMenuItem(
+            title: appLocalized("打开项目…"),
+            action: #selector(openProjectFromStatusItem(_:)),
+            keyEquivalent: "o"
+        )
+        openProject.target = self
+        openProject.isEnabled = WindowCoordinator.canNavigateProjects
+        menu.addItem(openProject)
+
+        let manageProjects = NSMenuItem(
+            title: appLocalized("项目管理…"),
+            action: #selector(openProjectManagerFromStatusItem(_:)),
+            keyEquivalent: ""
+        )
+        manageProjects.target = self
+        manageProjects.isEnabled = WindowCoordinator.canNavigateProjects
+        menu.addItem(manageProjects)
 
         let recentRoot = NSMenuItem(
             title: appLocalized("最近项目"),
@@ -401,7 +437,25 @@ final class SRECApplicationDelegate: NSObject,
     }
 
     @objc private func showCurrentWindowFromStatusItem(_ sender: NSMenuItem) {
-        WindowCoordinator.bringCurrentWindowFront()
+        if WindowCoordinator.activeEditorModel == nil,
+           WindowCoordinator.canStartOrReturnToRecorder,
+           !WindowCoordinator.isSetupBarMinimized {
+            WindowCoordinator.minimizeSetupBar()
+        } else {
+            WindowCoordinator.bringCurrentWindowFront()
+        }
+    }
+
+    @objc private func newRecordingFromStatusItem(_ sender: NSMenuItem) {
+        WindowCoordinator.returnToRecorderOrNewTake()
+    }
+
+    @objc private func openProjectFromStatusItem(_ sender: NSMenuItem) {
+        WindowCoordinator.openProjectFromMenu()
+    }
+
+    @objc private func openProjectManagerFromStatusItem(_ sender: NSMenuItem) {
+        WindowCoordinator.openProjectManagerFromMenu()
     }
 
     @objc private func toggleExportCompletionSound(_ sender: NSMenuItem) {
@@ -725,6 +779,7 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
     private var contentPresentationRevision: UInt64 = 0
     private var selectionIsActive = false
     private var selectionSource: CaptureSource?
+    private(set) var isMinimizedByUser = false
     private let transition = RecorderPanelTransition()
     private let logger = Logger(
         subsystem: "local.srec.app",
@@ -803,6 +858,9 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
     func present(phase: AppPhase) {
         let positionedFrame = hasPositionedPanel ? panel.frame : nil
         let phaseChanged = currentPhase != phase
+        if phase != .setup || phaseChanged {
+            isMinimizedByUser = false
+        }
         if phaseChanged {
             measuredWindowLayout = nil
             contentPresentationRevision &+= 1
@@ -916,6 +974,12 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
             transition.hide(panel, animated: true)
             return
         }
+        if phaseChanged {
+            isMinimizedByUser = false
+        }
+        if phase == .setup, isMinimizedByUser, !phaseChanged {
+            return
+        }
         if phaseChanged || !panel.isVisible || panel.alphaValue < 1 {
             transition.show(panel, animated: true)
         }
@@ -957,11 +1021,25 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
         transition.hide(panel, animated: false)
     }
 
+    func minimizeSetupBar() {
+        guard currentPhase == .setup, !selectionIsActive else { return }
+        isMinimizedByUser = true
+        RecorderPopoverPresenter.shared.dismiss()
+        panel.makeFirstResponder(nil)
+        FirstUseTourController.controller(for: .recorder).suspend()
+        transition.hide(panel, animated: true)
+    }
+
     func bringToFront() {
         guard currentPhase != .editor, !hidesSetupForSelection else { return }
+        let wasMinimized = isMinimizedByUser
+        isMinimizedByUser = false
         transition.show(panel, animated: !panel.isVisible)
         NSApplication.shared.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        if wasMinimized, currentPhase == .setup {
+            WindowCoordinator.restoreMinimizedSetupCompanionWindows()
+        }
     }
 
     func shutdown() {
@@ -1032,6 +1110,10 @@ final class RecorderPanelController: NSObject, NSWindowDelegate {
 
 final class RecorderPanel: NSPanel {
     private lazy var pointerRegion = RecorderPanelPointerRegion(window: self)
+
+    override func performClose(_ sender: Any?) {
+        WindowCoordinator.minimizeSetupBar()
+    }
 
     func setPointerInteractionEnabled(_ enabled: Bool) {
         pointerRegion.setEnabled(enabled)

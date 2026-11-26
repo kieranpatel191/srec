@@ -366,6 +366,10 @@ private struct RecorderMemoTextView: NSViewRepresentable {
     final class MemoTextView: NSTextView {
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+        override func cancelOperation(_ sender: Any?) {
+            window?.makeFirstResponder(nil)
+        }
+
         // The recorder hides its editor menu. Keep standard text commands
         // local to the focused memo instead of relying on those hidden items.
         override func performKeyEquivalent(with event: NSEvent) -> Bool {

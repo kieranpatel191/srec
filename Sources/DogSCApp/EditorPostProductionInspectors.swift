@@ -659,6 +659,9 @@ struct EditorTextLibrary: View {
     let onAskAI: () -> Void
     @AppStorage("srec.plugins.whisper") private var offlineCaptions = false
     @AppStorage("editor.subtitles.styleExpanded") private var showsStyle = false
+    @State private var isBatchSelecting = false
+    @State private var selectedCueIDs: Set<UUID> = []
+    @State private var anchorCueID: UUID?
 
     init(editorStore: EditorStore, playback: EditorPlaybackController, isVisible: Bool, onAskAI: @escaping () -> Void) {
         self.editorStore = editorStore
@@ -696,6 +699,27 @@ struct EditorTextLibrary: View {
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.editorQuiet)
+
+                if !cues.isEmpty {
+                    Button {
+                        withAnimation(SpringMotion.micro) {
+                            isBatchSelecting.toggle()
+                            if !isBatchSelecting {
+                                selectedCueIDs.removeAll()
+                                anchorCueID = nil
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: isBatchSelecting ? "checkmark.circle.fill" : "checkmark.circle")
+                                .font(.system(size: 12, weight: .medium))
+                            Text(appLocalized(isBatchSelecting ? "退出批量" : "批量选择"))
+                        }
+                    }
+                    .buttonStyle(.editorQuiet)
+                    .help(appLocalized("多选或全选字幕并一键批量删除（支持 ⌘Z 撤回）"))
+                }
+
                 EditorActionMenu(title: "更多字幕操作", items: [
                     .action("用 AI 生成字幕", systemImage: "sparkles") { onAskAI() },
                     .action("整理字幕", systemImage: "wand.and.stars", detail: "整理文字，保留字幕时间",
@@ -704,7 +728,18 @@ struct EditorTextLibrary: View {
                             isEnabled: !cues.isEmpty) { alignToSpeech() },
                     .separator,
                     .action("导入 SRT…", systemImage: "square.and.arrow.down") { editorStore.importSRT() },
-                    .action("导出 SRT…", systemImage: "square.and.arrow.up", isEnabled: !cues.isEmpty) { editorStore.exportSRT() }
+                    .action("导出 SRT…", systemImage: "square.and.arrow.up", isEnabled: !cues.isEmpty) { editorStore.exportSRT() },
+                    .separator,
+                    .action(isBatchSelecting ? "退出批量选择" : "批量选择字幕…", systemImage: "checkmark.circle",
+                            isEnabled: !cues.isEmpty) {
+                        withAnimation(SpringMotion.micro) {
+                            isBatchSelecting.toggle()
+                            if !isBatchSelecting { selectedCueIDs.removeAll(); anchorCueID = nil }
+                        }
+                    },
+                    .action("清空全部字幕", systemImage: "trash", isEnabled: !cues.isEmpty) {
+                        clearAllSubtitles()
+                    }
                 ]) {
                     EditorToolbarIconSurface(systemName: "ellipsis")
                         .background(EditorTheme.controlWell, in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous))
@@ -727,14 +762,182 @@ struct EditorTextLibrary: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 28)
             } else {
+                if isBatchSelecting || !selectedCueIDs.isEmpty {
+                    subtitleBatchToolbar
+                }
                 LazyVStack(spacing: 2) {
                     ForEach(cues) { cue in
-                        EditorSubtitleLine(editorStore: editorStore, cue: cue,
-                                           selected: editorStore.selection == .subtitle(cue.id))
-                            .equatable()
+                        if isBatchSelecting {
+                            batchSubtitleRow(cue)
+                        } else {
+                            EditorSubtitleLine(editorStore: editorStore, cue: cue,
+                                               selected: editorStore.selection == .subtitle(cue.id))
+                                .equatable()
+                                .contextMenu {
+                                    Button(appLocalized("批量选择字幕…")) {
+                                        isBatchSelecting = true
+                                        selectedCueIDs = [cue.id]
+                                        anchorCueID = cue.id
+                                    }
+                                    Divider()
+                                    Button(appLocalized("删除此条字幕"), role: .destructive) {
+                                        deleteSubtitles(ids: [cue.id], actionName: "删除字幕")
+                                    }
+                                    Button(appLocalized("清空全部字幕"), role: .destructive) {
+                                        clearAllSubtitles()
+                                    }
+                                }
+                        }
                     }
                 }
             }
+        }
+        .onChange(of: cues.map(\.id)) { _, validIDs in
+            let validSet = Set(validIDs)
+            selectedCueIDs.formIntersection(validSet)
+            if validIDs.isEmpty {
+                isBatchSelecting = false
+                anchorCueID = nil
+            }
+        }
+    }
+
+    private var subtitleBatchToolbar: some View {
+        let allSelected = !cues.isEmpty && selectedCueIDs.count == cues.count
+        return HStack(spacing: 8) {
+            Text(String(format: appLocalized("已选 %lld / %lld 条"), Int64(selectedCueIDs.count), Int64(cues.count)))
+                .font(.appUI(size: 12, weight: .medium).monospacedDigit())
+                .foregroundStyle(EditorTheme.secondaryText)
+
+            Button(appLocalized(allSelected ? "取消全选" : "全选")) {
+                if allSelected {
+                    selectedCueIDs.removeAll()
+                } else {
+                    selectedCueIDs = Set(cues.map(\.id))
+                }
+            }
+            .buttonStyle(.plain)
+            .font(.appUI(size: 12, weight: .semibold))
+            .foregroundStyle(EditorTheme.primaryText)
+
+            Spacer(minLength: 4)
+
+            Button {
+                deleteSelectedSubtitles()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(String(format: appLocalized("删除 (%lld)"), Int64(selectedCueIDs.count)))
+                        .font(.appUI(size: 12, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule().fill(selectedCueIDs.isEmpty ? EditorTheme.chrome(0.16) : EditorTheme.destructiveText)
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(selectedCueIDs.isEmpty)
+            .help(appLocalized("一键删除所选字幕（支持 ⌘Z 撤回）"))
+
+            Button(appLocalized("完成")) {
+                isBatchSelecting = false
+                selectedCueIDs.removeAll()
+                anchorCueID = nil
+            }
+            .buttonStyle(.plain)
+            .font(.appUI(size: 12))
+            .foregroundStyle(EditorTheme.secondaryText)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(EditorTheme.controlWell, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func batchSubtitleRow(_ cue: SubtitleCue) -> some View {
+        let isChecked = selectedCueIDs.contains(cue.id)
+        return HStack(alignment: .center, spacing: 10) {
+            Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(isChecked ? EditorTheme.accent : EditorTheme.tertiaryText)
+
+            Text(SubtitleSRTDisplay.time(cue.timing.startTime))
+                .font(.appUI(size: 12.5).monospacedDigit())
+                .foregroundStyle(EditorTheme.tertiaryText)
+                .frame(width: 60, alignment: .leading)
+
+            Text(cue.text.isEmpty ? appLocalized("（空字幕）") : cue.text)
+                .font(.appUI(size: 13))
+                .foregroundStyle(EditorTheme.primaryText)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isChecked ? EditorTheme.selectionWash : EditorTheme.controlWell.opacity(0.32))
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            toggleBatchCue(cue.id)
+        }
+    }
+
+    private func toggleBatchCue(_ id: UUID) {
+        let flags = NSEvent.modifierFlags
+        let orderedIDs = cues.map(\.id)
+        if flags.contains(.shift),
+           let anchor = anchorCueID,
+           let a = orderedIDs.firstIndex(of: anchor),
+           let b = orderedIDs.firstIndex(of: id) {
+            let range = min(a, b)...max(a, b)
+            selectedCueIDs.formUnion(orderedIDs[range])
+        } else {
+            if selectedCueIDs.contains(id) {
+                selectedCueIDs.remove(id)
+            } else {
+                selectedCueIDs.insert(id)
+            }
+            anchorCueID = id
+        }
+    }
+
+    private func deleteSelectedSubtitles() {
+        let ids = selectedCueIDs
+        guard !ids.isEmpty else { return }
+        deleteSubtitles(ids: ids, actionName: "批量删除字幕")
+        selectedCueIDs.removeAll()
+        if editorStore.project.timeline.subtitleCues.isEmpty {
+            isBatchSelecting = false
+        }
+    }
+
+    private func deleteSubtitles(ids: Set<UUID>, actionName: String) {
+        let remaining = cues.filter { !ids.contains($0.id) }
+        do {
+            try editorStore.replaceSubtitles(remaining, actionName: actionName)
+            if case let .subtitle(selID) = editorStore.selection, ids.contains(selID) {
+                editorStore.selection = .canvas
+            }
+        } catch {
+            editorStore.reportError?(error.localizedDescription)
+        }
+    }
+
+    private func clearAllSubtitles() {
+        guard !cues.isEmpty else { return }
+        do {
+            try editorStore.replaceSubtitles([], actionName: "清空全部字幕")
+            selectedCueIDs.removeAll()
+            isBatchSelecting = false
+            if case .subtitle = editorStore.selection {
+                editorStore.selection = .canvas
+            }
+        } catch {
+            editorStore.reportError?(error.localizedDescription)
         }
     }
 

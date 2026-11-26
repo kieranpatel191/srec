@@ -8,6 +8,10 @@ final class EscapeDismissibleWindow: NSWindow {
             super.cancelOperation(sender)
             return
         }
+        if let textView = firstResponder as? NSTextView, textView.isEditable {
+            makeFirstResponder(nil)
+            return
+        }
         performClose(sender)
     }
 }

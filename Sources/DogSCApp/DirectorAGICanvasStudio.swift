@@ -302,10 +302,12 @@ struct TranscriptStrikeEditorSheet: View {
             HStack {
                 Spacer()
                 Button(appLocalized("取消")) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
                 Button(String(format: appLocalized("一键剪除所划语句（%d）"), struckIDs.count)) {
                     commitCuts()
                 }
                 .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
                 .disabled(struckIDs.isEmpty || media.prepared == nil)
             }
             .padding(16)

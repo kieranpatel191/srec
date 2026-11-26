@@ -291,8 +291,8 @@ struct BrandIdentityManagerSheet: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(appLocalized("完成")) { dismiss() }
-                    .keyboardShortcut(.defaultAction)
+                Button(appLocalized("关闭")) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
             }
             .padding(18)
 
@@ -397,6 +397,7 @@ struct BrandIdentityManagerSheet: View {
                                 saveEditorChanges()
                             }
                             .buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.defaultAction)
                         }
                     }
                     Spacer()

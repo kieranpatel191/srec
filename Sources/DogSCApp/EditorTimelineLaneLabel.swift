@@ -6,6 +6,8 @@ struct EditorTimelineLaneLabel: View {
     let title: String
     let symbol: String
     var tint: Color = EditorTheme.chrome(0.48)
+    var isEffectEnabled: Bool = true
+    var onToggleEffect: (() -> Void)? = nil
     var onHide: (() -> Void)?
     var horizontalInset: CGFloat = EditorTimelineLabelMetrics.inset
     /// Icon-only column: the name moves into the tooltip.
@@ -17,35 +19,59 @@ struct EditorTimelineLaneLabel: View {
     @State private var isHovered = false
 
     var body: some View {
-        // Mockup `.th`: a plain tertiary glyph, the name, and the count. The
-        // lane hue lives on the clips, not the header.
+        // Mockup `.th`: a plain tertiary glyph, the name, count, and NLE eye toggle.
         HStack(spacing: EditorTimelineLabelMetrics.spacing) {
             EditorSymbol(symbol, size: EditorTimelineLabelMetrics.icon)
-                .foregroundStyle(emphasized ? EditorTheme.secondaryText : EditorTheme.tertiaryText)
+                .foregroundStyle(!isEffectEnabled
+                    ? EditorTheme.tertiaryText.opacity(0.55)
+                    : (emphasized ? EditorTheme.secondaryText : EditorTheme.tertiaryText))
                 .frame(width: EditorTimelineLabelMetrics.icon, height: EditorTimelineLabelMetrics.icon)
                 .accessibilityHidden(true)
             if !collapsed {
                 Text(appLocalized(title))
                     .font(.appUI(size: 12.5, weight: emphasized ? .medium : .regular))
-                    .foregroundStyle(emphasized || isHovered ? EditorTheme.primaryText : EditorTheme.secondaryText)
+                    .foregroundStyle(!isEffectEnabled
+                        ? EditorTheme.tertiaryText
+                        : (emphasized || isHovered ? EditorTheme.primaryText : EditorTheme.secondaryText))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(.opacity.combined(with: .offset(x: -6)))
                 if let count, count > 0 {
                     EditorTimelineLabelCount(count: count)
-                        .opacity(isHovered && onHide != nil ? 0 : 1)
+                        .opacity(!isEffectEnabled ? 0.5 : (isHovered && onHide != nil && onToggleEffect == nil ? 0 : 1))
+                }
+                if let onToggleEffect {
+                    Button(action: onToggleEffect) {
+                        AppLineIcon(kind: isEffectEnabled ? .eye : .eyeOff, size: 13)
+                            .foregroundStyle(isEffectEnabled
+                                ? (isHovered ? EditorTheme.primaryText : EditorTheme.tertiaryText)
+                                : EditorTheme.amberAccent)
+                            .frame(width: 22, height: 22)
+                            .background(
+                                RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous)
+                                    .fill(!isEffectEnabled ? EditorTheme.amberAccent.opacity(0.14) : .clear)
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(EditorToolbarPressButtonStyle(cornerRadius: EditorInterfaceRadius.control))
+                    .help(String(
+                        format: appLocalized(isEffectEnabled ? "停用“%@”轨道预览效果" : "启用“%@”轨道预览效果"),
+                        appLocalized(title)
+                    ))
+                    .accessibilityLabel(String(
+                        format: appLocalized(isEffectEnabled ? "停用“%@”轨道效果" : "启用“%@”轨道效果"),
+                        appLocalized(title)
+                    ))
                 }
             }
         }
         .padding(.leading, collapsed ? EditorTimelineLabelMetrics.collapsedInset : horizontalInset)
-        .padding(.trailing, collapsed ? 0 : horizontalInset)
+        .padding(.trailing, collapsed ? 0 : (onToggleEffect != nil ? max(horizontalInset - 6, 4) : horizontalInset))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .clipped()
-        // The hide action takes the count's place only under the pointer,
-        // so it never takes width from the name.
         .overlay(alignment: .trailing) {
-            if let onHide, !collapsed {
+            if let onHide, onToggleEffect == nil, !collapsed {
                 Button(action: onHide) {
                     AppLineIcon(kind: .eyeOff, size: 13)
                         .foregroundStyle(EditorTheme.tertiaryText)
@@ -55,8 +81,8 @@ struct EditorTimelineLaneLabel: View {
                 .buttonStyle(EditorToolbarPressButtonStyle(cornerRadius: EditorInterfaceRadius.control))
                 .opacity(isHovered ? 1 : 0)
                 .padding(.trailing, horizontalInset - 5)
-                .help(String(format: appLocalized("隐藏“%@”轨道；效果仍然生效"), appLocalized(title)))
-                .accessibilityLabel(String(format: appLocalized("隐藏“%@”轨道"), appLocalized(title)))
+                .help(String(format: appLocalized("收起“%@”轨道行"), appLocalized(title)))
+                .accessibilityLabel(String(format: appLocalized("收起“%@”轨道行"), appLocalized(title)))
             }
         }
         .help(collapsed ? appLocalized(title) : "")

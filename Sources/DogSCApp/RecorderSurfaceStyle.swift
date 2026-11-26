@@ -242,6 +242,7 @@ struct RecorderPressFeedback: ViewModifier {
 /// The original AppKit control still owns mouse-up actions and accessibility.
 struct RecorderNativeActionButton<Label: View>: View {
     let accessibilityLabel: String
+    var toolTip: String? = nil
     var accessibilityIdentifier: String? = nil
     var isEnabled = true
     let width: CGFloat
@@ -260,13 +261,13 @@ struct RecorderNativeActionButton<Label: View>: View {
                 .modifier(RecorderPressFeedback(isPressed: pressed, isEnabled: isEnabled))
                 .accessibilityHidden(true)
             RecorderActionTrigger(action: action, accessibilityLabel: accessibilityLabel,
-                isEnabled: isEnabled, accessibilityIdentifier: accessibilityIdentifier,
+                toolTip: toolTip, isEnabled: isEnabled, accessibilityIdentifier: accessibilityIdentifier,
                 cornerRadius: cornerRadius, highlightOpacity: highlightOpacity,
                 onPressChange: { pressed = $0 }, onMousePress: onMousePress)
         }
         .frame(width: width, height: height)
         .opacity(isEnabled ? 1 : 0.4)
-        .help(accessibilityLabel)
+        .help(appLocalized(toolTip ?? accessibilityLabel))
     }
 }
 

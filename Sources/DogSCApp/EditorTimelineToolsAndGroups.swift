@@ -199,25 +199,77 @@ extension EditorTimelineView {
         let collapsed = isLaneGroupCollapsed(group)
         let title = group == .effects ? "柔化与突出" : "画面叠加"
         let count = laneGroupClips(group).count
-        return Button {
-            toggleLaneGroup(group)
-        } label: {
-            EditorTimelineGroupLabel(
-                title: title,
-                icon: group == .effects ? .regionBlur : .overlayStack,
-                count: count,
-                isCollapsed: collapsed,
-                labelsCollapsed: timelineLabelsCollapsed
-            )
+        let groupEnabled = !isLaneEffectDisabled(.groupHeader(group))
+        return HStack(spacing: 0) {
+            Button {
+                toggleLaneGroup(group)
+            } label: {
+                EditorTimelineGroupLabel(
+                    title: title,
+                    icon: group == .effects ? .regionBlur : .overlayStack,
+                    count: count,
+                    isCollapsed: collapsed,
+                    isEffectEnabled: groupEnabled,
+                    labelsCollapsed: timelineLabelsCollapsed
+                )
+            }
+            .buttonStyle(.plain)
+            .help(appLocalized(collapsed ? "展开这一组" : "折叠这一组"))
+
+            if !timelineLabelsCollapsed {
+                Button {
+                    toggleLaneEffect(.groupHeader(group))
+                } label: {
+                    AppLineIcon(kind: groupEnabled ? .eye : .eyeOff, size: 13)
+                        .foregroundStyle(groupEnabled ? EditorTheme.tertiaryText : EditorTheme.amberAccent)
+                        .frame(width: 22, height: 22)
+                        .background(
+                            RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous)
+                                .fill(!groupEnabled ? EditorTheme.amberAccent.opacity(0.14) : .clear)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(EditorToolbarPressButtonStyle(cornerRadius: EditorInterfaceRadius.control))
+                .padding(.trailing, max(EditorTimelineLabelMetrics.inset - 6, 4))
+                .help(String(
+                    format: appLocalized(groupEnabled ? "停用“%@”全部预览效果" : "启用“%@”全部预览效果"),
+                    appLocalized(title)
+                ))
+            }
         }
-        .buttonStyle(.plain)
         .frame(height: laneHeight(.groupHeader(group)))
-        .help(appLocalized(collapsed ? "展开这一组" : "折叠这一组"))
-        .accessibilityLabel(appLocalized(title))
-        .accessibilityValue(appLocalized(collapsed ? "已折叠" : "已展开"))
+        .accessibilityElement(children: .contain)
         .contextMenu {
-            if group == .effects { clearLaneMenu(.effects) }
+            Button(appLocalized(groupEnabled ? "停用本组全部预览效果" : "启用本组全部预览效果")) {
+                toggleLaneEffect(.groupHeader(group))
+            }
+            Divider()
+            if group == .effects {
+                Button(String(format: appLocalized("删除此轨道上的全部内容（%lld）"), Int64(count)), role: .destructive) {
+                    clearLane(.effects)
+                }
+                .disabled(count == 0)
+            } else {
+                Button(String(format: appLocalized("删除全部画面叠加片段（%lld）"), Int64(count)), role: .destructive) {
+                    clearAllVisualLayers()
+                }
+                .disabled(count == 0)
+            }
         }
+    }
+
+    private func clearAllVisualLayers() {
+        cancelActiveTimelineGesture()
+        var timeline = editorStore.project.timeline
+        guard !timeline.stickerClips.isEmpty || !timeline.animationClips.isEmpty || !timeline.videoClips.isEmpty else { return }
+        timeline.stickerClips.removeAll()
+        timeline.animationClips.removeAll()
+        timeline.videoClips.removeAll()
+        timeline.disabledTracks.allVisualLayers = false
+        timeline.disabledTracks.visualLayers.removeAll()
+        try? editorStore.replaceTimeline(with: timeline, actionName: appLocalized("清空画面叠加轨道"))
+        editorStore.selection = .canvas
+        multiSelection.removeAll()
     }
 
     /// Group header row on the canvas: empty when open; folded, each clip is
@@ -288,15 +340,21 @@ extension EditorTimelineView {
         .frame(height: laneHeight(lane), alignment: .top)
     }
 
-    /// Sub-layer label inside a group: just its number, indented.
+    /// Sub-layer label inside a group: number + type name, indented.
     func overlayLayerNumberLabel(_ lane: TimelineLane) -> some View {
         let number = (upperLanes.filter { if case .layer = $0 { true } else { false } }.firstIndex(of: lane) ?? 0) + 1
-        return Text("\(number)")
-            .font(.appUI(size: 11.5, design: .monospaced))
-            .foregroundStyle(EditorTheme.tertiaryText)
+        let disabled = isLaneEffectDisabled(lane)
+        let labelText = timelineLabelsCollapsed
+            ? "\(number)"
+            : "\(number) · \(appLocalized(laneTitle(lane)))"
+        return Text(labelText)
+            .font(.appUI(size: 11.5, design: timelineLabelsCollapsed ? .monospaced : .default))
+            .foregroundStyle(disabled ? EditorTheme.tertiaryText.opacity(0.55) : EditorTheme.secondaryText)
+            .lineLimit(1)
             .padding(.leading, timelineLabelsCollapsed
                 ? EditorTimelineLabelMetrics.collapsedInset + 4
                 : EditorTimelineLabelMetrics.nameColumn)
+            .padding(.trailing, timelineLabelsCollapsed ? 0 : 48)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .frame(height: laneHeight(lane))
     }
@@ -309,6 +367,7 @@ private struct EditorTimelineGroupLabel: View {
     let icon: AppLineIcon.Kind
     let count: Int
     let isCollapsed: Bool
+    var isEffectEnabled: Bool = true
     let labelsCollapsed: Bool
     @State private var hovered = false
 
@@ -318,12 +377,12 @@ private struct EditorTimelineGroupLabel: View {
     var body: some View {
         HStack(spacing: EditorTimelineLabelMetrics.spacing) {
             AppLineIcon(kind: icon, size: EditorTimelineLabelMetrics.icon)
-                .foregroundStyle(hovered ? EditorTheme.secondaryText : EditorTheme.tertiaryText)
+                .foregroundStyle(!isEffectEnabled ? EditorTheme.tertiaryText.opacity(0.55) : (hovered ? EditorTheme.secondaryText : EditorTheme.tertiaryText))
                 .frame(width: EditorTimelineLabelMetrics.icon, height: EditorTimelineLabelMetrics.icon)
             if !labelsCollapsed {
                 Text(appLocalized(title))
                     .font(.appUI(size: 12.5))
-                    .foregroundStyle(hovered ? EditorTheme.primaryText : EditorTheme.secondaryText)
+                    .foregroundStyle(!isEffectEnabled ? EditorTheme.tertiaryText : (hovered ? EditorTheme.primaryText : EditorTheme.secondaryText))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -333,11 +392,12 @@ private struct EditorTimelineGroupLabel: View {
                     .animation(.timingCurve(0.2, 0, 0, 1, duration: 0.2), value: isCollapsed)
                 if count > 0 {
                     EditorTimelineLabelCount(count: count)
+                        .opacity(isEffectEnabled ? 1 : 0.5)
                 }
             }
         }
         .padding(.leading, labelsCollapsed ? EditorTimelineLabelMetrics.collapsedInset : EditorTimelineLabelMetrics.inset)
-        .padding(.trailing, labelsCollapsed ? 0 : EditorTimelineLabelMetrics.inset)
+        .padding(.trailing, labelsCollapsed ? 0 : 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
@@ -460,9 +520,11 @@ extension EditorTimelineView {
     /// the "还有 N 层" row.
     @ViewBuilder
     func addedLaneTimeline(_ lane: TimelineLane, width: CGFloat, duration: TimeInterval) -> some View {
+        let disabled = isLaneEffectDisabled(lane)
         switch lane {
         case let .groupHeader(group):
             laneGroupTimeline(group, width: width, duration: duration)
+                .opacity(disabled ? 0.36 : 1)
                 .overlay { laneDropHighlight(lane) }
                 .transition(.timelineLane)
         case let .moreLayers(hidden):
@@ -471,6 +533,8 @@ extension EditorTimelineView {
                 .transition(.timelineLane)
         default:
             postLaneTimeline(lane, width: width, duration: duration)
+                .opacity(disabled ? 0.36 : 1)
+                .saturation(disabled ? 0.25 : 1)
         }
     }
 }

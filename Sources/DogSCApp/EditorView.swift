@@ -661,6 +661,9 @@ struct EditorView: View {
         .onReceive(EditorMenuBridge.shared.quitRequest) { _ in
             let needsPanelDismissal = showsExportSheet
                 || showsShortcutCheatsheet
+                || showsAutoOrganize
+                || showsBrandIdentitySheet
+                || showsTranscriptStrikeSheet
                 || isNamingStylePreset
                 || pendingStylePreset != nil
                 || pendingRecordingImport != nil
@@ -674,6 +677,10 @@ struct EditorView: View {
             teamInsertion = nil
             showsExportSheet = false
             showsShortcutCheatsheet = false
+            showsAutoOrganize = false
+            showsBrandIdentitySheet = false
+            showsTranscriptStrikeSheet = false
+            showsCanvasPointToEdit = false
             isNamingStylePreset = false
             pendingStylePreset = nil
             if needsPanelDismissal {
@@ -1275,7 +1282,9 @@ struct EditorView: View {
 
     private var projectMenu: some View {
         EditorActionMenu(title: "项目", items: [
+            .action("新建录制…") { WindowCoordinator.returnToRecorderOrNewTake() },
             .action("打开项目…") { hostActions.openProject() },
+            .action("项目管理…") { WindowCoordinator.openProjectManagerFromMenu() },
             .action("在 Finder 中显示项目包") { hostActions.revealProjectInFinder() },
             .separator,
             .action("导出项目源文件…", isEnabled: context.media.source != nil) { hostActions.exportProjectSourceMedia() },
@@ -1290,6 +1299,7 @@ struct EditorView: View {
                 .frame(width: 22, height: 28)
         }
         .disabled(isCropping)
+        .help(appLocalized("项目与文件操作"))
         .accessibilityIdentifier("editor.project.menu")
     }
 
@@ -1304,9 +1314,29 @@ struct EditorView: View {
                     titleEditor
                     projectMenu
                 }
-                .frame(maxWidth: layout.value(regular: 420, compact: 260), alignment: .leading)
+                .frame(maxWidth: layout.value(regular: 380, compact: 230), alignment: .leading)
                 .fixedSize(horizontal: true, vertical: false)
                 persistenceIndicator
+                EditorToolbarDivider()
+                Button {
+                    WindowCoordinator.returnToRecorderOrNewTake()
+                } label: {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(RecorderStyle.recording)
+                            .frame(width: 6.5, height: 6.5)
+                        Text(appLocalized("新录制"))
+                            .font(.appUI(size: 12.5, weight: .medium))
+                            .foregroundStyle(EditorTheme.primaryText)
+                    }
+                    .padding(.horizontal, 9)
+                    .frame(height: 28)
+                    .background(EditorTheme.chrome(0.055), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+                .buttonStyle(EditorToolbarPressButtonStyle())
+                .disabled(isCropping)
+                .help(appLocalized("保存当前项目并返回录制栏开始新录制（⌘N）"))
+                .accessibilityIdentifier("editor.new-recording")
                 EditorToolbarDivider()
                 Button { editorStore.prepareForUserUndoOrRedo(); undoManager?.undo() } label: {
                     EditorToolbarIconSurface(systemName: "arrow.uturn.backward")
@@ -1320,11 +1350,21 @@ struct EditorView: View {
                 .buttonStyle(EditorToolbarPressButtonStyle())
                 .disabled(isCropping || !canRedo)
                 .help("重做（⌘⇧Z）").accessibilityLabel("重做")
-                Spacer(minLength: 16)
+                Spacer(minLength: 12)
                 stylePresetControl()
                     .disabled(isCropping || isSavingStylePreset)
                     .help("保存或复用完整场景配置")
                 EditorAppearanceToggleButton()
+                Button {
+                    performWorkspaceReflow { showsInspector.toggle() }
+                } label: {
+                    EditorToolbarIconSurface(systemName: "sidebar.right", isActive: showsInspector)
+                }
+                .buttonStyle(EditorToolbarPressButtonStyle())
+                .disabled(isCropping)
+                .help(appLocalized(showsInspector ? "收起右侧属性栏（⌥⌘R）" : "展开右侧属性栏（⌥⌘R）"))
+                .accessibilityLabel(appLocalized("右侧属性栏"))
+                .accessibilityIdentifier("editor.toggle-inspector")
                 Button { AppSettingsWindowController.shared.show() } label: {
                     EditorToolbarIconSurface(systemName: "gearshape")
                 }
@@ -2284,6 +2324,15 @@ struct EditorView: View {
                 discardCrop()
                 return nil
             }
+            if event.keyCode == 53, showsCanvasPointToEdit {
+                if let textView = NSApplication.shared.keyWindow?.firstResponder as? NSTextView,
+                   textView.isEditable {
+                    NSApplication.shared.keyWindow?.makeFirstResponder(nil)
+                } else {
+                    withAnimation(SpringMotion.fade) { showsCanvasPointToEdit = false }
+                }
+                return nil
+            }
             if event.keyCode == 36 || event.keyCode == 76, isCropping, !event.isARepeat,
                !((NSApplication.shared.keyWindow?.firstResponder as? NSTextView)?.isEditable ?? false) {
                 confirmCrop()
@@ -2304,7 +2353,7 @@ struct EditorView: View {
                 presentSelectedPrimaryRangeExport()
                 return nil
             }
-            guard event.keyCode == 49, !event.isARepeat else { return event }
+            guard event.keyCode == 49, !event.isARepeat, !showsCanvasPointToEdit else { return event }
             if let textView = NSApplication.shared.keyWindow?.firstResponder as? NSTextView,
                textView.isEditable {
                 return event

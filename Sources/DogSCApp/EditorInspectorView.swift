@@ -410,11 +410,27 @@ struct EditorInspectorView: View {
                 }
                 .frame(height: 20)
             }
-            Text(appLocalized(stackTitle))
-                .font(.appUI(size: 19, weight: .semibold))
-                .foregroundStyle(EditorTheme.primaryText)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            HStack(alignment: .center, spacing: 8) {
+                Text(appLocalized(stackTitle))
+                    .font(.appUI(size: 19, weight: .semibold))
+                    .foregroundStyle(EditorTheme.primaryText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+                if !isCropping {
+                    Button {
+                        EditorMenuBridge.shared.toggleInspectorRequest.send()
+                    } label: {
+                        Image(systemName: "sidebar.right")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(EditorTheme.tertiaryText)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(appLocalized("收起右侧属性栏（⌥⌘R）"))
+                }
+            }
             if let subtitle = stackSubtitle {
                 Text(appLocalized(subtitle))
                     .font(.appUI(size: 12.5))

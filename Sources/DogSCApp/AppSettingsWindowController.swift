@@ -5,12 +5,16 @@ import SwiftUI
 /// surface is active. The app does not own a SwiftUI WindowGroup, so relying on
 /// the Settings scene's responder-chain action leaves the standard menu item
 /// disabled while the editor's AppKit window is key.
+extension Notification.Name {
+    static let srecOpenSettingsAPIKeySheet = Notification.Name("srec.settings.openAPIKeySheet")
+}
+
 @MainActor
 final class AppSettingsWindowController {
     static let contentWidth: CGFloat = 820
-    static let contentHeight: CGFloat = 560
-    private static let maximumContentHeight: CGFloat = 560
-    private static let initialContentHeight: CGFloat = 560
+    static let contentHeight: CGFloat = 600
+    private static let maximumContentHeight: CGFloat = 860
+    private static let initialContentHeight: CGFloat = 600
 
     static let windowIdentifier = NSUserInterfaceItemIdentifier(
         "local.srec.app.settings-window"
@@ -90,7 +94,14 @@ final class AppSettingsWindowController {
         if isOpening { controller.window?.makeFirstResponder(nil) }
         NSApplication.shared.activate(ignoringOtherApps: true)
         finishPresentation(request: request)
+    }
 
+    func openAIConfiguration(openAPIKeySheet: Bool = false) {
+        show(section: .ai)
+        guard openAPIKeySheet else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            NotificationCenter.default.post(name: .srecOpenSettingsAPIKeySheet, object: nil)
+        }
     }
 
     func hideForFirstLaunchGuide() {
@@ -108,7 +119,7 @@ final class AppSettingsWindowController {
                 height: Self.initialContentHeight
             ),
             // The floating navigation leaves the native window buttons above it.
-            styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
@@ -130,13 +141,13 @@ final class AppSettingsWindowController {
         window.isRestorable = false
         window.tabbingMode = .disallowed
         window.animationBehavior = .documentWindow
-        // Settings follows ordinary app-window ordering. It must not pin
-        // itself above the desktop or other apps when the user switches away.
+        // Settings follows ordinary app-window ordering: it never pins above other
+        // apps, yet stays visible when the user switches away to copy an API key or grant permissions.
         window.level = .normal
-        window.hidesOnDeactivate = true
-        window.contentMinSize = NSSize(width: Self.contentWidth, height: 240)
-        window.contentMaxSize = NSSize(width: Self.contentWidth, height: Self.maximumContentHeight)
-        window.standardWindowButton(.zoomButton)?.isEnabled = false
+        window.hidesOnDeactivate = false
+        window.contentMinSize = NSSize(width: 780, height: 480)
+        window.contentMaxSize = NSSize(width: 980, height: Self.maximumContentHeight)
+        window.standardWindowButton(.zoomButton)?.isEnabled = true
         window.center()
         return NSWindowController(window: window)
     }

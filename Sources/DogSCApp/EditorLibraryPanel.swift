@@ -44,6 +44,7 @@ struct EditorLibraryPanel: View {
     @AppStorage(EditorLibraryPanel.pageKey) private var pageRaw = Page.production.rawValue
     @State private var isDropTargeted = false
     @State private var visitedPages: Set<Page> = []
+    @StateObject private var mediaSelection = EditorMediaSelection()
     @Namespace private var underline
 
     private var page: Page {
@@ -65,10 +66,13 @@ struct EditorLibraryPanel: View {
                         GeometryReader { viewport in
                             ScrollView {
                                 EditorMediaLibrary(editorStore: editorStore,
+                                                   mediaSelection: mediaSelection,
                                                    projectAssets: editorStore.project.timeline.mediaAssets,
                                                    recordingSources: editorStore.project.sources,
                                                    recordingSequence: editorStore.project.timeline.sourceSequence,
                                                    revealedRecordingID: editorStore.revealedRecordingID,
+                                                   selectedIDsSnapshot: mediaSelection.ids,
+                                                   isBatchMode: mediaSelection.isBatchMode,
                                                    minimumHeight: max(viewport.size.height - 24, 0),
                                                    isActive: page == .media,
                                                    onImport: importFiles)
@@ -79,7 +83,7 @@ struct EditorLibraryPanel: View {
                         }
                         .overlay(alignment: .bottom) { EditorLibraryRemovalNotice() }
                         if !editorStore.project.sources.isEmpty || !editorStore.previewProject.timeline.mediaAssets.isEmpty || !AssetLibrary.shared.entries.isEmpty {
-                            EditorMediaBottomBar(editorStore: editorStore)
+                            EditorMediaBottomBar(editorStore: editorStore, mediaSelection: mediaSelection)
                         }
                     }
                 }
@@ -176,6 +180,16 @@ struct EditorLibraryPanel: View {
             }
             Spacer(minLength: 0)
             if page == .media {
+                Button {
+                    withAnimation(SpringMotion.micro) {
+                        mediaSelection.toggleBatchMode()
+                    }
+                } label: {
+                    EditorToolbarIconSurface(systemName: "checkmark.circle", isActive: mediaSelection.isBatchMode)
+                }
+                .buttonStyle(EditorToolbarPressButtonStyle(cornerRadius: EditorInterfaceRadius.control))
+                .help(appLocalized(mediaSelection.isBatchMode ? "退出批量选择" : "批量选择并删除素材"))
+
                 Button(action: importFiles) {
                     EditorToolbarControlSurface(accessibilityTitle: "导入素材") {
                         // Drops its word before anything else is squeezed.
@@ -260,13 +274,16 @@ struct EditorMediaLibrary: View, Equatable {
     enum Scope: String { case project, library }
     enum LibraryFilter: String { case favorites, generated, all }
 
-    /// Not observed: the bin redraws only when its own assets change (see
+    /// Not observed: the bin redraws only when its own assets or selection change (see
     /// `==`), never on every frame of a timeline or canvas drag.
     let editorStore: EditorStore
+    @ObservedObject var mediaSelection: EditorMediaSelection
     let projectAssets: [MediaAsset]
     let recordingSources: [RecordingSource]
     let recordingSequence: SourceSequence
     let revealedRecordingID: UUID?
+    let selectedIDsSnapshot: Set<UUID>
+    let isBatchMode: Bool
     var minimumHeight: CGFloat = 0
     var isActive = true
     let onImport: () -> Void
@@ -275,6 +292,8 @@ struct EditorMediaLibrary: View, Equatable {
         lhs.editorStore === rhs.editorStore
             && lhs.projectAssets == rhs.projectAssets && lhs.recordingSources == rhs.recordingSources
             && lhs.recordingSequence == rhs.recordingSequence && lhs.revealedRecordingID == rhs.revealedRecordingID
+            && lhs.selectedIDsSnapshot == rhs.selectedIDsSnapshot
+            && lhs.isBatchMode == rhs.isBatchMode
             && lhs.minimumHeight == rhs.minimumHeight
             && lhs.isActive == rhs.isActive
     }
@@ -288,7 +307,6 @@ struct EditorMediaLibrary: View, Equatable {
     /// Narrower than this a card has no room for a legible name.
     private static let minimumTileWidth: CGFloat = 64
     @State private var hoveredID: UUID?
-    @StateObject private var mediaSelection = EditorMediaSelection()
     private var selection: Set<UUID> {
         get { mediaSelection.ids }
         nonmutating set { mediaSelection.ids = newValue }
@@ -405,7 +423,13 @@ struct EditorMediaLibrary: View, Equatable {
             if !value { focused = false; editorStore.mediaLibraryHasKeyboardFocus = false; marquee.end() }
         }
         .onDisappear { editorStore.mediaLibraryHasKeyboardFocus = false; marquee.end(); monitor.returnToProgramme() }
-        .onAppear { library.reload() }
+        .onAppear {
+            library.reload()
+            bindBatchSelectionCallbacks()
+        }
+        .onChange(of: assets.map(\.id) + recordings.map(\.id)) { _, _ in
+            bindBatchSelectionCallbacks()
+        }
         .onChange(of: revealedRecordingID, initial: true) { _, id in
             guard let id else { return }
             selection = [id]
@@ -508,6 +532,12 @@ struct EditorMediaLibrary: View, Equatable {
                 toggleFavorite: { toggleRecordingFavorite(source) },
                 actionWidth: tileWidth - 8,
                 insert: { insertRecording(source.id) })
+                .overlay(alignment: .topLeading) {
+                    if isBatchMode || selection.count > 1, source.id != RecordingSource.primaryID {
+                        batchCheckmarkBadge(selected: selection.contains(source.id))
+                            .padding(6)
+                    }
+                }
                 .contextMenu { EditorDeferredMenuContent { recordingMenu(source) } }
                 .id(source.id)
                 .background(itemFrame(source.id))
@@ -764,14 +794,54 @@ struct EditorMediaLibrary: View, Equatable {
         EditorMediaDrag.provider(for: scope == .library ? .library(asset.path) : .asset(asset.id))
     }
 
-    /// A single click selects and shows the file in the monitor; placing it
-    /// stays on the double click and on the card's own plus.
+    private var orderedVisibleSelectableIDs: [UUID] {
+        recordings.filter { $0.id != RecordingSource.primaryID }.map(\.id) + assets.map(\.id)
+    }
+
+    private func bindBatchSelectionCallbacks() {
+        mediaSelection.visibleCount = orderedVisibleSelectableIDs.count
+        mediaSelection.requestSelectAll = {
+            let all = Set(orderedVisibleSelectableIDs)
+            if selection == all {
+                selection.removeAll()
+            } else {
+                selection = all
+            }
+        }
+        mediaSelection.requestDeleteSelected = {
+            deleteSelection()
+        }
+    }
+
+    @ViewBuilder
+    private func batchCheckmarkBadge(selected: Bool) -> some View {
+        ZStack {
+            Circle()
+                .fill(selected ? EditorTheme.accent : Color.black.opacity(0.45))
+                .frame(width: 20, height: 20)
+            Circle()
+                .strokeBorder(Color.white.opacity(selected ? 0 : 0.72), lineWidth: 1.3)
+                .frame(width: 20, height: 20)
+            if selected {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// A single click selects and shows the file in the monitor; in batch mode
+    /// a click toggles multi-selection directly without hijacking the monitor.
     private func tap(_ asset: MediaAsset) {
         selectMedia(asset.id)
-        if !isMissing(asset) { monitor.preview(asset, at: absolutePath(asset)) }
+        if !isBatchMode, selection.count <= 1, !isMissing(asset) {
+            monitor.preview(asset, at: absolutePath(asset))
+        }
     }
 
     private func previewRecording(_ source: RecordingSource) {
+        guard !isBatchMode, selection.count <= 1 else { return }
         monitor.previewRecording(source, name: RecordingSourcePresentation.name(source.id, in: editorStore.project),
             audio: editorStore.project.audio, camera: editorStore.project.camera)
     }
@@ -780,12 +850,22 @@ struct EditorMediaLibrary: View, Equatable {
         focused = true
         editorStore.revealedRecordingID = nil
         let flags = NSEvent.modifierFlags
+        let ordered = orderedVisibleSelectableIDs
         if NSApp.currentEvent?.type == .rightMouseDown || NSApp.currentEvent?.type == .rightMouseUp || flags.contains(.control) {
-            if !selection.contains(id) { selection = [id] }
-        } else if flags.contains(.command) || flags.contains(.shift) {
+            if !selection.contains(id) { selection = [id]; mediaSelection.anchorID = id }
+        } else if flags.contains(.shift),
+                  let anchor = mediaSelection.anchorID,
+                  let a = ordered.firstIndex(of: anchor),
+                  let b = ordered.firstIndex(of: id) {
+            let range = min(a, b)...max(a, b)
+            selection.formUnion(ordered[range])
+        } else if isBatchMode || flags.contains(.command) {
+            if id == RecordingSource.primaryID, isBatchMode { return }
             if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
+            mediaSelection.anchorID = id
         } else {
             selection = [id]
+            mediaSelection.anchorID = id
         }
     }
 
@@ -817,6 +897,9 @@ struct EditorMediaLibrary: View, Equatable {
                         // One cluster in the corner the pointer reaches for,
                         // trimmed to what the tile's width can hold.
                         HStack(spacing: 0) {
+                            if isBatchMode || selection.count > 1 {
+                                batchCheckmarkBadge(selected: selected)
+                            }
                             Spacer(minLength: 0)
                             EditorMediaCardActions(
                                 items: cardActions(asset, missing: missing, hovered: hovered, favorite: favorite),
@@ -862,6 +945,11 @@ struct EditorMediaLibrary: View, Equatable {
         let selected = selection.contains(asset.id)
         let favorite = library.isFavorite(absolutePath(asset))
         return HStack(spacing: 8) {
+            if isBatchMode || selection.count > 1 {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(selected ? EditorTheme.accent : EditorTheme.tertiaryText)
+            }
             MediaPreview(asset: asset, isHovered: hovered && !missing)
                 .frame(width: 52, height: 32)
                 .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
@@ -1274,26 +1362,107 @@ extension EditorStore {
     }
 }
 
-/// Filter, tile size and view mode, pinned to the bottom of the media page.
+/// Filter, batch selection/deletion, tile size and view mode, pinned to the bottom of the media page.
 struct EditorMediaBottomBar: View {
     @ObservedObject var editorStore: EditorStore
+    @ObservedObject var mediaSelection: EditorMediaSelection
     @AppStorage("editor.mediaLibrary.filter") private var filterRaw = ""
     @AppStorage("editor.mediaLibrary.list") private var showsList = false
     @AppStorage("editor.mediaLibrary.tileWidth") private var tileWidth = 120.0
 
     var body: some View {
-        HStack(spacing: 2) {
-            Spacer(minLength: 4)
-            toggle(.grid, label: "网格", active: !showsList) { showsList = false }
-            toggle(.list, label: "列表", active: showsList) { showsList = true }
-            EditorActionMenu(title: "素材箱", items: [
-                .action("放大缩略图", isEnabled: !showsList && tileWidth < 200) { tileWidth = min(tileWidth + 30, 200) },
-                .action("缩小缩略图", isEnabled: !showsList && tileWidth > 80) { tileWidth = max(tileWidth - 30, 80) },
-                .separator,
-                .action("移除未使用的素材") { editorStore.removeUnusedMedia() },
-                .action("全部移除…") { confirmRemoveAll() }
-            ]) {
-                EditorToolbarIconSurface(systemName: "ellipsis")
+        HStack(spacing: 6) {
+            if mediaSelection.isBatchMode || mediaSelection.ids.count > 1 {
+                let count = mediaSelection.ids.count
+                let allSelected = mediaSelection.visibleCount > 0 && count >= mediaSelection.visibleCount
+                Text(String(format: appLocalized("已选 %lld 项"), Int64(count)))
+                    .font(.appUI(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(EditorTheme.secondaryText)
+
+                Button(appLocalized(allSelected ? "取消全选" : "全选")) {
+                    mediaSelection.requestSelectAll?()
+                }
+                .buttonStyle(.plain)
+                .font(.appUI(size: 12, weight: .semibold))
+                .foregroundStyle(EditorTheme.primaryText)
+                .disabled(mediaSelection.visibleCount == 0)
+
+                Spacer(minLength: 4)
+
+                Button {
+                    mediaSelection.requestDeleteSelected?()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(String(format: appLocalized("删除 (%lld)"), Int64(count)))
+                            .font(.appUI(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(
+                        Capsule().fill(count == 0 ? EditorTheme.chrome(0.16) : EditorTheme.destructiveText)
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(count == 0)
+                .help(appLocalized("批量移除所选素材（本项目移除支持 ⌘Z 撤回）"))
+
+                Button(appLocalized("完成")) {
+                    mediaSelection.isBatchMode = false
+                    mediaSelection.ids.removeAll()
+                }
+                .buttonStyle(.plain)
+                .font(.appUI(size: 12))
+                .foregroundStyle(EditorTheme.secondaryText)
+            } else {
+                Button {
+                    withAnimation(SpringMotion.micro) {
+                        mediaSelection.toggleBatchMode()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark.circle")
+                            .font(.system(size: 11.5))
+                        Text(appLocalized("批量选择"))
+                            .font(.appUI(size: 12))
+                    }
+                    .foregroundStyle(EditorTheme.secondaryText)
+                    .padding(.horizontal, 7)
+                    .frame(height: 24)
+                    .background(EditorTheme.chrome(0.045), in: RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help(appLocalized("进入多选模式批量删除素材（也支持直接框选或 ⇧ 连选）"))
+
+                if mediaSelection.ids.count == 1 {
+                    Button {
+                        mediaSelection.requestDeleteSelected?()
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(EditorTheme.destructiveText)
+                            .frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(.plain)
+                    .help(appLocalized("移除当前选中的素材"))
+                }
+
+                Spacer(minLength: 4)
+                toggle(.grid, label: "网格", active: !showsList) { showsList = false }
+                toggle(.list, label: "列表", active: showsList) { showsList = true }
+                EditorActionMenu(title: "素材箱", items: [
+                    .action("批量选择素材…") { mediaSelection.isBatchMode = true },
+                    .separator,
+                    .action("放大缩略图", isEnabled: !showsList && tileWidth < 200) { tileWidth = min(tileWidth + 30, 200) },
+                    .action("缩小缩略图", isEnabled: !showsList && tileWidth > 80) { tileWidth = max(tileWidth - 30, 80) },
+                    .separator,
+                    .action("移除未使用的素材") { editorStore.removeUnusedMedia() },
+                    .action("全部移除…") { confirmRemoveAll() }
+                ]) {
+                    EditorToolbarIconSurface(systemName: "ellipsis")
+                }
             }
         }
         .padding(.horizontal, 8)

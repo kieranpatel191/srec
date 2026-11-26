@@ -131,6 +131,7 @@ final class AppModel: ObservableObject {
     @Published var phase: AppPhase = .setup {
         didSet {
             if phase == .setup || phase == .editor { capturePackageLease = nil }
+            if purpose == .recording { cameraPreviewController.setLensHUDAllowed(phase == .setup) }
         }
     }
     private var capturePackageLease: RecordingPackageLease?
@@ -214,6 +215,7 @@ final class AppModel: ObservableObject {
                 CameraBeautyProfileStore.save(recordingCameraBeauty, for: activeBeautyModeSlot)
             }
             cameraBeautyPreviewProcessor.setSettings(recordingCameraBeauty)
+            cameraPreviewController.setBeautyActive(recordingCameraBeauty.isEnabled)
             if phase == .setup || phase == .preparing {
                 captureSetup.setCameraBeautyMode(recordingCameraBeauty.captureMode)
             }
@@ -334,7 +336,21 @@ final class AppModel: ObservableObject {
     lazy var cameraRecorder = CameraRecorder()
     lazy var deviceRecorder = CameraRecorder(role: .iosDevice)
     lazy var microphoneRecorder = MicrophoneRecorder()
-    lazy var cameraPreviewController = CameraPreviewWindowController()
+    lazy var cameraPreviewController: CameraPreviewWindowController = {
+        let controller = CameraPreviewWindowController()
+        controller.setBeautyActive(recordingCameraBeauty.isEnabled)
+        controller.onDoubleClick = { [weak self] in
+            self?.dismissCameraPreviewByDoubleClick()
+        }
+        controller.onToggleMirror = { [weak self] in
+            self?.recordingCameraMirrored.toggle()
+        }
+        controller.onToggleBeauty = { [weak self] in
+            guard let self else { return }
+            self.setRecordingCameraBeautyEnabled(!self.recordingCameraBeauty.isEnabled)
+        }
+        return controller
+    }()
     lazy var cameraBeautyPreviewProcessor: CameraBeautyPreviewProcessor = {
         let processor = CameraBeautyPreviewProcessor(
             sinks: [cameraPreviewController.frameSink, configurationCameraFrameSink, beautyStudioFrameSink],

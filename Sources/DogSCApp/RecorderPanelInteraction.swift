@@ -1,18 +1,28 @@
 import AppKit
 import SwiftUI
 
-/// Native buttons own nearly all of the compact bar. Reserve an explicit
-/// SwiftUI target for the root's WindowDragGesture instead of requiring the
-/// user to find a few pixels between buttons. The shadow remains click-through.
+/// Native buttons own nearly all of the compact bar. Reserve a dedicated,
+/// whisper-quiet 6-dot handle at the trailing edge solely for dragging the
+/// floating bar across Spaces and displays without accidental button clicks.
 struct RecorderDragGrip: View {
+    var height: CGFloat = 36
+    var dotSpacing: CGFloat = 3
+    var dotSize: CGFloat = 2
+    @State private var isHovered = false
+
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: dotSpacing) {
             dots
             dots
         }
-        .foregroundStyle(RecorderStyle.faint)
-        .frame(width: 22, height: 40)
+        .foregroundStyle(isHovered ? RecorderStyle.muted : RecorderStyle.faint.opacity(0.50))
+        .frame(width: 20, height: height)
         .contentShape(Rectangle())
+        .onHover { hovering in
+            withAnimation(RecorderMotion.quick) {
+                isHovered = hovering
+            }
+        }
         .help(appLocalized("拖动录制条"))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(appLocalized("拖动录制条"))
@@ -20,9 +30,9 @@ struct RecorderDragGrip: View {
     }
 
     private var dots: some View {
-        VStack(spacing: 3) {
+        VStack(spacing: dotSpacing) {
             ForEach(0..<3, id: \.self) { _ in
-                Circle().frame(width: 2, height: 2)
+                Circle().frame(width: dotSize, height: dotSize)
             }
         }
     }

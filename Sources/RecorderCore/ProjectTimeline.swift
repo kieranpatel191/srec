@@ -344,6 +344,69 @@ public struct PrimarySegmentAudioOverrides: Codable, Equatable, Sendable {
     }
 }
 
+/// Per-track preview & export bypass state ("小眼睛" / mute toggles on timeline headers).
+/// Disabled tracks keep all authored clips intact on the timeline while suppressing
+/// their visual/audio output in both live canvas preview and final export.
+public struct DisabledTimelineTracks: Codable, Equatable, Sendable {
+    public var subtitles: Bool
+    public var allVisualLayers: Bool
+    public var visualLayers: Set<Int>
+    public var zoom: Bool
+    public var screenMotion: Bool
+    public var cameraMotion: Bool
+    public var mosaics: Bool
+    public var audioLanes: Set<Int>
+
+    public init(
+        subtitles: Bool = false,
+        allVisualLayers: Bool = false,
+        visualLayers: Set<Int> = [],
+        zoom: Bool = false,
+        screenMotion: Bool = false,
+        cameraMotion: Bool = false,
+        mosaics: Bool = false,
+        audioLanes: Set<Int> = []
+    ) {
+        self.subtitles = subtitles
+        self.allVisualLayers = allVisualLayers
+        self.visualLayers = visualLayers
+        self.zoom = zoom
+        self.screenMotion = screenMotion
+        self.cameraMotion = cameraMotion
+        self.mosaics = mosaics
+        self.audioLanes = audioLanes
+    }
+
+    public var isEmpty: Bool {
+        !subtitles && !allVisualLayers && visualLayers.isEmpty
+            && !zoom && !screenMotion && !cameraMotion && !mosaics && audioLanes.isEmpty
+    }
+
+    public func isVisualLayerDisabled(_ layerIndex: Int) -> Bool {
+        allVisualLayers || visualLayers.contains(layerIndex)
+    }
+
+    public func isAudioLaneDisabled(_ lane: Int) -> Bool {
+        audioLanes.contains(lane)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case subtitles, allVisualLayers, visualLayers, zoom, screenMotion, cameraMotion, mosaics, audioLanes
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        subtitles = try c.decodeIfPresent(Bool.self, forKey: .subtitles) ?? false
+        allVisualLayers = try c.decodeIfPresent(Bool.self, forKey: .allVisualLayers) ?? false
+        visualLayers = try c.decodeIfPresent(Set<Int>.self, forKey: .visualLayers) ?? []
+        zoom = try c.decodeIfPresent(Bool.self, forKey: .zoom) ?? false
+        screenMotion = try c.decodeIfPresent(Bool.self, forKey: .screenMotion) ?? false
+        cameraMotion = try c.decodeIfPresent(Bool.self, forKey: .cameraMotion) ?? false
+        mosaics = try c.decodeIfPresent(Bool.self, forKey: .mosaics) ?? false
+        audioLanes = try c.decodeIfPresent(Set<Int>.self, forKey: .audioLanes) ?? []
+    }
+}
+
 /// The single persisted owner of every time-varying project edit.
 public struct ProjectTimeline: Codable, Equatable, Sendable {
     public var sourceSequence: SourceSequence
@@ -360,6 +423,7 @@ public struct ProjectTimeline: Codable, Equatable, Sendable {
     public var subtitleStyle: SubtitleStyle
     /// Project media bin (EDT-054); files are referenced, not copied.
     public var mediaAssets: [MediaAsset]
+    public var disabledTracks: DisabledTimelineTracks
 
     public init(
         sourceSequence: SourceSequence = .fullRecording,
@@ -374,7 +438,8 @@ public struct ProjectTimeline: Codable, Equatable, Sendable {
         videoClips: [VideoClip] = [],
         subtitleCues: [SubtitleCue] = [],
         subtitleStyle: SubtitleStyle = SubtitleStyle(),
-        mediaAssets: [MediaAsset] = []
+        mediaAssets: [MediaAsset] = [],
+        disabledTracks: DisabledTimelineTracks = .init()
     ) {
         self.sourceSequence = sourceSequence
         self.primarySegmentAudioOverrides = primarySegmentAudioOverrides
@@ -389,6 +454,7 @@ public struct ProjectTimeline: Codable, Equatable, Sendable {
         self.subtitleCues = subtitleCues
         self.subtitleStyle = subtitleStyle
         self.mediaAssets = mediaAssets
+        self.disabledTracks = disabledTracks
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -405,6 +471,7 @@ public struct ProjectTimeline: Codable, Equatable, Sendable {
         case subtitleCues
         case subtitleStyle
         case mediaAssets
+        case disabledTracks
     }
 
     public init(from decoder: any Decoder) throws {
@@ -446,6 +513,33 @@ public struct ProjectTimeline: Codable, Equatable, Sendable {
         subtitleCues = try container.decodeIfPresent([SubtitleCue].self, forKey: .subtitleCues) ?? []
         subtitleStyle = try container.decodeIfPresent(SubtitleStyle.self, forKey: .subtitleStyle) ?? SubtitleStyle()
         mediaAssets = try container.decodeIfPresent([MediaAsset].self, forKey: .mediaAssets) ?? []
+        disabledTracks = try container.decodeIfPresent(DisabledTimelineTracks.self, forKey: .disabledTracks) ?? .init()
+    }
+}
+
+public extension ProjectTimeline {
+    var activeZoomClips: [ZoomAnimationClip] { disabledTracks.zoom ? [] : zoomClips }
+    var activeScreenMotionClips: [ScreenMotionClip] { disabledTracks.screenMotion ? [] : screenMotionClips }
+    var activeCameraMotionClips: [CameraMotionClip] { disabledTracks.cameraMotion ? [] : cameraMotionClips }
+    var activeMosaicClips: [MosaicClip] { disabledTracks.mosaics ? [] : mosaicClips }
+    var activeSubtitleCues: [SubtitleCue] { disabledTracks.subtitles ? [] : subtitleCues }
+
+    var activeStickerClips: [StickerClip] {
+        guard !disabledTracks.allVisualLayers else { return [] }
+        guard !disabledTracks.visualLayers.isEmpty else { return stickerClips }
+        return stickerClips.filter { !disabledTracks.visualLayers.contains($0.layerIndex) }
+    }
+
+    var activeAnimationClips: [AnimationClip] {
+        guard !disabledTracks.allVisualLayers else { return [] }
+        guard !disabledTracks.visualLayers.isEmpty else { return animationClips }
+        return animationClips.filter { !disabledTracks.visualLayers.contains($0.layerIndex) }
+    }
+
+    var activeVideoClips: [VideoClip] {
+        guard !disabledTracks.allVisualLayers else { return [] }
+        guard !disabledTracks.visualLayers.isEmpty else { return videoClips }
+        return videoClips.filter { !disabledTracks.visualLayers.contains($0.layerIndex) }
     }
 }
 

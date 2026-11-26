@@ -45,7 +45,7 @@ final class ProjectManagerWindow {
         }
         guard trashTargets.isEmpty else { return }
         let host = NSHostingController(rootView: ProjectManagerView(model: model))
-        let panel = window ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 425),
+        let panel = window ?? EscapeDismissibleWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 425),
                                       styleMask: [.titled, .closable, .resizable, .miniaturizable],
                                       backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false

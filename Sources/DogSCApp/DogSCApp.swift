@@ -85,9 +85,10 @@ private struct SRECSettingsScene: Scene {
                 Button(appLocalized("显示 / 隐藏检查器")) {
                     EditorMenuBridge.shared.toggleInspectorRequest.send()
                 }
+                .keyboardShortcut("r", modifiers: [.command, .option])
                 Toggle(appLocalized("在预览中显示录制名称"), isOn: $showsRecordingName)
 
-                Button(appLocalized("让 AI 修改…")) {
+                Button(appLocalized("画布圈选精修…")) {
                     EditorMenuBridge.shared.quickPromptRequest.send()
                 }
                 .keyboardShortcut("k", modifiers: .command)
@@ -307,6 +308,7 @@ struct RecorderPhaseProgressView: View {
             if let cancel {
                 Button(appLocalized("取消"), action: cancel)
                     .buttonStyle(.plain)
+                    .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("recorder.preparing.cancel")
             }
         }
@@ -484,6 +486,7 @@ enum WindowCoordinator {
             phase, isSelectingSource: model.captureSetup.isPresentingSelection,
             relativeTo: recorderPanelController.window
         )
+        NotchTeleprompterController.shared.handlePhaseTransition(to: phase)
     }
 
     private static func showEditor(model: AppModel) {
@@ -638,15 +641,76 @@ enum WindowCoordinator {
         model?.openProjectPicker()
     }
 
+    static func openProjectManagerFromMenu() {
+        guard let model else { return }
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        ProjectManagerWindow.shared.show(model)
+    }
+
+    static var isSetupBarMinimized: Bool {
+        recorderPanelController?.isMinimizedByUser ?? false
+    }
+
+    static func minimizeSetupBar() {
+        recorderPanelController?.minimizeSetupBar()
+        if model?.phase == .setup {
+            model?.cameraPreviewController.hide()
+            CameraBeautyStudioWindowController.shared.close()
+        }
+    }
+
+    static func restoreMinimizedSetupCompanionWindows() {
+        guard let model, model.phase == .setup else { return }
+        refreshCameraPreviewVisibility()
+    }
+
+    static func openEditorFromSetupBar() {
+        guard let model else { return }
+        RecorderPopoverPresenter.shared.dismiss()
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        model.openEditorFromSetupBar()
+    }
+
+    static var canNavigateProjects: Bool {
+        guard let phase = model?.phase else { return false }
+        return phase != .preparing && phase != .finishing
+    }
+
+    static var canStartOrReturnToRecorder: Bool {
+        guard let phase = model?.phase else { return false }
+        return phase == .editor || phase == .setup
+    }
+
+    static func returnToRecorderOrNewTake() {
+        if let editor = activeEditorModel {
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            editor.requestCloseProject()
+        } else {
+            recorderPanelController?.bringToFront()
+        }
+    }
+
     static func refreshCapturePreferences() {
         guard let model, model.phase == .setup else { return }
         model.applyCapturePreferences()
     }
 
     static func refreshCameraPreviewVisibility() {
-        guard let model, model.configuration.recordsCamera else { return }
-        if AppPreferences.showsRecordingCameraPreview && model.cameraRuntimeFormat != nil {
-            model.cameraPreviewController.showPreview()
+        guard let model, model.configuration.recordsCamera else {
+            model?.cameraPreviewController.hide()
+            return
+        }
+        if model.phase == .setup && isSetupBarMinimized {
+            model.cameraPreviewController.hide()
+            return
+        }
+        model.cameraPreviewController.setLensHUDAllowed(model.phase == .setup)
+        if AppPreferences.showsRecordingCameraPreview {
+            if model.cameraRuntimeFormat != nil {
+                model.cameraPreviewController.showPreview()
+            } else if let name = model.configuration.cameraDeviceName {
+                model.cameraPreviewController.showConnecting(deviceName: name)
+            }
         } else {
             model.cameraPreviewController.hide()
         }

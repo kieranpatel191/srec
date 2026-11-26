@@ -28,10 +28,10 @@ final class EditorCanvasPlaybackTrackCache {
     private var stickerTrack: StickerTransitionTrack
 
     init(project: RecorderProject) {
-        zoomClips = project.zoomAnimations
-        screenClips = project.timeline.screenMotionClips
-        cameraClips = project.timeline.cameraMotionClips
-        stickerClips = project.timeline.stickerClips
+        zoomClips = project.timeline.activeZoomClips
+        screenClips = project.timeline.activeScreenMotionClips
+        cameraClips = project.timeline.activeCameraMotionClips
+        stickerClips = project.timeline.activeStickerClips
         zoomTrack = ZoomAnimationTrack(zoomClips)
         screenMotionTrack = ScreenMotionTrack(screenClips)
         cameraMotionTrack = CameraMotionTrack(cameraClips)
@@ -39,21 +39,25 @@ final class EditorCanvasPlaybackTrackCache {
     }
 
     func tracks(for project: RecorderProject, outputDuration: TimeInterval) -> EditorCanvasPlaybackTracks {
-        if zoomClips != project.zoomAnimations || self.outputDuration != outputDuration {
+        let nextZoom = project.timeline.activeZoomClips
+        let nextScreen = project.timeline.activeScreenMotionClips
+        let nextCamera = project.timeline.activeCameraMotionClips
+        let nextStickers = project.timeline.activeStickerClips
+        if zoomClips != nextZoom || self.outputDuration != outputDuration {
             self.outputDuration = outputDuration
-            zoomClips = project.zoomAnimations
+            zoomClips = nextZoom
             zoomTrack = ZoomAnimationTrack(zoomClips, outputDuration: outputDuration)
         }
-        if screenClips != project.timeline.screenMotionClips {
-            screenClips = project.timeline.screenMotionClips
+        if screenClips != nextScreen {
+            screenClips = nextScreen
             screenMotionTrack = ScreenMotionTrack(screenClips)
         }
-        if cameraClips != project.timeline.cameraMotionClips {
-            cameraClips = project.timeline.cameraMotionClips
+        if cameraClips != nextCamera {
+            cameraClips = nextCamera
             cameraMotionTrack = CameraMotionTrack(cameraClips)
         }
-        if stickerClips != project.timeline.stickerClips {
-            stickerClips = project.timeline.stickerClips
+        if stickerClips != nextStickers {
+            stickerClips = nextStickers
             stickerTrack = StickerTransitionTrack(stickerClips)
         }
         return EditorCanvasPlaybackTracks(

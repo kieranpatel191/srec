@@ -74,10 +74,31 @@ final class EditorMenuBridge: NSObject, NSMenuItemValidation {
         if !mainMenu.items.contains(where: { $0.identifier == fileMenuIdentifier }) {
             let fileMenu = NSMenu(title: appLocalized("文件"))
             fileMenu.addItem(makeItem(
+                title: "新建录制",
+                action: #selector(newRecordingFromMenu(_:)),
+                keyEquivalent: "n"
+            ))
+            fileMenu.addItem(makeItem(
                 title: "打开项目…",
                 action: #selector(openProjectFromMenu(_:)),
                 keyEquivalent: "o"
             ))
+            fileMenu.addItem(makeItem(
+                title: "项目管理…",
+                action: #selector(openProjectManagerFromMenu(_:)),
+                keyEquivalent: "o",
+                modifiers: [.command, .shift]
+            ))
+            fileMenu.addItem(.separator())
+            let closeItem = NSMenuItem(
+                title: appLocalized("关闭窗口"),
+                action: #selector(NSWindow.performClose(_:)),
+                keyEquivalent: "w"
+            )
+            closeItem.keyEquivalentModifierMask = [.command]
+            closeItem.target = nil
+            fileMenu.addItem(closeItem)
+            fileMenu.addItem(.separator())
             fileMenu.addItem(makeItem(
                 title: "导出成片…",
                 action: #selector(exportFromMenu(_:)),
@@ -92,8 +113,17 @@ final class EditorMenuBridge: NSObject, NSMenuItemValidation {
             root.title = appLocalized("文件")
             root.submenu?.title = root.title
             root.submenu?.items.first(where: {
+                $0.action == #selector(newRecordingFromMenu(_:))
+            })?.title = appLocalized("新建录制")
+            root.submenu?.items.first(where: {
                 $0.action == #selector(openProjectFromMenu(_:))
             })?.title = appLocalized("打开项目…")
+            root.submenu?.items.first(where: {
+                $0.action == #selector(openProjectManagerFromMenu(_:))
+            })?.title = appLocalized("项目管理…")
+            root.submenu?.items.first(where: {
+                $0.action == #selector(NSWindow.performClose(_:))
+            })?.title = appLocalized(isEditorActive ? "关闭当前项目" : "关闭窗口")
             root.submenu?.items.first(where: {
                 $0.action == #selector(exportFromMenu(_:))
             })?.title = appLocalized("导出成片…")
@@ -105,7 +135,7 @@ final class EditorMenuBridge: NSObject, NSMenuItemValidation {
             } else {
                 let item = makeItem(title: "导入录屏项目…", action: action, keyEquivalent: "i")
                 item.keyEquivalentModifierMask = [.command, .option]
-                fileMenu.insertItem(item, at: min(1, fileMenu.items.count))
+                fileMenu.insertItem(item, at: min(2, fileMenu.items.count))
             }
         }
         installEditItems(in: mainMenu)
@@ -121,13 +151,19 @@ final class EditorMenuBridge: NSObject, NSMenuItemValidation {
     func setEditorMenuItemsVisible(_ isVisible: Bool) {
         guard let mainMenu = NSApplication.shared.mainMenu else { return }
 
+        // Keep Edit and Window menus permanently visible in every phase so
+        // ⌘A / ⌘C / ⌘X / ⌘V / ⌘Z work in Settings, API Key sheets, popovers,
+        // Teleprompter, and Project Manager even when no editor window is open!
         mainMenu.items.first(where: {
             $0.identifier == editMenuIdentifier
-        })?.isHidden = !isVisible
+        })?.isHidden = false
 
         if let fileMenu = mainMenu.items.first(where: {
             $0.identifier == fileMenuIdentifier
         })?.submenu {
+            fileMenu.items.first(where: {
+                $0.action == #selector(NSWindow.performClose(_:))
+            })?.title = appLocalized(isVisible ? "关闭当前项目" : "关闭窗口")
             fileMenu.items.first(where: {
                 $0.action == #selector(exportFromMenu(_:))
             })?.isHidden = !isVisible
@@ -157,9 +193,8 @@ final class EditorMenuBridge: NSObject, NSMenuItemValidation {
         if let windowsMenu = NSApplication.shared.windowsMenu {
             mainMenu.items.first(where: {
                 $0.submenu === windowsMenu
-            })?.isHidden = !isVisible
+            })?.isHidden = false
         }
-
     }
 
     /// The app does not ship an Apple Help Book. Leaving SwiftUI's generated
@@ -319,8 +354,16 @@ final class EditorMenuBridge: NSObject, NSMenuItemValidation {
         return item
     }
 
+    @objc private func newRecordingFromMenu(_ sender: NSMenuItem) {
+        WindowCoordinator.returnToRecorderOrNewTake()
+    }
+
     @objc private func openProjectFromMenu(_ sender: NSMenuItem) {
         WindowCoordinator.openProjectFromMenu()
+    }
+
+    @objc private func openProjectManagerFromMenu(_ sender: NSMenuItem) {
+        WindowCoordinator.openProjectManagerFromMenu()
     }
 
     @objc private func importRecordingFromMenu(_ sender: NSMenuItem) { importRecordingRequest.send() }
@@ -387,8 +430,10 @@ final class EditorMenuBridge: NSObject, NSMenuItemValidation {
             return editorUndoManager?.canRedo ?? false
         case #selector(exportFromMenu(_:)), #selector(importRecordingFromMenu(_:)):
             return isEditorActive
-        case #selector(openProjectFromMenu(_:)):
-            return true
+        case #selector(newRecordingFromMenu(_:)):
+            return WindowCoordinator.canStartOrReturnToRecorder
+        case #selector(openProjectFromMenu(_:)), #selector(openProjectManagerFromMenu(_:)):
+            return WindowCoordinator.canNavigateProjects
         default:
             return true
         }

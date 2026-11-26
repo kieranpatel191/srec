@@ -746,9 +746,17 @@ public enum FrameSceneEvaluator {
             project.media = source.media
         }
         let sampleTime = time.isFinite ? max(time, 0) : 0
-        let resolvedZoomTrack = zoomTrack?.bounded(to: outputDuration)
-            ?? ZoomAnimationTrack(project.zoomAnimations, outputDuration: outputDuration)
-        let resolvedScreenTrack = screenMotionTrack ?? ScreenMotionTrack(project.timeline.screenMotionClips)
+        let disabled = project.timeline.disabledTracks
+        let resolvedZoomTrack = disabled.zoom
+            ? ZoomAnimationTrack([], outputDuration: outputDuration)
+            : (zoomTrack?.bounded(to: outputDuration)
+                ?? ZoomAnimationTrack(project.timeline.activeZoomClips, outputDuration: outputDuration))
+        let resolvedScreenTrack = disabled.screenMotion
+            ? ScreenMotionTrack([])
+            : (screenMotionTrack ?? ScreenMotionTrack(project.timeline.activeScreenMotionClips))
+        let resolvedCameraMotionTrack: CameraMotionTrack? = disabled.cameraMotion
+            ? CameraMotionTrack([])
+            : cameraMotionTrack
         let activeZoomClip = resolvedZoomTrack.activeClip(at: sampleTime)
         let activeAutomaticClip = activeZoomClip.flatMap {
             $0.origin == .automatic ? $0 : nil
@@ -799,13 +807,13 @@ public enum FrameSceneEvaluator {
             reanchorAutomaticEntry: reanchorsAtCut,
             zoomTrack: resolvedZoomTrack,
             screenMotionTrack: resolvedScreenTrack,
-            cameraMotionTrack: cameraMotionTrack,
+            cameraMotionTrack: resolvedCameraMotionTrack,
             cameraMotionBase: cameraBase
         )
         // The opening roster must remain stable for its whole duration. Using
         // the current frame's active clips made every earlier element change
         // delay and duration when a sticker or camera appeared mid-opening.
-        let hasOpeningSticker = project.timeline.stickerClips.contains {
+        let hasOpeningSticker = project.timeline.activeStickerClips.contains {
             $0.timing.startTime <= 0.000_1 && $0.timing.endTime > 0.000_1
         }
         // A camera size measured on another recording's segment says nothing
@@ -881,7 +889,7 @@ public enum FrameSceneEvaluator {
             perspective: screenGeometry.perspective,
             anchor: projectionAnchor
         )
-        let activeMosaics: [FrameMosaicScene] = project.timeline.mosaicClips.compactMap { clip in
+        let activeMosaics: [FrameMosaicScene] = project.timeline.activeMosaicClips.compactMap { clip in
             guard clip.timing.contains(sampleTime) else { return nil }
             return FrameMosaicScene(
                 sourceRect: clip.sourceRect,
@@ -972,8 +980,15 @@ public enum FrameSceneEvaluator {
             screen: screen,
             canvasSize: CompositionSize(width: width, height: height)
         )
+        let resolvedStickerTrack: StickerTransitionTrack = if disabled.allVisualLayers {
+            StickerTransitionTrack([])
+        } else if !disabled.visualLayers.isEmpty {
+            StickerTransitionTrack(project.timeline.activeStickerClips)
+        } else {
+            stickerTrack ?? StickerTransitionTrack(project.timeline.stickerClips)
+        }
         let stickerSample = stickerScenes(
-            stickerTrack ?? StickerTransitionTrack(project.timeline.stickerClips),
+            resolvedStickerTrack,
             at: sampleTime,
             suppressesInitialEntry: project.openingSequence.isEnabled
                 && project.openingSequence.includedElements.contains(.stickers)
@@ -1004,13 +1019,13 @@ public enum FrameSceneEvaluator {
         if screen.focusEffect != nil || activeMosaics.contains(where: { $0.style == .spotlight }) {
             order.append(.spotlight)
         }
-        let videos = project.timeline.videoClips
+        let videos = project.timeline.activeVideoClips
             .filter { $0.timing.contains(sampleTime) && $0.opacity > 0 }
             .sorted { $0.layerIndex == $1.layerIndex ? $0.id.uuidString < $1.id.uuidString : $0.layerIndex < $1.layerIndex }
             .map { FrameVideoScene(clip: $0, at: sampleTime) }
         if !videos.isEmpty { order.append(.videos) }
         if !stickers.isEmpty { order.append(.stickers) }
-        let animations = project.timeline.animationClips
+        let animations = project.timeline.activeAnimationClips
             .filter { $0.timing.contains(sampleTime) && $0.opacity > 0 }
             .sorted { $0.layerIndex == $1.layerIndex ? $0.id.uuidString < $1.id.uuidString : $0.layerIndex < $1.layerIndex }
             .map { FrameAnimationScene(clip: $0, at: sampleTime) }
@@ -1018,7 +1033,7 @@ public enum FrameSceneEvaluator {
         if camera != nil, camera?.opacity ?? 0 > 0 { order.append(.camera) }
         let pointerBottomConflict = project.timeline.subtitleStyle.autoAvoidBottomActivity
             && (cursor.map { ($0.layout.pointer.y / max(height, 1)) >= 0.76 } ?? false)
-        let subtitle = project.timeline.subtitleCues
+        let subtitle = project.timeline.activeSubtitleCues
             .first { $0.timing.contains(sampleTime) && !$0.text.isEmpty }
             .map {
                 FrameSubtitleScene(

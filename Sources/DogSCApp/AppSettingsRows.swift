@@ -74,8 +74,8 @@ struct SettingsRow<Control: View>: View {
                     Text(appLocalized(detail))
                         .font(.appUI(size: 12.5))
                         .foregroundStyle(EditorTheme.tertiaryText)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 12)

@@ -45,8 +45,8 @@ extension CanvasPreview {
         )
         let baseProject = overlayAuthoringProject(at: playbackTime, stickerTrack: tracks.stickers)
         let evaluatedProject = baseProject.sceneProject(atOutputTime: playbackTime)
-        let stickerTrack = evaluatedProject.timeline.stickerClips == project.timeline.stickerClips
-            ? tracks.stickers : StickerTransitionTrack(evaluatedProject.timeline.stickerClips)
+        let stickerTrack = evaluatedProject.timeline.activeStickerClips == project.timeline.activeStickerClips
+            ? tracks.stickers : StickerTransitionTrack(evaluatedProject.timeline.activeStickerClips)
         let mediaPlan = mediaSession.mediaPlan
         let recordingGeometry = mediaSession.prepared?.recordingGeometry ?? [:]
         let transitions = mediaPlan.map { RecordingAspectTransitions(primary: $0.primary,

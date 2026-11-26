@@ -417,6 +417,9 @@ extension EditorTimelineView {
             for i in timeline.stickerClips.indices { timeline.stickerClips[i].layerIndex = swap(timeline.stickerClips[i].layerIndex) }
             for i in timeline.animationClips.indices { timeline.animationClips[i].layerIndex = swap(timeline.animationClips[i].layerIndex) }
             for i in timeline.videoClips.indices { timeline.videoClips[i].layerIndex = swap(timeline.videoClips[i].layerIndex) }
+            if !timeline.disabledTracks.visualLayers.isEmpty {
+                timeline.disabledTracks.visualLayers = Set(timeline.disabledTracks.visualLayers.map(swap))
+            }
         }
     }
 

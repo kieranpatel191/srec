@@ -269,6 +269,7 @@ struct RecorderActionTrigger: NSViewRepresentable {
     @Environment(\.locale) private var locale
     let action: () -> Void
     let accessibilityLabel: String
+    var toolTip: String? = nil
     var isEnabled = true
     var accessibilityIdentifier: String? = nil
     var cornerRadius: CGFloat = 10
@@ -293,6 +294,8 @@ struct RecorderActionTrigger: NSViewRepresentable {
         button.hoverCornerRadius = cornerRadius
         button.hoverHighlightOpacity = highlightOpacity
         button.isEnabled = isEnabled
+        let resolvedTip = appLocalized(toolTip ?? accessibilityLabel)
+        button.toolTip = resolvedTip
         button.setAccessibilityLabel(appLocalized(accessibilityLabel))
         button.setAccessibilityIdentifier(accessibilityIdentifier)
         button.identifier = accessibilityIdentifier.map {
@@ -309,6 +312,7 @@ struct RecorderActionTrigger: NSViewRepresentable {
         nsView.hoverCornerRadius = cornerRadius
         nsView.hoverHighlightOpacity = highlightOpacity
         nsView.isEnabled = isEnabled
+        nsView.toolTip = appLocalized(toolTip ?? accessibilityLabel)
         nsView.setAccessibilityLabel(appLocalized(accessibilityLabel))
         nsView.setAccessibilityIdentifier(accessibilityIdentifier)
         nsView.identifier = accessibilityIdentifier.map {

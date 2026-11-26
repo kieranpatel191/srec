@@ -651,6 +651,7 @@ private final class WindowSelectionOverlayView: NSView {
     private let separator = NSView()
     private let cancelButton = CaptureSelectionNativeButton()
     private let startButton = CaptureSelectionNativeButton()
+    private let quickCancelPill = CaptureSelectionNativeButton()
     private var cutoutFrame: CGRect?
     private var windowIdentity: UInt32?
     private var showsControls = false
@@ -720,11 +721,27 @@ private final class WindowSelectionOverlayView: NSView {
         startButton.captureKeyboardFocusColor = RecorderStyle.chromeNSColor.withAlphaComponent(0.65)
         startButton.layer?.backgroundColor = captureSelectionPlatinumNSColor.cgColor
         startButton.action = #selector(startRecording(_:))
+
+        quickCancelPill.isBordered = false
+        quickCancelPill.focusRingType = .none
+        quickCancelPill.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        quickCancelPill.wantsLayer = true
+        quickCancelPill.layer?.cornerRadius = 18
+        quickCancelPill.layer?.backgroundColor = captureSelectionSurfaceNSColor.cgColor
+        quickCancelPill.layer?.borderWidth = 1
+        quickCancelPill.layer?.borderColor = RecorderStyle.chromeNSColor.withAlphaComponent(0.14).cgColor
+        quickCancelPill.contentTintColor = captureSelectionInkNSColor
+        quickCancelPill.title = appLocalized("点击要录制的窗口  ·  取消 esc")
+        quickCancelPill.target = self
+        quickCancelPill.action = #selector(cancelAnytime(_:))
+        addSubview(quickCancelPill)
+
         languageBinding = AppLanguageBinding { [weak self] in self?.refreshLanguage() }
     }
 
     private func refreshLanguage() {
         cancelButton.title = appLocalized("取消")
+        quickCancelPill.title = appLocalized("点击要录制的窗口  ·  取消 esc")
         checkmark.image?.accessibilityDescription = appLocalized("已选择")
         updateStartAppearance()
     }
@@ -777,6 +794,8 @@ private final class WindowSelectionOverlayView: NSView {
             else { detailLabel.stringValue = size }
         }
         cancelButton.isEnabled = self.showsControls
+        quickCancelPill.isHidden = self.showsControls || recordingHighlight
+        quickCancelPill.isEnabled = !self.showsControls && !recordingHighlight
         startButton.isEnabled = selectionLocked && self.showsControls
         startButton.alphaValue = 1
         updateStartAppearance()
@@ -812,6 +831,9 @@ private final class WindowSelectionOverlayView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard acceptsSelectionInput, !recordingHighlight else { return nil }
+        if !quickCancelPill.isHidden, quickCancelPill.frame.contains(point) {
+            return quickCancelPill
+        }
         guard showsControls else { return self }
         let visibleFrame = cardTransition.visibleFrame(of: card)
         guard visibleFrame.contains(point) else { return self }
@@ -832,6 +854,14 @@ private final class WindowSelectionOverlayView: NSView {
     override func layout() {
         super.layout()
         updateSelectionMask()
+        let pillWidth: CGFloat = 228
+        let pillHeight: CGFloat = 36
+        quickCancelPill.frame = CGRect(
+            x: floor((bounds.width - pillWidth) / 2),
+            y: max(bounds.minY + 24, bounds.maxY - 68),
+            width: pillWidth,
+            height: pillHeight
+        )
         guard let target = cutoutFrame, showsControls else {
             cardTransition.hide(card)
             return
@@ -849,6 +879,10 @@ private final class WindowSelectionOverlayView: NSView {
     }
     @objc private func cancelSelection(_ sender: Any?) {
         guard acceptsSelectionInput, showsControls else { return }
+        onCancel?()
+    }
+    @objc private func cancelAnytime(_ sender: Any?) {
+        guard acceptsSelectionInput, !recordingHighlight else { return }
         onCancel?()
     }
 

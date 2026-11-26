@@ -187,29 +187,6 @@ struct RecorderInputPopover: View {
                     beautyPresetButton(.natural)
                     beautyPresetButton(.cameraReady)
                 }
-                HStack(spacing: 4) {
-                    Text(String(
-                        format: appLocalized("当前：%@%@ · 每次录像自动沿用"),
-                        model.recordingCameraBeautyPreset.label,
-                        model.isActiveBeautyModeCustomized ? "（已存你的专属微调）" : ""
-                    ))
-                    .font(.appUI(size: 10))
-                    .foregroundStyle(RecorderStyle.faint)
-                    .lineLimit(1)
-                }
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(cameraBeautyDiagnosticsColor)
-                        .frame(width: 6, height: 6)
-                    Text(model.cameraBeautyDiagnostics.detail)
-                        .font(.appUI(size: 10, weight: .medium))
-                        .foregroundStyle(RecorderStyle.faint)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(appLocalized("美颜分析状态"))
-                .accessibilityValue(appLocalized(model.cameraBeautyDiagnostics.detail))
 
                 beautySlider("磨皮", value: $model.recordingCameraBeauty.smoothing)
                 beautySlider("美白", value: $model.recordingCameraBeauty.whitening)
@@ -224,11 +201,12 @@ struct RecorderInputPopover: View {
                 } label: {
                     HStack(spacing: 6) {
                         EditorSymbol("sparkles", size: 11)
-                        Text("打开剪映级美颜工作台（去泪沟 · 五官精雕 · 滤镜 · 整妆）")
-                            .font(.appUI(size: 11, weight: .semibold))
+                        Text("高级美颜与滤镜台…")
+                            .font(.appUI(size: 11.5, weight: .semibold))
                             .lineLimit(1)
                         Spacer(minLength: 0)
-                        EditorSymbol("arrow.up.right", size: 9)
+                        EditorSymbol("chevron.right", size: 9)
+                            .foregroundStyle(RecorderStyle.muted)
                     }
                     .foregroundStyle(RecorderStyle.mediaInk)
                     .padding(.horizontal, 9)
@@ -237,32 +215,7 @@ struct RecorderInputPopover: View {
                 }
                 .buttonStyle(RecorderPlainPressButtonStyle())
                 .accessibilityLabel(appLocalized("打开完整美颜工作台"))
-
-                Button {
-                    withAnimation(RecorderMotion.settle) { expandedBeautyDiagnostics.toggle() }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text("实时跟踪诊断")
-                            .font(.appUI(size: 10, weight: .medium))
-                        Spacer()
-                        EditorSymbol("chevron.down", size: 8)
-                            .rotationEffect(.degrees(expandedBeautyDiagnostics ? 180 : 0))
-                    }
-                    .foregroundStyle(RecorderStyle.muted)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(RecorderPlainPressButtonStyle())
-                if expandedBeautyDiagnostics {
-                    cameraBeautyDiagnosticsPanel
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                }
             } else {
-                HStack {
-                    Text(appLocalized("当前为原始画面，点选模式或打开工作台可提前调好专属滤镜"))
-                        .font(.appUI(size: 11))
-                        .foregroundStyle(RecorderStyle.faint)
-                    Spacer()
-                }
                 Button {
                     RecorderPopoverPresenter.shared.dismissAndPerform {
                         model.openBeautyStudio()
@@ -270,9 +223,11 @@ struct RecorderInputPopover: View {
                 } label: {
                     HStack(spacing: 6) {
                         EditorSymbol("sparkles", size: 11)
-                        Text("提前预设美颜滤镜…")
-                            .font(.appUI(size: 11, weight: .semibold))
+                        Text("高级美颜与滤镜台…")
+                            .font(.appUI(size: 11.5, weight: .semibold))
                         Spacer()
+                        EditorSymbol("chevron.right", size: 9)
+                            .foregroundStyle(RecorderStyle.muted)
                     }
                     .foregroundStyle(RecorderStyle.mediaInk)
                     .padding(.horizontal, 9)
@@ -467,13 +422,11 @@ struct RecorderSavePopover: View {
         RecorderMotion.reduces ? nil : .timingCurve(0.2, 0, 0, 1, duration: 0.24)
     }
     @ObservedObject var model: AppModel
-    @ObservedObject private var memo = RecorderMemoController.shared
-    @ObservedObject private var teleprompter = NotchTeleprompterController.shared
     @State private var expandedQuality = false
     @State private var expandedRecovery = false
     @Namespace private var codecSelection
     var body: some View {
-        RecorderPopoverSurface(width: 300) {
+        RecorderPopoverSurface(width: 292) {
             VStack(alignment: .leading, spacing: 4) {
                 RecorderSaveActionRow(title: model.recordingDestinationName, symbol: "folder.fill") { [model] in
                     model.chooseProjectsFolder()
@@ -549,11 +502,11 @@ struct RecorderSavePopover: View {
                     RecorderSaveToggleRow(title: "隐藏 Dock", symbol: "dock.rectangle", isOn: Binding(get: { model.configuration.hidesDock }, set: { model.setHidesDock($0) }))
                 }
                 rule
-                projectAction("项目管理", symbol: "folder") {
+                projectAction("项目库与导入视频…", symbol: "folder") {
                     ProjectManagerWindow.shared.show(model)
                 }
-                if !model.recentProjects.isEmpty {
-                    projectAction("继续上次项目", symbol: "clock.arrow.circlepath") { model.openMostRecentProject() }
+                projectAction("美颜与滤镜工作台…", symbol: "sparkles") {
+                    model.openBeautyStudio()
                 }
                 if !model.recoverableProjects.isEmpty {
                     RecorderSaveActionRow(title: "恢复中断录制", symbol: "arrow.counterclockwise") {
@@ -586,13 +539,10 @@ struct RecorderSavePopover: View {
                 if !model.captureReadiness.hasScreenRecordingPermission {
                     projectAction("打开录屏权限设置", symbol: "lock.shield") { model.openScreenRecordingSettings() }
                 }
-                RecorderSaveActionRow(title: teleprompter.isVisible ? "收起刘海隐形提词器" : "打开刘海隐形提词器", symbol: "text.viewfinder", showsChevron: false) {
-                    RecorderPopoverPresenter.shared.dismissAndPerform { NotchTeleprompterController.shared.toggle() }
-                }
-                RecorderSaveActionRow(title: memo.isVisible ? "收起备忘录" : "打开备忘录", symbol: "text.alignleft", showsChevron: false) {
-                    RecorderPopoverPresenter.shared.dismissAndPerform { WindowCoordinator.toggleRecorderMemo() }
-                }
                 rule
+                projectAction("偏好设置…", symbol: "gearshape") {
+                    AppSettingsWindowController.shared.show()
+                }
                 RecorderSaveActionRow(title: "退出SREC", symbol: "power", showsChevron: false) {
                     RecorderPopoverPresenter.shared.dismissAndPerform { NSApplication.shared.terminate(nil) }
                 }

@@ -2,12 +2,12 @@
 
 | 项目 | 内容 |
 | :--- | :--- |
-| 文档版本 | 2.0（工程正式实施基线） |
-| 制定日期 | 2026-11-25 |
+| 文档版本 | 2.1（`0.20.0` 阶段性封版基线） |
+| 制定日期 | 2026-11-26 |
 | 起始安全基线 | `0.15.3`（build `153`，提交 `d0a810d`） |
-| 备份分支与回滚标签 | 分支 `backup/srec-0.15.3-before-director-overhaul` · 标签 `srec-0.15.3-before-director-overhaul` |
-| 本机签名回滚包 | `/Users/fengyang-macbook-m2max/Applications/SREC-0.15.3-build-153-before-director-overhaul.app` |
-| 交付范围 | 连续交付 `0.16.0` → `0.17.0` → `0.18.0` → `0.19.0` 四个完整工程级版本 |
+| 备份分支与回滚标签 | `backup/srec-0.15.3-before-director-overhaul` · `backup/srec-0.20.0-stage-milestone` · `srec-0.20.0-porcelain-director-milestone` |
+| 本机签名回滚包 | `/Users/fengyang-macbook-m2max/Applications/SREC-0.15.3-build-153-before-director-overhaul.app` · `/Users/fengyang-macbook-m2max/Applications/SREC-0.20.0-build-200-milestone.app` |
+| 交付范围 | 连续交付 `0.16.0` → `0.17.0` → `0.18.0` → `0.19.0` → `0.20.0` 五个完整工程级里程碑 |
 
 ---
 
@@ -76,11 +76,19 @@ SREC 的核心竞争力在于**将专业录屏、Lumina 478 点实时美颜、�
 - `TranscriptStrikeEditorView`：逐字文稿流划词即剪片（点击划除或恢复语句，自动联动主轨无缝裁剪与 `⌘Z` 撤销）。
 - `SmartVerticalReframer`：横屏工程一键智能重构图为 `9:16` / `3:4` 竖屏成片（上方屏幕跟随鼠标平移构图 + 下方美颜讲者 + 中部律动字幕）。
 
+### 3.7 工业级极简交互重构、极简灵动岛提词器 2.0 与专业剪辑细节闭环（0.20.0）
+- **白瓷极简录制导航栏（`RecorderSetupSurface`）**：去胶囊化纯文字自适应范围下拉（`显示器 ⌄`）、三层墨色秩序、原版无死区麦克风弹簧微颤声波环、开启态 2.8s 浅雾慢呼吸背光、细线无框剪刀一键进剪辑台，以及右侧微缩窗口控制脊（最小化 `—` 叠于 6 点拖拽把手上方）。
+- **摄像头浮窗就地操控与持久状态机（`CameraPreviewWindow` + `AppPreferences`）**：首次安装默认关闭，跨启动精准记忆摄像头开关与首选设备，最小化导航栏同步收起/恢复摄像头预览与美颜窗；准备态悬停浮现微胶囊（一键循环圆/方/原画幅、水平镜像、自然美颜），录制态自动锁死隐藏，双击画面中心即刻关闭摄像头。
+- **极简灵动岛提词器 2.0 与统一 AI 复用（`NotchTeleprompterController` + `TeleprompterAIService`）**：默认极简无框模式（鼠标移开隐藏全部按钮与外框），右上角百分比胶囊支持按住左右搓动 `10%–96%` 透明度及展开字号/跟读设置卡；内置黑曜石三态工作台（`逐字稿` 一键粘贴/可撤回清空 + `[👉 屏幕动作]` 跟读自动跳过、`提纲卡片`、`贝塞尔交互思维导图`），直接复用 SREC 全局 `AgentChatModel` 已配置的同一大模型（零重复模型配置）。
+- **NLE 全轨道「小眼睛」预览旁路与批量删改（`DisabledTimelineTracks` + `EditorMediaSelection`）**：`ProjectTimeline.disabledTracks` 贯通实时画布预览、音频混音、导出管线与 Agent 快照；字幕面板与媒体库均支持复选批量模式、`⇧+Click` 连续区间多选与单步 `⌘Z` 可撤销批量删除。
+- **全局进出闭环与快捷键一致性（`EscapeDismissibleWindow` + `EditorMenuBridge`）**：非剪辑态保留系统 `Edit` / `Window` 菜单确保浮动面板 `⌘V` 粘贴生效，全浮动窗口统一支持失焦后 `Esc` 关闭，剪辑台顶栏补齐 `● 新录制`（`⌘N`）与对称右侧检查器开关（`⌥⌘R`）。
+
 ---
 
-## 4. 四阶段推进与验收门禁
+## 4. 五阶段推进与验收门禁
 
 1. **`0.16.0`（build `160`）**：6 套风格 × 10 类全周期组件 + 品牌署名管理库 + 程序化微音效 + 律动避让字幕 + 自动编排与添加菜单全面焕新 → 自动化测试通过 → 提交并打标 `srec-0.16.0-design-system-packaging`。
 2. **`0.17.0`（build `170`）**：Vision 按钮识别 + 口误重说自动消隐与防爆音跳剪掩蔽 + 3D 聚光灯运镜 + 灵动摄像头磁吸避让与叙事切景 → 自动化测试通过 → 提交并打标 `srec-0.17.0-multimodal-ai-director`。
 3. **`0.18.0`（build `180`）**：刘海语音跟读隐形提词器 + 安全快捷键自动键帽侧车 + 二阶弹簧防抖光标 + 录制岛声波防呆灯环 → 自动化测试通过 → 提交并打标 `srec-0.18.0-human-centric-capture`。
-4. **`0.19.0`（build `190`）**：画布圈选 `⌘K` 指哪改哪 + 逐字文稿划词剪片 + 一键 `9:16` 竖屏智能重构图 → 全量测试套件 + 正式签名打包 `.app` + 备份本机安装 + 真机音画与 MCP 状态全链路核验 → 提交并打标 `srec-0.19.0-agi-director-studio`。
+4. **`0.19.0`（build `190`）**：画布圈选 `⌘K` 指哪改哪 + 逐字文稿划词剪片 + 一键 `9:16` 竖屏智能重构图 → 全量测试套件 + 正式签名打包 `.app` → 提交并打标 `srec-0.19.0-agi-director-studio`。
+5. **`0.20.0`（build `200`）**：白瓷极简录制栏 + 摄像头悬停就地操控与开关记忆 + 极简灵动岛提词器 2.0（含思维导图与统一 AI 复用）+ NLE 全轨道小眼睛旁路 + 字幕/素材批量删除 + 全局进出闭环 → 专项与回归测试通过 + 签名打包安装与独立 `.app` 备份 → 提交并建立分支 `backup/srec-0.20.0-stage-milestone` 与标签 `srec-0.20.0-porcelain-director-milestone`。

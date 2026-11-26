@@ -366,6 +366,12 @@ private final class CaptureAreaSelectionView: NSView {
         target: self,
         action: #selector(confirmSelection(_:))
     )
+    private lazy var quickCancelPill = AreaActionButton(
+        title: "取消 esc",
+        primary: false,
+        target: self,
+        action: #selector(cancelSelection(_:))
+    )
     private lazy var presetButtons: [AreaPresetButton] = AspectPreset.allCases.map { preset in
         let button = AreaPresetButton(title: preset.title, symbolName: preset.symbolName)
         button.tag = preset.rawValue
@@ -513,6 +519,7 @@ private final class CaptureAreaSelectionView: NSView {
         confirmButton.keyEquivalent = "\r"
         confirmButton.isEnabled = false
         cancelButton.setAccessibilityHelp(appLocalized("按 Esc 取消区域选择"))
+        addSubview(quickCancelPill)
         confirmButton.setAccessibilityHelp(appLocalized("按 Return 开始录制"))
         [applySizeButton, cancelButton, confirmButton].forEach(controlCard.addSubview)
 
@@ -579,6 +586,7 @@ private final class CaptureAreaSelectionView: NSView {
             prepareForRetirement()
             recordingHighlight = true
             escapeHintCard.isHidden = true
+            quickCancelPill.isHidden = true
             if !controlCard.isHidden {
                 controlCardTransition.show(controlCard, at: controlCard.frame)
                 controlCardTransition.hide(controlCard)
@@ -590,6 +598,9 @@ private final class CaptureAreaSelectionView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard acceptsSelectionInput else { return nil }
+        if !quickCancelPill.isHidden, quickCancelPill.frame.contains(point) {
+            return quickCancelPill
+        }
         let visibleFrame = controlCardTransition.visibleFrame(of: controlCard)
         if !controlCard.isHidden, visibleFrame.contains(point) {
             return controlCard.hitTest(CGPoint(
@@ -758,6 +769,17 @@ private final class CaptureAreaSelectionView: NSView {
         escapeHintCard.layer?.cornerCurve = .continuous
         escapeHintContent.frame = escapeHintCard.bounds
         escapeHintContent.interfaceScale = scale
+
+        quickCancelPill.isHidden = ready || recordingHighlight
+        quickCancelPill.updateScale(scale)
+        let pillWidth: CGFloat = 96 * scale
+        let pillHeight: CGFloat = 36 * scale
+        quickCancelPill.frame = CGRect(
+            x: floor(available.midX - pillWidth / 2),
+            y: max(available.minY + 16 * scale, available.maxY - pillHeight - 18 * scale),
+            width: pillWidth,
+            height: pillHeight
+        )
     }
 
     override func mouseDown(with event: NSEvent) {

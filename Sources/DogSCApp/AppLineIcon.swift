@@ -18,12 +18,12 @@ struct AppLineIcon: View {
         case waveform, eye, eyeOff, fit, grid, crop, layout, film
         // Editor glyphs that used to fall back to system symbols.
         case magnet, clock, cube, link, photoAdd, paste, expand, aspect, target, move
-        case pin, speed, drop, halfCircle, bookmark, swap, speakerOff, cameraOff
+        case pin, speed, drop, halfCircle, bookmark, swap, speakerOff, cameraOff, microphoneOff
         case search, noSymbol, chevronLeft, chevronUp, noFrame, portrait, arrowRight
         case arrowUpLeft, arrowDownRight, deleteLeft, deleteRight, list, presets
         // EDT-078 additions.
         case ellipsis, sidebar, star, starFilled, export, wand, clear, text, image
-        case shape, line, subtitle, select, spotlight, duplicate, radius, rotate, note, stack, eyedropper, keyboard, editorLayout, lens, overlayStack, regionBlur
+        case shape, line, subtitle, select, spotlight, duplicate, radius, rotate, note, stack, eyedropper, keyboard, editorLayout, lens, overlayStack, regionBlur, teleprompter
     }
 
     let kind: Kind
@@ -141,7 +141,9 @@ struct AppLineIcon: View {
             case .pencil:
                 closed([(12.5, 4.5), (15.5, 7.5), (8, 15), (5, 15), (5, 12)]); line([(11, 6), (14, 9)])
             case .scissors:
-                circle(6, 14.5, 2.5); circle(14, 14.5, 2.5); line([(7.6, 12.6), (14, 3.5)]); line([(12.4, 12.6), (6, 3.5)])
+                circle(6.3, 14.2, 2.1); circle(13.7, 14.2, 2.1); line([(7.8, 12.5), (13.8, 4.3)]); line([(12.2, 12.5), (6.2, 4.3)])
+            case .teleprompter:
+                line([(4.5, 6.2), (15.5, 6.2)]); line([(4.5, 10.0), (15.5, 10.0)]); line([(4.5, 13.8), (11.2, 13.8)])
             case .link:
                 p.move(to: pt(8.5, 11.5)); p.addLine(to: pt(11.5, 8.5))
                 p.move(to: pt(9.5, 6)); p.addLine(to: pt(11, 4.5)); p.addArc(center: pt(13, 7), radius: 3.2, startAngle: .degrees(-130), endAngle: .degrees(40), clockwise: false); p.addLine(to: pt(14, 10.5))
@@ -310,6 +312,10 @@ struct AppLineIcon: View {
                 box(7.5, 3, 5, 9, 2.5)
                 p.move(to: pt(5, 10)); p.addArc(center: pt(10, 10), radius: 5, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: true)
                 line([(10, 15), (10, 17)])
+            case .microphoneOff:
+                box(7.5, 3, 5, 9, 2.5)
+                p.move(to: pt(5, 10)); p.addArc(center: pt(10, 10), radius: 5, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: true)
+                line([(10, 15), (10, 17)]); line([(3, 3), (17, 17)])
             case .camera:
                 box(2.5, 5, 11, 10); closed([(13.5, 9), (17.5, 6.5), (17.5, 13.5), (13.5, 11)])
             case .cameraOff:
@@ -438,7 +444,7 @@ struct AppLineIcon: View {
                 if face { box(2.5, 5, 11, 10) }
             case .opening:
                 if face { box(3, 4, 14, 12) } else { poly([(8.5, 7.5), (12.5, 10), (8.5, 12.5)]) }
-            case .microphone:
+            case .microphone, .microphoneOff:
                 if face { box(7.5, 3, 5, 9, 2.5) }
             case .folder:
                 if face { box(3, 6.8, 14, 9.2, 1.5) }
@@ -489,8 +495,8 @@ struct AppLineIcon: View {
                 if face { box(6, 7, 8, 6, 1) }
             case .presets:
                 if face { box(3.5, 4, 5.5, 5.5, 1.5) }
-            case .scissors:
-                if face { circle(6, 14.5, 2.5); circle(14, 14.5, 2.5) }
+            case .scissors, .teleprompter:
+                break
             case .shape:
                 if face { circle(7.5, 8, 4) }
             case .star:

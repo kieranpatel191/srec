@@ -291,30 +291,146 @@ extension EditorTimelineView {
         case .layer:
             overlayLayerNumberLabel(lane)
                 .overlay(alignment: .trailing) {
-                    if case let .layer(layer) = lane, !timelineLabelsCollapsed, visualLayers.count > 1 {
-                        TimelineLayerOrderButtons(
-                            canRaise: layer != visualLayers.first,
-                            canLower: layer != visualLayers.last,
-                            raise: { moveLayer(layer, toward: 1) },
-                            lower: { moveLayer(layer, toward: -1) }
-                        )
+                    if case let .layer(layer) = lane, !timelineLabelsCollapsed {
+                        let layerEnabled = !isLaneEffectDisabled(lane)
+                        HStack(spacing: 2) {
+                            if visualLayers.count > 1 {
+                                TimelineLayerOrderButtons(
+                                    canRaise: layer != visualLayers.first,
+                                    canLower: layer != visualLayers.last,
+                                    raise: { moveLayer(layer, toward: 1) },
+                                    lower: { moveLayer(layer, toward: -1) }
+                                )
+                            }
+                            Button {
+                                toggleLaneEffect(lane)
+                            } label: {
+                                AppLineIcon(kind: layerEnabled ? .eye : .eyeOff, size: 13)
+                                    .foregroundStyle(layerEnabled ? EditorTheme.tertiaryText : EditorTheme.amberAccent)
+                                    .frame(width: 22, height: 22)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: EditorInterfaceRadius.control, style: .continuous)
+                                            .fill(!layerEnabled ? EditorTheme.amberAccent.opacity(0.14) : .clear)
+                                    )
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(EditorToolbarPressButtonStyle(cornerRadius: EditorInterfaceRadius.control))
+                            .help(appLocalized(layerEnabled ? "停用此图层预览效果" : "启用此图层预览效果"))
+                        }
                         .padding(.trailing, 6)
                     }
                 }
                 .transition(.timelineLane)
                 .contextMenu { clearLaneMenu(lane) }
         default:
-            timelineLabel(laneTitle(lane), symbol: laneSymbol(lane), tint: lanePalette(lane).stroke, height: laneHeight(lane),
-                          count: overlayTimelineClips.filter(lane.contains).count)
-                .transition(.timelineLane)
-                .contextMenu { clearLaneMenu(lane) }
+            let enabled = !isLaneEffectDisabled(lane)
+            timelineLabel(
+                laneTitle(lane),
+                symbol: laneSymbol(lane),
+                tint: lanePalette(lane).stroke,
+                height: laneHeight(lane),
+                count: overlayTimelineClips.filter(lane.contains).count,
+                isEffectEnabled: enabled,
+                onToggleEffect: { toggleLaneEffect(lane) }
+            )
+            .transition(.timelineLane)
+            .contextMenu { clearLaneMenu(lane) }
         }
     }
 
-    /// Right-click a track name to remove everything on that track at once —
+    func isLaneEffectDisabled(_ lane: TimelineLane) -> Bool {
+        let disabled = editorStore.previewProject.timeline.disabledTracks
+        switch lane {
+        case .subtitles:
+            return disabled.subtitles
+        case .effects:
+            return disabled.mosaics
+        case let .groupHeader(group):
+            return group == .effects ? disabled.mosaics : disabled.allVisualLayers
+        case let .layer(layerIdx):
+            return disabled.isVisualLayerDisabled(layerIdx)
+        case let .audio(audioLane):
+            return disabled.isAudioLaneDisabled(audioLane)
+        case .moreLayers:
+            return disabled.allVisualLayers
+        }
+    }
+
+    func toggleLaneEffect(_ lane: TimelineLane) {
+        cancelActiveTimelineGesture()
+        let title = appLocalized(laneTitle(lane))
+        commitTimelineEdit(editorStore, action: String(format: appLocalized("切换%@轨道预览"), title)) { timeline in
+            switch lane {
+            case .subtitles:
+                timeline.disabledTracks.subtitles.toggle()
+            case .effects:
+                timeline.disabledTracks.mosaics.toggle()
+            case let .groupHeader(group):
+                if group == .effects {
+                    timeline.disabledTracks.mosaics.toggle()
+                } else {
+                    timeline.disabledTracks.allVisualLayers.toggle()
+                }
+            case let .layer(layerIdx):
+                if timeline.disabledTracks.allVisualLayers {
+                    timeline.disabledTracks.allVisualLayers = false
+                    timeline.disabledTracks.visualLayers.remove(layerIdx)
+                } else if timeline.disabledTracks.visualLayers.contains(layerIdx) {
+                    timeline.disabledTracks.visualLayers.remove(layerIdx)
+                } else {
+                    timeline.disabledTracks.visualLayers.insert(layerIdx)
+                }
+            case let .audio(audioLane):
+                if timeline.disabledTracks.audioLanes.contains(audioLane) {
+                    timeline.disabledTracks.audioLanes.remove(audioLane)
+                } else {
+                    timeline.disabledTracks.audioLanes.insert(audioLane)
+                }
+            case .moreLayers:
+                break
+            }
+        }
+    }
+
+    func isMotionTrackDisabled(_ track: EditorTimelineTrackVisibility) -> Bool {
+        let disabled = editorStore.previewProject.timeline.disabledTracks
+        switch track {
+        case .zoom: return disabled.zoom
+        case .screenMotion: return disabled.screenMotion
+        case .cameraMotion: return disabled.cameraMotion
+        case .overlays: return disabled.mosaics
+        default: return false
+        }
+    }
+
+    func toggleMotionTrackEffect(_ track: EditorTimelineTrackVisibility) {
+        cancelActiveTimelineGesture()
+        let label: String = switch track {
+        case .zoom: "缩放"
+        case .screenMotion: "3D 运镜"
+        case .cameraMotion: "摄像运动"
+        default: "特效"
+        }
+        commitTimelineEdit(editorStore, action: String(format: appLocalized("切换%@轨道预览"), appLocalized(label))) { timeline in
+            switch track {
+            case .zoom: timeline.disabledTracks.zoom.toggle()
+            case .screenMotion: timeline.disabledTracks.screenMotion.toggle()
+            case .cameraMotion: timeline.disabledTracks.cameraMotion.toggle()
+            case .overlays: timeline.disabledTracks.mosaics.toggle()
+            default: break
+            }
+        }
+    }
+
+    /// Right-click a track name to toggle its effect or remove everything on that track at once —
     /// one undo step, so a batch of unwanted clips is never deleted one by one.
     @ViewBuilder
     func clearLaneMenu(_ lane: TimelineLane) -> some View {
+        let disabled = isLaneEffectDisabled(lane)
+        Button(appLocalized(disabled ? "启用此轨道预览效果" : "停用此轨道预览效果")) {
+            toggleLaneEffect(lane)
+        }
+        Divider()
         let count = overlayTimelineClips.filter(lane.contains).count
         Button(String(format: appLocalized("删除此轨道上的全部内容（%lld）"), Int64(count)), role: .destructive) {
             clearLane(lane)
@@ -338,6 +454,14 @@ extension EditorTimelineView {
 
     @ViewBuilder
     func clearMotionTrackMenu(_ track: EditorTimelineTrackVisibility) -> some View {
+        let disabled = isMotionTrackDisabled(track)
+        Button(appLocalized(disabled ? "启用此轨道预览效果" : "停用此轨道预览效果")) {
+            toggleMotionTrackEffect(track)
+        }
+        Button(appLocalized("在时间轴收起此轨道行")) {
+            setTimelineTrack(track, visible: false)
+        }
+        Divider()
         let count: Int = switch track {
         case .zoom: editorStore.project.zoomAnimations.count
         case .screenMotion: editorStore.project.timeline.screenMotionClips.count
@@ -388,9 +512,16 @@ extension EditorTimelineView {
         case .cameraMotion: editorStore.project.timeline.cameraMotionClips.count
         default: nil
         }
-        return EditorTimelineLaneLabel(title: title, symbol: symbol, tint: tint, onHide: {
-            setTimelineTrack(track, visible: false)
-        }, collapsed: timelineLabelsCollapsed, count: count)
+        let effectEnabled = !isMotionTrackDisabled(track)
+        return EditorTimelineLaneLabel(
+            title: title,
+            symbol: symbol,
+            tint: tint,
+            isEffectEnabled: effectEnabled,
+            onToggleEffect: { toggleMotionTrackEffect(track) },
+            collapsed: timelineLabelsCollapsed,
+            count: count
+        )
         .frame(height: height)
         .transition(.timelineLane)
         .contextMenu { if track != .overlays { clearMotionTrackMenu(track) } }

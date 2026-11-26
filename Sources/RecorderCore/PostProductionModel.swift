@@ -137,6 +137,9 @@ public extension ProjectTimeline {
         for i in stickerClips.indices { stickerClips[i].layerIndex = rank[stickerClips[i].layerIndex] ?? 0 }
         for i in animationClips.indices { animationClips[i].layerIndex = rank[animationClips[i].layerIndex] ?? 0 }
         for i in videoClips.indices { videoClips[i].layerIndex = rank[videoClips[i].layerIndex] ?? 0 }
+        if !disabledTracks.visualLayers.isEmpty {
+            disabledTracks.visualLayers = Set(disabledTracks.visualLayers.compactMap { rank[$0] })
+        }
     }
 
     /// Reuse visual gaps while preserving front/back order wherever clips
@@ -197,13 +200,23 @@ public extension ProjectTimeline {
     /// 0% volume and muted audio clips. Preview and export render the same
     /// stable track structure into their shared program audio.
     var programAudioClips: [AudioClip] {
-        audioClips + videoClips.map {
-            AudioClip(id: $0.id, timing: $0.timing, sourcePath: $0.sourcePath, sourceStart: $0.sourceStart,
-                      volume: $0.volume, fadeIn: 0, fadeOut: 0, kind: .effect, playbackRate: $0.playbackRate)
-        } + animationClips.compactMap { clip in
-            guard let sound = clip.soundtrack else { return nil }
-            return AudioClip(id: clip.id, timing: clip.timing, sourcePath: sound.path, sourceStart: clip.timeOffset,
-                volume: sound.volume, fadeIn: sound.fadeIn, fadeOut: sound.fadeOut, kind: .effect, playbackRate: clip.playbackRate)
+        let mappedAudio: [AudioClip] = audioClips.map { clip in
+            guard disabledTracks.isAudioLaneDisabled(clip.lane) else { return clip }
+            var muted = clip
+            muted.isMuted = true
+            return muted
+        }
+        return mappedAudio + videoClips.map {
+            var clip = AudioClip(id: $0.id, timing: $0.timing, sourcePath: $0.sourcePath, sourceStart: $0.sourceStart,
+                                 volume: $0.volume, fadeIn: 0, fadeOut: 0, kind: .effect, playbackRate: $0.playbackRate)
+            if disabledTracks.isVisualLayerDisabled($0.layerIndex) { clip.isMuted = true }
+            return clip
+        } + animationClips.compactMap { anim in
+            guard let sound = anim.soundtrack else { return nil }
+            var clip = AudioClip(id: anim.id, timing: anim.timing, sourcePath: sound.path, sourceStart: anim.timeOffset,
+                                 volume: sound.volume, fadeIn: sound.fadeIn, fadeOut: sound.fadeOut, kind: .effect, playbackRate: anim.playbackRate)
+            if disabledTracks.isVisualLayerDisabled(anim.layerIndex) { clip.isMuted = true }
+            return clip
         }
     }
 }

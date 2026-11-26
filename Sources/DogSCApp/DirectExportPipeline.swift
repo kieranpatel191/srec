@@ -193,10 +193,10 @@ final class DirectExportPipeline: @unchecked Sendable {
         self.cursorSources = cursorSources
         cursorMetricsByAssetID = cursorSources.mapValues(\.metrics)
         self.pointerTrack = media.plan.pointer
-        self.zoomTrack = ZoomAnimationTrack(project.zoomAnimations, outputDuration: media.plan.outputDuration)
-        self.screenMotionTrack = ScreenMotionTrack(project.timeline.screenMotionClips)
-        self.cameraMotionTrack = CameraMotionTrack(project.timeline.cameraMotionClips)
-        self.stickerTrack = StickerTransitionTrack(project.timeline.stickerClips)
+        self.zoomTrack = ZoomAnimationTrack(project.timeline.activeZoomClips, outputDuration: media.plan.outputDuration)
+        self.screenMotionTrack = ScreenMotionTrack(project.timeline.activeScreenMotionClips)
+        self.cameraMotionTrack = CameraMotionTrack(project.timeline.activeCameraMotionClips)
+        self.stickerTrack = StickerTransitionTrack(project.timeline.activeStickerClips)
         self.stageHandler = stageHandler
         self.progressHandler = progressHandler
         videoReader = ExportTimelineVideoReader(sources: media.recordingSources.mapValues(\.screen),

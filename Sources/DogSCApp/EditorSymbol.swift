@@ -93,7 +93,7 @@ enum EditorSymbolCatalog {
         case "exclamationmark.circle": .info
         case "folder.fill": .folder
         case "lock.shield": .shield
-        case "mic.slash", "mic.slash.fill": .microphone
+        case "mic.slash", "mic.slash.fill": .microphoneOff
         case "music.note": .waveform
         case "photo.on.rectangle", "photo.stack": .image
         case "play.rectangle", "play.rectangle.fill": .opening
@@ -115,6 +115,7 @@ enum EditorSymbolCatalog {
         case "sparkles.tv": .opening
         case "textformat", "character.cursor.ibeam", "text.cursor": .text
         case "captions.bubble", "captions.bubble.fill": .subtitle
+        case "text.viewfinder": .teleprompter
         case "note.text": .note
         case "eyedropper", "eyedropper.halffull": .eyedropper
         case "camera.metering.spot": .spotlight

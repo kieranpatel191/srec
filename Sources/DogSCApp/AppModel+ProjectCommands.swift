@@ -331,6 +331,7 @@ extension AppModel {
         captureDeviceLifecycle.start()
         applyCapturePreferences()
         applySavedSystemAudioPreference()
+        applySavedCameraPreferenceForSetup(clearingError: false)
         applySavedMicrophonePreferenceForSetup(clearingError: false)
         if configuration.recordsCamera,
            let cameraID = configuration.cameraDeviceID,
@@ -635,6 +636,33 @@ extension AppModel {
     func openMostRecentProject() {
         guard let url = recentProjects.first else { return }
         requestOpenProject(at: url)
+    }
+
+    /// Direct shortcut from the Recorder Setup Bar (e.g. double-clicking the 6-dot
+    /// grip or clicking the Editor Studio button): opens the newest saved project
+    /// straight into the Editor, or presents the Project Manager / Video Importer
+    /// when no project exists yet.
+    func openEditorFromSetupBar() {
+        guard phase == .setup, !exporter.isExporting, !isMediaExchangeRunning else { return }
+        let candidate = recentProjects.first(where: { ProjectStore.isProjectPackage($0) })
+            ?? ProjectStore.recentProjectURLs(limit: 8).first(where: { ProjectStore.isProjectPackage($0) })
+            ?? ProjectStore.savedPackageURLsIncludingLocalRecovery().first(where: { ProjectStore.isProjectPackage($0) })
+        if let candidate {
+            requestOpenProject(at: candidate)
+        } else {
+            ProjectManagerWindow.shared.show(self)
+        }
+    }
+
+    func dismissCameraPreviewByDoubleClick() {
+        switch phase {
+        case .setup:
+            selectCamera(nil)
+        case .preparing, .recording:
+            cameraPreviewController.hide()
+        default:
+            cameraPreviewController.hide()
+        }
     }
 
     func openScreenRecordingSettings() {
@@ -1222,17 +1250,45 @@ extension AppModel {
         configureMicrophone(device, clearingError: clearingError)
     }
 
+    static func preferredSavedCamera(
+        in cameras: [CaptureDeviceInfo],
+        defaults: UserDefaults = .standard
+    ) -> CaptureDeviceInfo? {
+        guard defaults.object(forKey: CaptureDevicePreferenceKey.cameraEnabled) as? Bool == true else {
+            return nil
+        }
+        if let preferredID = defaults.string(forKey: CaptureDevicePreferenceKey.cameraID),
+           let exact = cameras.first(where: { $0.id == preferredID }) {
+            return exact
+        }
+        if let preferredName = defaults.string(forKey: CaptureDevicePreferenceKey.cameraName),
+           let named = cameras.first(where: { $0.name == preferredName }) {
+            return named
+        }
+        return cameras.first
+    }
+
+    func applySavedCameraPreferenceForSetup(clearingError: Bool = false) {
+        let enabled = AppPreferences.isDefaultCameraRecordingEnabled
+        guard enabled else {
+            if configuration.recordsCamera {
+                selectCamera(nil, clearingError: clearingError)
+            } else {
+                cameraPreviewController.hide()
+            }
+            return
+        }
+        guard let device = Self.preferredSavedCamera(in: availableCameras),
+              !configuration.recordsCamera || configuration.cameraDeviceID != device.id else { return }
+        selectCamera(device, clearingError: clearingError)
+    }
+
     func restorePreferredCaptureDevicesIfAvailable() {
         guard phase.allowsAutomaticLiveInputRestoration else { return }
         // Device restoration also runs after project-open failures. Keep that
         // pending notice until the user acknowledges it or chooses a device.
         let defaults = UserDefaults.standard
-        if !configuration.recordsCamera,
-           defaults.bool(forKey: CaptureDevicePreferenceKey.cameraEnabled),
-           let preferredID = defaults.string(forKey: CaptureDevicePreferenceKey.cameraID),
-           let device = availableCameras.first(where: { $0.id == preferredID }) {
-            selectCamera(device, clearingError: false)
-        }
+        applySavedCameraPreferenceForSetup(clearingError: false)
         if defaults.bool(forKey: CaptureDevicePreferenceKey.microphoneEnabled) {
             let status = AVCaptureDevice.authorizationStatus(for: .audio)
             if status != .denied, status != .restricted {
@@ -1247,9 +1303,6 @@ extension AppModel {
         if let device {
             defaults.set(device.id, forKey: CaptureDevicePreferenceKey.cameraID)
             defaults.set(device.name, forKey: CaptureDevicePreferenceKey.cameraName)
-        } else {
-            defaults.removeObject(forKey: CaptureDevicePreferenceKey.cameraID)
-            defaults.removeObject(forKey: CaptureDevicePreferenceKey.cameraName)
         }
     }
 

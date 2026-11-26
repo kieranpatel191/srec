@@ -126,7 +126,10 @@ extension AppModel {
                 height: format.height
             )
         }
-        if AppPreferences.showsRecordingCameraPreview && (phase == .setup || phase == .preparing || phase == .recording) {
+        let suppressedByMinimizedSetup = phase == .setup && WindowCoordinator.isSetupBarMinimized
+        if AppPreferences.showsRecordingCameraPreview,
+           !suppressedByMinimizedSetup,
+           (phase == .setup || phase == .preparing || phase == .recording) {
             cameraPreviewController.showConnecting(deviceName: device.name)
         }
         cameraPreviewTask = Task { @MainActor [weak self, recorder = cameraRecorder] in
@@ -168,7 +171,10 @@ extension AppModel {
                     }
                     try await Task.sleep(for: .milliseconds(100))
                 }
-                if AppPreferences.showsRecordingCameraPreview { self.cameraPreviewController.showPreview() }
+                let suppressedAfterStart = self.phase == .setup && WindowCoordinator.isSetupBarMinimized
+                if AppPreferences.showsRecordingCameraPreview && !suppressedAfterStart {
+                    self.cameraPreviewController.showPreview()
+                }
             } catch {
                 guard let self,
                       !Task.isCancelled,

@@ -5,8 +5,21 @@ import SwiftUI
 @MainActor
 final class EditorMediaSelection: ObservableObject {
     @Published var ids: Set<UUID> = []
+    @Published var isBatchMode: Bool = false
+    @Published var visibleCount: Int = 0
+    var anchorID: UUID?
+    var requestDeleteSelected: (() -> Void)?
+    var requestSelectAll: (() -> Void)?
 
     func targets(for id: UUID) -> Set<UUID> { ids.contains(id) ? ids : [id] }
+
+    func toggleBatchMode() {
+        isBatchMode.toggle()
+        if !isBatchMode {
+            ids.removeAll()
+            anchorID = nil
+        }
+    }
 }
 
 struct EditorMediaItemFrames: PreferenceKey {

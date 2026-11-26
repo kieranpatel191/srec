@@ -9,11 +9,20 @@ struct AppSettingsAIPage: View {
     @ObservedObject private var integrations = AgentIntegrations.shared
     @State private var showsAPIKeySheet = false
     @State private var copiedInstructions = false
+    @State private var isTestingAPI = false
+    @State private var apiProbeStatus: String?
+    @State private var apiProbeSucceeded = false
 
     private static let cliProviders: [AgentChatModel.Provider] = [.codex, .claude, .gemini, .kimi]
 
+    private var currentLLMConfig: TeleprompterLLMConfig {
+        let _ = chat.apiBaseURL
+        let _ = chat.apiModel
+        return TeleprompterAIService.currentConfiguration()
+    }
+
     var body: some View {
-        SettingsPageHeader(title: "AI", lead: "AI 剪辑、字幕和动效用哪一家")
+        SettingsPageHeader(title: "AI", lead: "AI 剪辑、字幕动效与智能提词器共用这里选好的同一个 AI")
         SettingsGroup {
             SettingsRow("默认 AI", detail: "对话里也可以随时切换", last: chat.provider == nil) {
                 SettingsMenu(chat.provider?.title ?? appLocalized("未选择")) {
@@ -54,10 +63,39 @@ struct AppSettingsAIPage: View {
             ForEach(Self.cliProviders) { candidate in
                 connectionRow(candidate)
             }
-            SettingsRow("API Key", detail: "OpenAI 兼容接口", last: true) {
-                if chat.hasStoredKey { SettingsStatusPill(text: "已保存", kind: .ok) }
-                Button(appLocalized("设置…")) { showsAPIKeySheet = true }
-                    .buttonStyle(.appSheet)
+            SettingsRow(
+                "API Key",
+                detail: currentLLMConfig.isConfigured
+                    ? "\(currentLLMConfig.providerShortName) · \(currentLLMConfig.effectiveModel)"
+                    : "OpenAI 兼容接口（已连接上方 Codex / Claude / Antigravity / Kimi 时无需额外填写）",
+                last: apiProbeStatus == nil
+            ) {
+                if currentLLMConfig.isConfigured {
+                    SettingsStatusPill(text: "已保存", kind: .ok)
+                    Button {
+                        runQuickConnectionTest()
+                    } label: {
+                        if isTestingAPI {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Text(appLocalized("测试连接"))
+                        }
+                    }
+                    .buttonStyle(.appSheetGhost)
+                    .disabled(isTestingAPI)
+                }
+                Button(appLocalized("设置…")) {
+                    showsAPIKeySheet = true
+                }
+                .buttonStyle(.appSheet)
+            }
+            if let apiProbeStatus {
+                SettingsRow("连接状态", last: true) {
+                    Text(apiProbeStatus)
+                        .font(.appUI(size: 12))
+                        .foregroundStyle(apiProbeSucceeded ? Color.green : EditorTheme.destructiveText)
+                        .lineLimit(2)
+                }
             }
         }
         SettingsGroup("在其他 AI 里编辑 SREC") {
@@ -86,7 +124,32 @@ struct AppSettingsAIPage: View {
                 chat.refreshAccount(candidate)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .srecOpenSettingsAPIKeySheet)) { _ in
+            showsAPIKeySheet = true
+        }
         .sheet(isPresented: $showsAPIKeySheet) { SettingsAPIKeySheet(chat: chat) }
+    }
+
+    private func runQuickConnectionTest() {
+        isTestingAPI = true
+        apiProbeStatus = nil
+        let baseURL = chat.apiBaseURL
+        let model = chat.apiModel
+        Task { @MainActor in
+            defer { isTestingAPI = false }
+            do {
+                let probe = try await TeleprompterAIService.testConnection(
+                    baseURL: baseURL,
+                    apiKey: nil,
+                    model: model
+                )
+                apiProbeSucceeded = true
+                apiProbeStatus = "✓ \(probe.providerName)（\(probe.model)）响应正常 · \(probe.latencyMs)ms"
+            } catch {
+                apiProbeSucceeded = false
+                apiProbeStatus = error.localizedDescription
+            }
+        }
     }
 
     private func isSelectable(_ candidate: AgentChatModel.Provider) -> Bool {
@@ -214,104 +277,169 @@ private struct SettingsAPIKeySheet: View {
 
     /// Common OpenAI-compatible endpoints and a sensible first model.
     static let apiPresets: [(name: String, url: String, model: String)] = [
-        ("DeepSeek", "https://api.deepseek.com", "deepseek-v4-flash"),
-        ("OpenAI", "https://api.openai.com/v1", "gpt-4.1"),
-        // Model lists change often; these load the service's own list.
-        ("Kimi（月之暗面）", "https://api.moonshot.cn/v1", ""),
-        ("通义千问", "https://dashscope.aliyuncs.com/compatible-mode/v1", ""),
-        ("智谱 GLM", "https://open.bigmodel.cn/api/paas/v4", ""),
-        ("OpenRouter", "https://openrouter.ai/api/v1", ""),
+        ("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
+        ("OpenAI", "https://api.openai.com/v1", "gpt-4.1-mini"),
+        ("通义千问（阿里云百炼）", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"),
+        ("Kimi（月之暗面）", "https://api.moonshot.cn/v1", "moonshot-v1-8k"),
+        ("硅基流动 SiliconFlow", "https://api.siliconflow.cn/v1", "deepseek-ai/DeepSeek-V3"),
+        ("智谱 GLM", "https://open.bigmodel.cn/api/paas/v4", "glm-4-flash"),
+        ("豆包 / 火山方舟", "https://ark.cn-beijing.volces.com/api/v3", ""),
+        ("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4.1-mini"),
+        ("本地 Ollama（免 Key）", "http://127.0.0.1:11434/v1", "qwen2.5:7b"),
     ]
 
     static func presetName(for url: String) -> String {
-        apiPresets.first { url.trimmingCharacters(in: .whitespaces).hasPrefix($0.url) }?.name ?? appLocalized("自定义")
+        let trimmed = url.trimmingCharacters(in: .whitespaces)
+        if trimmed.contains("api.deepseek.com") { return "DeepSeek" }
+        return apiPresets.first { trimmed.hasPrefix($0.url) }?.name ?? appLocalized("自定义")
     }
     @Environment(\.dismiss) private var dismiss
     @State private var apiKey = ""
+    @State private var isTestingSheet = false
+    @State private var sheetTestMessage: String?
+    @State private var sheetTestOK = false
+
+    private var isLocalOllamaEndpoint: Bool {
+        TeleprompterLLMConfig(baseURL: chat.apiBaseURL, model: chat.apiModel, apiKey: apiKey).isLocalOllama
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("API Key").font(.appUI(size: 17, weight: .semibold))
+                Text("配置大模型 API Key").font(.appUI(size: 17, weight: .semibold))
                 Spacer()
                 Button { dismiss() } label: { AppLineIcon(kind: .close, size: 16) }
                     .buttonStyle(.editorDismissIcon(size: 28))
                     .accessibilityLabel(appLocalized("关闭"))
             }
-            Text("OpenAI 兼容接口。Key 只保存在本机钥匙串里。")
+            Text("支持所有 OpenAI 兼容接口，同时驱动「隐形提词器 AI 改稿 / 思维导图」与「AI 剪辑」。Key 仅加密保存在本机钥匙串。")
                 .font(.appUI(size: 12.5))
                 .foregroundStyle(EditorTheme.tertiaryText)
                 .padding(.bottom, 8)
-            SettingsRow("服务商", detail: "选一个自动填好地址") {
+            SettingsRow("服务商", detail: "选择常见平台自动填好地址与推荐模型") {
                 SettingsMenu(Self.presetName(for: chat.apiBaseURL)) {
                     ForEach(Self.apiPresets, id: \.url) { preset in
                         Button(preset.name) {
                             chat.apiBaseURL = preset.url
-                            // A model name from another service would fail here.
-                            chat.apiModel = preset.model
+                            if !preset.model.isEmpty {
+                                chat.apiModel = preset.model
+                            }
+                            sheetTestMessage = nil
                             if chat.hasStoredKey { chat.loadAPIModels() }
                         }
                     }
                 }
             }
-            SettingsRow("地址") {
-                TextField("https://api.openai.com/v1", text: $chat.apiBaseURL)
+            SettingsRow("接口地址") {
+                TextField("https://api.deepseek.com/v1", text: $chat.apiBaseURL)
                     .textFieldStyle(.plain).font(.appUI(size: 13))
-                    .padding(.horizontal, 10).frame(width: 260, height: 30)
+                    .padding(.horizontal, 10).frame(width: 270, height: 30)
                     .background(EditorTheme.chrome(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
-            SettingsRow("Key") {
-                SecureField(chat.hasStoredKey ? appLocalized("已保存") : "sk-…", text: $apiKey)
-                    .textFieldStyle(.plain).font(.appUI(size: 13))
-                    .padding(.horizontal, 10).frame(width: 260, height: 30)
-                    .background(EditorTheme.chrome(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            SettingsRow("API Key") {
+                SecureField(
+                    isLocalOllamaEndpoint
+                        ? appLocalized("本地 Ollama 可留空")
+                        : (chat.hasStoredKey ? appLocalized("已保存（留空则保持原 Key）") : "sk-…"),
+                    text: $apiKey
+                )
+                .textFieldStyle(.plain).font(.appUI(size: 13))
+                .padding(.horizontal, 10).frame(width: 270, height: 30)
+                .background(EditorTheme.chrome(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
-            SettingsRow("模型", last: true) {
-                if chat.apiModels.isEmpty {
-                    TextField("gpt-4.1", text: $chat.apiModel)
+            SettingsRow("模型名称", last: sheetTestMessage == nil) {
+                HStack(spacing: 6) {
+                    TextField("deepseek-chat / gpt-4.1-mini", text: $chat.apiModel)
                         .textFieldStyle(.plain).font(.appUI(size: 13))
-                        .padding(.horizontal, 10).frame(width: 180, height: 30)
+                        .padding(.horizontal, 10).frame(width: 170, height: 30)
                         .background(EditorTheme.chrome(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                } else {
-                    SettingsMenu(chat.apiModel) {
-                        ForEach(chat.apiModels, id: \.self) { model in
-                            Button(model) { chat.apiModel = model }
+                    if !chat.apiModels.isEmpty {
+                        SettingsMenu(appLocalized("选模型")) {
+                            ForEach(chat.apiModels, id: \.self) { model in
+                                Button(model) { chat.apiModel = model }
+                            }
                         }
                     }
+                    Button {
+                        chat.loadAPIModels(apiKey: apiKey)
+                    } label: {
+                        if chat.apiModelsState == .checking { ProgressView().controlSize(.mini) } else { Text("读取列表") }
+                    }
+                    .buttonStyle(.appSheetGhost)
+                    .disabled(apiKey.isEmpty && !chat.hasStoredKey && !isLocalOllamaEndpoint)
                 }
-                Button {
-                    chat.loadAPIModels(apiKey: apiKey)
-                } label: {
-                    if chat.apiModelsState == .checking { ProgressView().controlSize(.mini) } else { Text("读取列表") }
+            }
+            if let sheetTestMessage {
+                SettingsRow("连通性验证", last: true) {
+                    Text(sheetTestMessage)
+                        .font(.appUI(size: 12))
+                        .foregroundStyle(sheetTestOK ? Color.green : EditorTheme.destructiveText)
+                        .lineLimit(2)
                 }
-                .buttonStyle(.appSheetGhost)
-                .disabled(apiKey.isEmpty && !chat.hasStoredKey)
             }
             HStack(spacing: 10) {
                 if chat.hasStoredKey {
-                    Button(appLocalized("删除 Key")) { chat.forgetKey() }
-                        .buttonStyle(.appSheetGhost)
+                    Button(appLocalized("删除 Key")) {
+                        chat.forgetKey()
+                        sheetTestMessage = nil
+                    }
+                    .buttonStyle(.appSheetGhost)
                 }
+                Button {
+                    testSheetConnection()
+                } label: {
+                    if isTestingSheet {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Text(appLocalized("测试连接"))
+                    }
+                }
+                .buttonStyle(.appSheetGhost)
+                .disabled(isTestingSheet || (apiKey.isEmpty && !chat.hasStoredKey && !isLocalOllamaEndpoint))
+
                 Spacer()
                 Button(appLocalized("取消")) { dismiss() }.buttonStyle(.appSheet(.ghost, large: true))
-                Button(appLocalized("保存并连接")) {
-                    chat.connect(.api, apiKey: apiKey)
+                Button(appLocalized("保存配置")) {
+                    chat.saveAPIKeyConfiguration(apiKey: apiKey)
                     apiKey = ""
                     dismiss()
                 }
                 .buttonStyle(.appSheet(.primary, large: true))
                 .keyboardShortcut(.defaultAction)
-                .disabled(apiKey.isEmpty && !chat.hasStoredKey)
+                .disabled(apiKey.isEmpty && !chat.hasStoredKey && !isLocalOllamaEndpoint)
             }
             .padding(.top, 16)
         }
         .padding(.horizontal, 22).padding(.vertical, 18)
-        .frame(width: 500)
+        .frame(width: 530)
         .background(EditorTheme.panelSurface)
         .appControlFocusAppearance()
         .onExitCommand { dismiss() }
         .onChange(of: apiKey) { _, key in
             if key.count > 20 { chat.loadAPIModels(apiKey: key) }
+        }
+    }
+
+    private func testSheetConnection() {
+        isTestingSheet = true
+        sheetTestMessage = nil
+        let baseURL = chat.apiBaseURL
+        let model = chat.apiModel
+        let typedKey = apiKey
+        Task { @MainActor in
+            defer { isTestingSheet = false }
+            do {
+                let probe = try await TeleprompterAIService.testConnection(
+                    baseURL: baseURL,
+                    apiKey: typedKey.isEmpty ? nil : typedKey,
+                    model: model
+                )
+                sheetTestOK = true
+                sheetTestMessage = "✓ 连接成功（\(probe.model) · \(probe.latencyMs)ms）"
+            } catch {
+                sheetTestOK = false
+                sheetTestMessage = error.localizedDescription
+            }
         }
     }
 }

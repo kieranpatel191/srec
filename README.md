@@ -5,19 +5,21 @@
 <h1 align="center">SREC</h1>
 
 <p align="center">
-  <b>白瓷静物般克制的原生录屏，导演级直觉的智能成片。</b><br>
-  macOS 原生录屏、实时人像精修、隐形跟读提词与 AI 多轨视频包装工作台（当前版本 <code>0.20.0</code>）。
+  <b>录完，就能发。</b><br>
+  macOS 原生录屏、478 点实时美颜、隐形提词与 AI 自动剪辑工具（当前版本 <code>0.20.1</code> · <a href="https://srec.sopc.club">官网下载</a>）。
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.20.0-111111?style=flat-square" alt="v0.20.0">
+  <img src="https://img.shields.io/badge/version-0.20.1-111111?style=flat-square" alt="v0.20.1">
   <img src="https://img.shields.io/badge/macOS-14%2B-111111?style=flat-square" alt="macOS 14+">
   <img src="https://img.shields.io/badge/Apple%20Silicon-arm64-111111?style=flat-square" alt="Apple Silicon">
   <img src="https://img.shields.io/badge/简体中文%20%7C%20English-111111?style=flat-square" alt="简体中文 | English">
   <img src="https://img.shields.io/badge/license-MIT-5aaeff?style=flat-square" alt="MIT License">
 </p>
 
-SREC 是面向产品创作者、知识博主与技术团队打造的 macOS 原生录屏与视频包装一体化工作台（基于 [DogSC](https://github.com/laogou717/dogsc) 深度重构演进，上游作者为神烦老狗）。
+> 🙏 **致谢原项目**：本项目基于开源项目 **[laogou717/dogsc](https://github.com/laogou717/dogsc)** 二次开发与演进，由衷感谢原作者的开源贡献与优秀底座。
+
+SREC 是面向产品创作者、知识博主与技术团队打造的 macOS 原生录屏与视频包装一体化工作台（官网：https://srec.sopc.club）。
 
 自 `0.16.0` 至 `0.20.0` 连续五个工程里程碑升级后，SREC 形成了**「前期无感备稿与精修采集 ↔ 后期多模态 AI 导演与全周期动态包装」**完整闭环：
 - **极简白瓷悬浮录制栏**：纯文字自适应录制范围下拉、无死区原版麦克风弹簧声波环、开启态慢速浅雾呼吸背光、右侧微缩窗口脊（最小化 `—` 叠于 6 点拖拽手柄上方）以及一键直达剪辑工作台入口。

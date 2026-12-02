@@ -24,9 +24,13 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.20.0</string>
+    <string>0.20.1</string>
     <key>CFBundleVersion</key>
-    <string>200</string>
+    <string>201</string>
+    <key>SUFeedURL</key>
+    <string>https://srec.sopc.club/updater/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>sTYzkvkO0wMEWinFkHSD1JG507UWgj8fOIEq0HfaqoE=</string>
     <key>SUEnableAutomaticChecks</key>
     <true/>
     <key>SUAllowsAutomaticUpdates</key>

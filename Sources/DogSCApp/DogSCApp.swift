@@ -72,6 +72,9 @@ private struct SRECSettingsScene: Scene {
             // Declare this with the scene so SwiftUI retains it when rebuilding
             // the application menu for a different AppKit key window.
             CommandGroup(after: .appSettings) {
+                Button(appLocalized("检查更新…")) {
+                    AppUpdateController.shared.checkForUpdates()
+                }
                 Button(appLocalized("首次使用引导…")) {
                     WindowCoordinator.showFirstLaunchGuide()
                 }

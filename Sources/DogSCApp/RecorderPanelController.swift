@@ -86,6 +86,15 @@ final class SRECApplicationDelegate: NSObject,
                 String(format: appLocalized("%@菜单"), AppIdentity.displayName)
             )
         }
+        AppUpdateController.shared.configureLifecycleHandlers(
+            canPerformAutomaticUpdate: { [weak self] in
+                guard let self else { return true }
+                return !self.hasActiveMediaWorkBlockingUpdate
+            },
+            prepareForRelaunch: { [weak self] in
+                self?.prepareApplicationForUpdaterRelaunch()
+            }
+        )
         AppUpdateController.shared.startIfEligible()
         DispatchQueue.main.async { [weak self] in
             self?.refreshMainMenuBindings()
@@ -425,6 +434,14 @@ final class SRECApplicationDelegate: NSObject,
         guide.target = self
         guide.isEnabled = FirstLaunchGuideAccess.shared.isAvailable
         menu.addItem(guide)
+
+        let checkUpdates = NSMenuItem(
+            title: appLocalized("检查更新…"),
+            action: #selector(checkForUpdatesFromStatusItem(_:)),
+            keyEquivalent: ""
+        )
+        checkUpdates.target = self
+        menu.addItem(checkUpdates)
         menu.addItem(.separator())
 
         let quit = NSMenuItem(
@@ -492,6 +509,33 @@ final class SRECApplicationDelegate: NSObject,
 
     @objc private func openFirstLaunchGuide(_ sender: NSMenuItem) {
         WindowCoordinator.showFirstLaunchGuide()
+    }
+
+    @objc private func checkForUpdatesFromStatusItem(_ sender: NSMenuItem) {
+        AppUpdateController.shared.checkForUpdates()
+    }
+
+    private var hasActiveMediaWorkBlockingUpdate: Bool {
+        if [model, WindowCoordinator.activeEditorModel].compactMap({ $0 }).contains(where: { $0.exporter.isExporting }) {
+            return true
+        }
+        guard let model else { return false }
+        return model.phase == .recording || (model.phase == .finishing && model.recordingRuns.active != nil)
+    }
+
+    /// Synchronously pauses/stops active capture, teleprompter voice engine, and helper
+    /// background processes so Sparkle can cleanly replace SREC.app without locked files.
+    private func prepareApplicationForUpdaterRelaunch() {
+        NotchTeleprompterController.shared.store.stopTracking()
+        NotchTeleprompterController.shared.store.flushPersist()
+        NotchTeleprompterController.shared.hide()
+        if let model, model.phase == .recording {
+            model.stopRecording()
+        }
+        AgentBridgeServer.shared.shutdown()
+        AgentChatModel.shared.closeIdleSessionsForTermination()
+        WindowCoordinator.shutdown()
+        model?.shutdownForApplicationTermination()
     }
 
     private func installSettingsShortcutMonitor() {

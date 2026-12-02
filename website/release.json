@@ -1,0 +1,24 @@
+{
+  "name": "SREC",
+  "version": "0.20.1",
+  "build": "201",
+  "releaseDate": "2026-12-02",
+  "platform": "macOS 14.0+ (Apple Silicon)",
+  "license": "MIT 开源免费",
+  "downloadUrl": "./downloads/SREC-0.20.1-arm64.dmg",
+  "fileName": "SREC-0.20.1-arm64.dmg",
+  "fileSize": "339.5 MB",
+  "sha256": "b959bcadeb2e6ccce200d26a221ef81543c299abe53b4ccd6793a6f98da581d6",
+  "highlights": [
+    "新增自建 VPS 应用内一键自动更新（Sparkle 2 + Ed25519 非对称签名 + SHA-256 双重校验）",
+    "支持启动静默检查、手动检查、只读路径降级提示、重启前安全保存状态与更新后首次启动展示更新说明",
+    "修复提词器语音跟读授权回调在后台线程触发主线程断言闪退的问题",
+    "正式采用 Developer ID 签名与 Apple 公证，下载即可顺滑运行"
+  ],
+  "signing": "Developer ID Application + Apple notarization (stapled)",
+  "updaterAppcastUrl": "https://srec.sopc.club/updater/appcast.xml",
+  "updaterManifestUrl": "https://srec.sopc.club/updater/latest.json",
+  "updaterZipFileName": "SREC-0.20.1-arm64.zip",
+  "updaterZipSha256": "a16e0d7c8bb8c5dde71e3387913d8b8d4b354e78f7a0f26195f258863aeaa118",
+  "ed25519PublicKey": "sTYzkvkO0wMEWinFkHSD1JG507UWgj8fOIEq0HfaqoE="
+}

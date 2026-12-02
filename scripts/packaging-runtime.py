@@ -136,6 +136,57 @@ def assemble(stage, src):
     (stage/'FFmpeg-LICENSE.txt').write_bytes(subprocess.check_output([stage/'bin/ffmpeg','-hide_banner','-L'],stderr=subprocess.STDOUT))
 
 
+MACHO_MAGIC = {b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xca\xfe\xba\xbe', b'\xca\xfe\xba\xbf'}
+# Under the hardened runtime V8 needs JIT pages; keep whatever the vendor already granted.
+JIT_ENTITLEMENTS = ('com.apple.security.cs.allow-jit', 'com.apple.security.cs.allow-unsigned-executable-memory')
+
+
+def notarizable(path):
+    info = subprocess.run(['codesign', '-dvv', path], capture_output=True, text=True).stderr
+    return ('Authority=Developer ID Application:' in info and '\nTimestamp=' in info
+            and '(runtime)' in info)
+
+
+def release_sign(tgz, signer):
+    """Apple's notary service unpacks runtime.tgz; every Mach-O inside needs a Developer ID
+    signature with the hardened runtime and a secure timestamp. Vendor binaries that already
+    qualify (Node.js, FFmpeg) keep their original signature."""
+    import plistlib
+    with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+        tree = Path(tmp) / 'runtime'
+        tree.mkdir()
+        run('/usr/bin/tar', '-xzf', tgz, '-C', tree)
+        signed = []
+        for f in sorted(tree.rglob('*')):
+            if f.is_symlink() or not f.is_file():
+                continue
+            with f.open('rb') as h:
+                if h.read(4) not in MACHO_MAGIC:
+                    continue
+            if subprocess.run(['lipo', '-info', f], capture_output=True).returncode != 0:
+                continue  # Java class files share the fat-binary magic
+            if notarizable(f):
+                continue
+            args = ['codesign', '--force', '--options', 'runtime', '--timestamp', '--sign', signer]
+            current = subprocess.run(['codesign', '-d', '--entitlements', '-', '--xml', f],
+                                     capture_output=True).stdout
+            entitlements = plistlib.loads(current) if current.strip() else {}
+            if f.name == 'chrome-headless-shell':
+                entitlements.update({key: True for key in JIT_ENTITLEMENTS})
+            if entitlements:
+                plist = Path(tmp) / (f.name + '.entitlements')
+                plist.write_bytes(plistlib.dumps(entitlements))
+                args += ['--entitlements', plist]
+            run(*args, f)
+            if not notarizable(f):
+                raise RuntimeError(f'{f} still fails the notarization signature check')
+            signed.append(str(f.relative_to(tree)))
+        packed = Path(tmp) / 'runtime.tgz'
+        run('/usr/bin/tar', '--no-xattrs', '--no-mac-metadata', '-czf', packed, '-C', tree, '.')
+        shutil.move(packed, tgz)
+    print('Developer ID re-signed in runtime.tgz:', ', '.join(signed) or 'none')
+
+
 def build(destination):
     CACHE.mkdir(parents=True,exist_ok=True)
     key=digest(Path(__file__))[:16]
@@ -157,7 +208,9 @@ def build(destination):
             copy(SOURCE/name,destination/name)
         copy(artifact,destination/'runtime.tgz')
         copy(gsap,destination/'gsap.min.js')
-        (destination/'runtime.sha256').write_text(digest(artifact)+'\n')
+        if os.environ.get('SREC_CODESIGN_RELEASE') == '1':
+            release_sign(destination/'runtime.tgz', os.environ['SREC_SIGNING_IDENTITY'])
+        (destination/'runtime.sha256').write_text(digest(destination/'runtime.tgz')+'\n')
     print('SREC offline motion runtime:', round(artifact.stat().st_size/1048576,1),'MiB')
 
 

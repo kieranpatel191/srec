@@ -12,6 +12,14 @@ DerivedData/
 *.pem
 *.p8
 *.key
+*.ed25519
+*sparkle*private*
+.secrets/
+scripts/__pycache__/
+website/polish/
+website/design-demos/polish/
+website/downloads/*.dmg
+website/updater/*.zip
 *.keychain-db
 *.log
 *.ips

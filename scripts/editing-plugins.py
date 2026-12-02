@@ -12,6 +12,10 @@ cache = root / '.build/edit-tools'
 cache.mkdir(exist_ok=True, parents=True)
 app = Path(sys.argv[1])
 signer = sys.argv[2]
+# build-app.sh exports SREC_CODESIGN_RELEASE=1 for Developer ID builds: notarization
+# needs the hardened runtime and a secure timestamp on every Mach-O, including the
+# compositor files packed into renderer.tgz.
+release_flags = ['--options','runtime','--timestamp'] if os.environ.get('SREC_CODESIGN_RELEASE') == '1' else []
 helper = app/'Contents/Helpers/auto-editor'
 helper.parent.mkdir(exist_ok=True)
 release = 'https://github.com/WyattBlue/auto-editor/releases/download/31.9.0/auto-editor-macos-arm64'
@@ -29,7 +33,7 @@ if not binary.exists() or digest(binary) != expected:
         part.replace(binary)
 shutil.copyfile(binary, helper)
 helper.chmod(0o755)
-subprocess.run(['codesign','--force','--options','runtime','--sign',signer,helper],check=True)
+subprocess.run(['codesign','--force','--options','runtime',*(['--timestamp'] if release_flags else []),'--sign',signer,helper],check=True)
 
 stage = app/'Contents/Resources/EditingPlugins'
 shutil.copytree(root/'Resources/EditingPlugins',stage)
@@ -51,6 +55,6 @@ with tempfile.TemporaryDirectory(dir=cache) as temp:
     compositor = work/'node_modules/@remotion/compositor-darwin-arm64'
     for f in sorted(compositor.iterdir()):
         if f.suffix=='.dylib' or f.name in ('ffmpeg','ffprobe','remotion'):
-            subprocess.run(['codesign','--force','--sign',signer,f],check=True,stdout=subprocess.DEVNULL)
+            subprocess.run(['codesign','--force',*release_flags,'--sign',signer,f],check=True,stdout=subprocess.DEVNULL)
     subprocess.run(['/usr/bin/tar','--no-xattrs','--no-mac-metadata','-czf',stage/'renderer.tgz','-C',work,'node_modules'],check=True)
 (stage/'renderer.sha256').write_text(digest(stage/'renderer.tgz')+'\n')

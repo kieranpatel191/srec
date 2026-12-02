@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>SREC 更新源</title>
+    <link>https://srec.sopc.club/</link>
+    <description>SREC macOS 原生录屏与自动剪辑工具官方签名更新源</description>
+    <language>zh-CN</language>
+    <item>
+      <title>SREC 0.20.1</title>
+      <pubDate>Wed, 02 Dec 2026 21:39:27 +0000</pubDate>
+      <sparkle:version>201</sparkle:version>
+      <sparkle:shortVersionString>0.20.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<h3>SREC v0.20.1（Build 201）</h3><ul><li>新增自建 VPS 应用内一键自动更新（Sparkle 2 + Ed25519 非对称签名 + SHA-256 双重校验）</li><li>支持启动静默检查、手动检查、只读路径降级提示、重启前安全保存状态与更新后首次启动展示更新说明</li><li>修复提词器语音跟读授权回调在后台线程触发主线程断言闪退的问题</li><li>正式采用 Developer ID 签名与 Apple 公证，下载即可顺滑运行</li></ul><p style="color:#6e6e73;font-size:12px;">SHA-256: a16e0d7c8bb8c5dde71e3387913d8b8d4b354e78f7a0f26195f258863aeaa118</p>]]></description>
+      <enclosure url="https://srec.sopc.club/updater/SREC-0.20.1-arm64.zip" length="354404990" type="application/octet-stream" sparkle:edSignature="kANhRQGPAL9prF5XfgoV1LzJTuQ2d0Lsgnp5vxLQv4EJNZ8QxxShclO7CyleNHEhHp9EXDARKQGNjHdgATu5Dg==" />
+    </item>
+  </channel>
+</rss>

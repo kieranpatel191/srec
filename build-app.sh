@@ -1,11 +1,15 @@
 #!/bin/bash
-# Build a complete, locally signed development app from this checkout.
+# Build a complete, signed SREC.app from this checkout.
+# Apple Development identity -> local development build (local.srec.app.dev).
+# Developer ID Application identity -> release build with secure timestamps;
+# scripts/release-macos.sh sets SREC_BUNDLE_ID=local.srec.app, notarizes and packages it.
 set -euo pipefail
 
 cd "$(dirname "$0")"
 project_root="$PWD"
 app_output="${SREC_APP_OUTPUT:-$project_root/.build/local/SREC.app}"
 signing_identity="${SREC_SIGNING_IDENTITY:-}"
+bundle_id="${SREC_BUNDLE_ID:-local.srec.app.dev}"
 
 if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]]; then
   export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
@@ -16,13 +20,24 @@ if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
   exit 1
 fi
 if [[ ! "$signing_identity" =~ ^[[:xdigit:]]{40}$ ]]; then
-  echo "Set SREC_SIGNING_IDENTITY to your Apple Development certificate's SHA-1 fingerprint." >&2
+  echo "Set SREC_SIGNING_IDENTITY to the SHA-1 of an Apple Development or Developer ID Application certificate." >&2
   echo "List available identities with: security find-identity -v -p codesigning" >&2
   exit 1
 fi
-if ! security find-identity -v -p codesigning | grep -F "$signing_identity" >/dev/null; then
+identity_line="$(security find-identity -v -p codesigning | grep -F "$signing_identity" | head -n 1 || true)"
+if [[ -z "$identity_line" ]]; then
   echo "The specified signing identity is not available in your keychain." >&2
   exit 1
+fi
+if [[ "$identity_line" == *'"Developer ID Application:'* ]]; then
+  # Notarization requires the hardened runtime plus a secure timestamp on every binary.
+  expected_authority='Authority=Developer ID Application:'
+  sign_flags=(--force --options runtime --timestamp)
+  export SREC_CODESIGN_RELEASE=1
+else
+  expected_authority='Authority=Apple Development:'
+  sign_flags=(--force --options runtime)
+  export SREC_CODESIGN_RELEASE=0
 fi
 if [[ -e "$app_output" ]] && pgrep -x SREC >/dev/null; then
   echo "Save your work and quit SREC before replacing an existing development app." >&2
@@ -46,7 +61,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resourc
 cp "$binary_dir/SREC" "$app/Contents/MacOS/SREC"
 cp "$binary_dir/srec-mcp" "$app/Contents/MacOS/srec-mcp"
 cp Resources/Info.plist "$app/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier local.srec.app.dev' "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle_id" "$app/Contents/Info.plist"
 python3 scripts/packaging-runtime.py "$app/Contents/Resources/PackagingRuntime"
 python3 scripts/editing-plugins.py "$app" "$signing_identity"
 cp LICENSE "$app/Contents/Resources/LICENSE"
@@ -102,24 +117,27 @@ PLIST
 
 framework="$app/Contents/Frameworks/Sparkle.framework"
 framework_version="$framework/Versions/B"
-codesign --force --options runtime --sign "$signing_identity" \
+codesign "${sign_flags[@]}" --sign "$signing_identity" \
   "$framework_version/XPCServices/Installer.xpc"
-codesign --force --options runtime --preserve-metadata=entitlements --sign "$signing_identity" \
+codesign "${sign_flags[@]}" --preserve-metadata=entitlements --sign "$signing_identity" \
   "$framework_version/XPCServices/Downloader.xpc"
 for component in "$framework_version/Autoupdate" "$framework_version/Updater.app" "$framework"; do
-  codesign --force --options runtime --sign "$signing_identity" "$component"
+  codesign "${sign_flags[@]}" --sign "$signing_identity" "$component"
 done
-codesign --force --options runtime --sign "$signing_identity" \
+codesign "${sign_flags[@]}" --sign "$signing_identity" \
   "$app/Contents/Frameworks/MediaPipeTasksVision.framework"
-codesign --force --options runtime --sign "$signing_identity" \
+codesign "${sign_flags[@]}" --sign "$signing_identity" \
   "$app/Contents/Frameworks/libonnxruntime.1.dylib"
-codesign --force --options runtime --sign "$signing_identity" "$app/Contents/MacOS/srec-mcp"
-codesign --force --options runtime --entitlements Resources/SREC.entitlements \
+codesign "${sign_flags[@]}" --sign "$signing_identity" "$app/Contents/MacOS/srec-mcp"
+codesign "${sign_flags[@]}" --entitlements Resources/SREC.entitlements \
   --sign "$signing_identity" "$app"
 codesign --verify --deep --strict "$app"
 
 signature_details="$(codesign -dvvv "$app" 2>&1)"
-grep -F 'Authority=Apple Development:' <<< "$signature_details" >/dev/null
+grep -F "$expected_authority" <<< "$signature_details" >/dev/null
+if [[ "$SREC_CODESIGN_RELEASE" = 1 ]]; then
+  grep -E '^Timestamp=' <<< "$signature_details" >/dev/null
+fi
 grep -F 'flags=0x10000(runtime)' <<< "$signature_details" >/dev/null
 [[ "$(lipo -archs "$app/Contents/MacOS/SREC")" = arm64 ]]
 otool -l "$app/Contents/MacOS/SREC" | grep -F '@executable_path/../Frameworks' >/dev/null

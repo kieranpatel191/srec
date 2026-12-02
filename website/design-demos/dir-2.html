@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SREC — 免费开源的 macOS 录屏与自动剪辑工具（方向二）</title>
+  <style>
+    :root {
+      --dark-0: #000000;
+      --dark-1: #0b0b0e;
+      --dark-2: #151519;
+      --dark-line: rgba(255, 255, 255, 0.1);
+      --dark-ink-1: #f5f5f7;
+      --dark-ink-2: #a1a1a6;
+      --light-0: #f5f5f7;
+      --light-1: #ffffff;
+      --light-ink-1: #1d1d1f;
+      --light-ink-2: #515154;
+      --light-line: rgba(0, 0, 0, 0.08);
+      --blue-dark: #4aa8ff;
+      --blue-light: #0062cc;
+      --shutter: #ff4d3d;
+      --font-display: "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+      --font-sans: "SF Pro Text", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+      --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+      --max-w: 1180px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--dark-0);
+      color: var(--dark-ink-1);
+      font-size: 16px;
+      line-height: 1.65;
+      overflow-x: hidden;
+    }
+    img { max-width: 100%; display: block; }
+    button { font-family: inherit; cursor: pointer; border: none; background: none; }
+    a { color: inherit; text-decoration: none; }
+
+    /* Dark Glass Navigation */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 60;
+      height: 52px;
+      background: rgba(11, 11, 14, 0.78);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 1px solid var(--dark-line);
+    }
+    .nav-inner {
+      max-width: var(--max-w);
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; }
+    .brand img { width: 26px; height: 26px; border-radius: 7px; }
+    .nav-links { display: flex; gap: 28px; font-size: 13px; color: var(--dark-ink-2); }
+    .nav-links a:hover { color: var(--dark-ink-1); }
+    .nav-btn {
+      padding: 6px 15px;
+      border-radius: 980px;
+      background: var(--blue-light);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .wrap { max-width: var(--max-w); margin: 0 auto; }
+    .section { padding: 84px 28px; }
+    .section-dark { background: var(--dark-0); color: var(--dark-ink-1); }
+    .section-obsidian { background: var(--dark-1); color: var(--dark-ink-1); border-top: 1px solid var(--dark-line); }
+    .section-daylight { background: var(--light-0); color: var(--light-ink-1); }
+
+    /* Pro Left-aligned Hero + Full-width Cinema Stage */
+    .hero {
+      padding: 46px 28px 56px;
+      background: radial-gradient(900px 420px at 78% 8%, rgba(41, 151, 255, 0.12), transparent 70%), var(--dark-0);
+    }
+    .hero-top {
+      display: grid;
+      grid-template-columns: 1.1fr 1fr;
+      gap: 36px;
+      align-items: center;
+      margin-bottom: 32px;
+    }
+    .kicker {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--blue-dark);
+      margin-bottom: 10px;
+    }
+    h1 {
+      font-family: var(--font-display);
+      font-size: clamp(44px, 5.8vw, 68px);
+      font-weight: 700;
+      line-height: 1.06;
+      letter-spacing: -0.035em;
+      text-wrap: balance;
+    }
+    .hero-right p {
+      font-size: 17px;
+      color: var(--dark-ink-2);
+      line-height: 1.6;
+      margin-bottom: 20px;
+    }
+    .cta-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    .btn-blue {
+      padding: 13px 26px;
+      border-radius: 980px;
+      background: var(--blue-light);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+    }
+    .btn-ghost {
+      padding: 13px 22px;
+      border-radius: 980px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: var(--dark-ink-1);
+      font-size: 15px;
+      font-weight: 500;
+    }
+
+    /* Cinema Compare */
+    .cinema-stage {
+      max-width: 900px;
+      margin: 0 auto;
+      border-radius: 24px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 32px 80px rgba(0, 0, 0, 0.72);
+      position: relative;
+      aspect-ratio: 1600 / 886;
+      user-select: none;
+      touch-action: none;
+    }
+    .cinema-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+    .cinema-after { position: absolute; inset: 0; clip-path: inset(0 0 0 46%); }
+    .cinema-line {
+      position: absolute;
+      top: 0; bottom: 0; left: 46%;
+      width: 2px; background: #fff;
+      cursor: ew-resize;
+    }
+    .cinema-knob {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      width: 44px; height: 44px; border-radius: 50%;
+      background: #fff; color: #111;
+      display: grid; place-items: center;
+      font-weight: 600;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+    }
+    .cinema-pill {
+      position: absolute;
+      top: 18px;
+      padding: 6px 13px;
+      border-radius: 980px;
+      background: rgba(10, 10, 14, 0.88);
+      font-size: 12px;
+      color: #f5f5f7;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .cinema-pill.l { left: 18px; }
+    .cinema-pill.r { right: 18px; }
+    .cinema-bar-foot {
+      max-width: 900px;
+      margin: 14px auto 0;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 14px;
+      color: var(--dark-ink-2);
+    }
+
+    h2 {
+      font-family: var(--font-display);
+      font-size: clamp(30px, 3.8vw, 46px);
+      font-weight: 700;
+      line-height: 1.15;
+      letter-spacing: -0.03em;
+      text-wrap: balance;
+    }
+    h3 { font-family: var(--font-display); font-size: 22px; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+    .sub {
+      margin-top: 12px;
+      font-size: 17px;
+      max-width: 620px;
+      line-height: 1.6;
+      text-wrap: balance;
+    }
+    .sub-dark { color: var(--dark-ink-2); }
+    .sub-light { color: var(--light-ink-2); }
+
+    /* Dark Studio AI + 6 Styles Console */
+    .console-tabs {
+      margin-top: 34px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .dtab {
+      padding: 9px 18px;
+      border-radius: 980px;
+      background: var(--dark-2);
+      border: 1px solid var(--dark-line);
+      color: var(--dark-ink-2);
+      font-size: 14px;
+      font-weight: 500;
+      transition: all 0.16s ease;
+    }
+    .dtab.active { background: #f5f5f7; color: #1d1d1f; border-color: #f5f5f7; }
+    .console-stage {
+      margin-top: 24px;
+      border-radius: 24px;
+      background: var(--dark-2);
+      border: 1px solid var(--dark-line);
+      padding: 28px;
+      display: grid;
+      grid-template-columns: 1.45fr 1fr;
+      gap: 28px;
+      align-items: center;
+    }
+    .console-img-wrap {
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid var(--dark-line);
+      aspect-ratio: 16 / 10;
+      background: #000;
+    }
+    .console-img-wrap img { width: 100%; height: 100%; object-fit: cover; }
+    .console-copy p { margin-top: 12px; color: var(--dark-ink-2); font-size: 15px; line-height: 1.7; }
+    .console-tags { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 8px; }
+    .console-tags span {
+      padding: 5px 12px;
+      border-radius: 980px;
+      font-size: 12px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #d2d2d7;
+    }
+
+    /* Direct Manipulation Dark Cards */
+    .pro-split {
+      margin-top: 40px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 22px;
+    }
+    .pro-card {
+      background: var(--dark-2);
+      border: 1px solid var(--dark-line);
+      border-radius: 24px;
+      padding: 30px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .d-line {
+      text-align: left;
+      padding: 11px 14px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      color: var(--dark-ink-1);
+      font-size: 14px;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .d-line.cut { color: #a1a1aa; text-decoration: line-through; background: rgba(255, 255, 255, 0.02); }
+    .d-eye-box {
+      position: relative;
+      border-radius: 14px;
+      overflow: hidden;
+      aspect-ratio: 16 / 9;
+      border: 1px solid var(--dark-line);
+    }
+    .d-eye-box img { width: 100%; height: 100%; object-fit: cover; }
+    .d-callout {
+      position: absolute; top: 18%; left: 16%; width: 32%; height: 30%;
+      border: 2px solid var(--blue-dark); border-radius: 10px; background: rgba(41, 151, 255, 0.18);
+      transition: opacity 0.2s;
+    }
+    .d-sub {
+      position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+      padding: 5px 12px; border-radius: 980px; background: rgba(0, 0, 0, 0.82);
+      color: #fff; font-size: 12px; white-space: nowrap; transition: opacity 0.2s;
+    }
+    .d-cam {
+      position: absolute; right: 12px; bottom: 12px; width: 52px; height: 52px;
+      border-radius: 50%; overflow: hidden; border: 2px solid #fff; transition: opacity 0.2s;
+    }
+    .d-eye-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .d-eye-btn {
+      padding: 7px 14px;
+      border-radius: 980px;
+      font-size: 13px;
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+    }
+    .d-eye-btn.off { background: rgba(255, 255, 255, 0.03); color: #6e6e73; text-decoration: line-through; }
+
+    /* Daylight Interlude: Porcelain Bar + Beauty + Teleprompter */
+    .porcelain-banner {
+      margin-top: 32px;
+      background: var(--light-1);
+      border-radius: 26px;
+      padding: 32px;
+      border: 1px solid var(--light-line);
+      display: grid;
+      grid-template-columns: 0.95fr 1.15fr;
+      gap: 32px;
+      align-items: center;
+    }
+    .porcelain-banner img {
+      width: 100%;
+      max-width: 420px;
+      margin: 0 auto;
+      border-radius: 16px;
+      filter: drop-shadow(0 16px 30px rgba(0, 0, 0, 0.12));
+    }
+    .style-strip {
+      margin-top: 18px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .style-chip {
+      padding: 6px 11px;
+      border-radius: 980px;
+      font-size: 13px;
+      background: var(--light-0);
+      color: var(--light-ink-1);
+      border: 1px solid var(--light-line);
+      white-space: nowrap;
+    }
+    .style-chip.active { background: #1d1d1f; color: #fff; }
+
+    .light-grid {
+      margin-top: 24px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+    }
+    .light-card {
+      background: var(--light-1);
+      border-radius: 26px;
+      padding: 32px;
+      border: 1px solid var(--light-line);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .cam-stage {
+      height: 286px;
+      border-radius: 18px;
+      background: #eceef2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 16px;
+    }
+    .cam-bubble {
+      width: 188px; height: 188px; border-radius: 50%; overflow: hidden; position: relative;
+      border: 3px solid #fff; box-shadow: 0 16px 38px rgba(0, 0, 0, 0.16);
+      transition: all 0.26s ease;
+    }
+    .cam-bubble.sq { border-radius: 32px; }
+    .cam-bubble.rc { border-radius: 16px; width: 244px; height: 180px; }
+    .cam-bubble img { width: 100%; height: 100%; object-fit: cover; transition: filter 0.25s, transform 0.25s; }
+    .cam-bubble.mir img { transform: scaleX(-1); }
+    .cam-bubble.bty img { filter: brightness(1.06) contrast(0.96) saturate(1.05); }
+    .cam-hud {
+      display: inline-flex; gap: 6px; padding: 5px 8px; border-radius: 980px;
+      background: rgba(20, 20, 22, 0.86); backdrop-filter: blur(10px); white-space: nowrap;
+    }
+    .cam-hud button { padding: 4px 11px; border-radius: 980px; color: #fff; font-size: 13px; white-space: nowrap; }
+    .cam-hud button.on { background: var(--blue-light); }
+
+    .tp-stage {
+      height: 276px;
+      border-radius: 18px;
+      background: url("../assets/editor-full.jpg") center / cover no-repeat;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      overflow: hidden;
+    }
+    .tp-box {
+      width: min(350px, 95%);
+      border-radius: 16px;
+      padding: 14px 16px;
+      background: rgba(18, 18, 22, 0.74);
+      backdrop-filter: blur(14px);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      transition: opacity 0.22s;
+    }
+    .tp-box.rec-hide { opacity: 0; }
+    .tp-head { display: flex; justify-content: space-between; font-size: 12px; color: rgba(255, 255, 255, 0.78); margin-bottom: 10px; }
+    .tp-pill { padding: 2px 9px; border-radius: 980px; background: rgba(255, 255, 255, 0.15); font-family: var(--font-mono); cursor: ew-resize; }
+    .tp-ctrl {
+      margin-top: auto;
+      display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+      padding: 5px 10px; border-radius: 980px; background: rgba(255, 255, 255, 0.94);
+    }
+    .tp-ctrl button { padding: 4px 10px; border-radius: 980px; font-size: 12px; color: #1d1d1f; }
+    .tp-ctrl button.on { background: #1d1d1f; color: #fff; }
+    .tp-ctrl input { width: 82px; accent-color: var(--blue-light); }
+
+    .metrics-row { display: flex; flex-wrap: wrap; gap: 14px; font-size: 14px; color: var(--light-ink-2); }
+    .metrics-row b { color: var(--light-ink-1); }
+
+    /* Dark Finale + Collapsible Specs */
+    .finale {
+      display: grid;
+      grid-template-columns: 1.05fr 1fr;
+      gap: 44px;
+      align-items: center;
+    }
+    details {
+      border-bottom: 1px solid var(--dark-line);
+      padding: 18px 0;
+    }
+    summary {
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      font-size: 16px;
+      font-weight: 500;
+      cursor: pointer;
+      color: var(--dark-ink-1);
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: "+"; color: var(--dark-ink-2); font-size: 20px; }
+    details[open] summary::after { content: "−"; }
+    .d-body { margin-top: 12px; font-size: 14px; color: var(--dark-ink-2); line-height: 1.7; }
+
+    footer {
+      background: var(--dark-0);
+      border-top: 1px solid var(--dark-line);
+      padding: 26px 28px;
+      font-size: 13px;
+      color: var(--dark-ink-2);
+    }
+    .foot { max-width: var(--max-w); margin: 0 auto; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+
+    @media (max-width: 920px) {
+      .nav-links { display: none; }
+      .hero-top, .console-stage, .pro-split, .porcelain-banner, .light-grid, .finale { grid-template-columns: 1fr; }
+      .section { padding: 72px 20px; }
+      .hero { padding: 52px 20px 64px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="brand" href="#top"><img src="../assets/srec-icon-128.png" alt="SREC">SREC</a>
+      <nav class="nav-links">
+        <a href="#studio">AI 自动剪辑</a>
+        <a href="#control">交互操控</a>
+        <a href="#daylight">录制与细节</a>
+        <a href="#download">免费下载</a>
+      </nav>
+      <a class="nav-btn" href="#download">下载 v0.20.0</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- 1. Dark Cinema Hero -->
+    <section class="hero">
+      <div class="wrap">
+        <div class="hero-top">
+          <div>
+            <p class="kicker">免费开源 macOS 原生应用，当前版本 v0.20.0</p>
+            <h1>录完，就能发。</h1>
+          </div>
+          <div class="hero-right">
+            <p>为 Apple Silicon 打造的录屏与自动剪辑工具。把口误、点击缩放、字幕和美颜，停录后一次收拾干净。</p>
+            <div class="cta-row">
+              <a class="btn-blue" href="#download">下载 macOS 版 (.dmg)</a>
+              <a class="btn-ghost" href="#studio">查看剪辑能力</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="cinema-stage" id="cStage">
+          <img src="../assets/frame-raw.jpg" alt="原始录屏">
+          <div class="cinema-after" id="cAfter">
+            <img src="../assets/frame-cinema.jpg" alt="SREC 成片">
+          </div>
+          <span class="cinema-pill l">原始录屏</span>
+          <span class="cinema-pill r">SREC 自动成片</span>
+          <div class="cinema-line" id="cLine" role="slider" tabindex="0" aria-valuemin="8" aria-valuemax="92" aria-valuenow="46">
+            <div class="cinema-knob">↔</div>
+          </div>
+        </div>
+        <div class="cinema-bar-foot">
+          <span>拖动中线对比同一段录屏的包装前后效果</span>
+          <span>支持 macOS 14+ 与 Apple Silicon，MIT 开源且完全离线可用</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Dark Studio: AI Automation -->
+    <section class="section section-obsidian" id="studio">
+      <div class="wrap">
+        <p class="kicker">AI 自动剪辑</p>
+        <h2>录完不用再去剪映耗两小时。</h2>
+        <p class="sub sub-dark">支持教程、产品介绍、口播和项目汇报 4 种模式。按屏幕里真实发生的操作自动粗剪、打标和重构图，不编造内容。</p>
+
+        <div class="console-tabs" id="aiTabs">
+          <button class="dtab active" data-i="0">视觉识别点击</button>
+          <button class="dtab" data-i="1">自动剪口误与停顿</button>
+          <button class="dtab" data-i="2">一键 9:16 竖屏</button>
+          <button class="dtab" data-i="3">离线可用 + MCP</button>
+        </div>
+
+        <div class="console-stage">
+          <div class="console-img-wrap">
+            <img id="aiImg" src="../assets/editor-full.jpg" alt="SREC 剪辑工作台">
+          </div>
+          <div class="console-copy">
+            <h3 id="aiH">看懂你点了哪个按钮</h3>
+            <p id="aiP">通过 macOS 原生 Vision 识别你点击的按钮文字与位置，自动推进 1.45× 聚焦画面并加上高亮框，不用一帧一帧手动打关键帧。</p>
+            <div class="console-tags" id="aiTags">
+              <span>Vision OCR</span><span>自动推进缩放</span><span>SVG 高亮标注</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Dark Studio: Tactile Interaction -->
+    <section class="section section-dark" id="control">
+      <div class="wrap">
+        <p class="kicker">直接操控</p>
+        <h2>改视频，跟改文档一样顺手。</h2>
+        <p class="sub sub-dark">按 ⌘K 直接在画面上框选标注；在逐字稿里划掉废话直接剪片；每条轨道都有单独的「小眼睛」开关。</p>
+
+        <div class="pro-split">
+          <div class="pro-card">
+            <h3>划字剪片（点任意一句试试）</h3>
+            <div style="display:flex;flex-direction:column;gap:8px;" id="dTranscript">
+              <button class="d-line"><span>今天直接演示怎么把一段录屏变成完整成片。</span><span>00:02</span></button>
+              <button class="d-line cut"><span>呃，这里说卡壳了，重新再来一遍。</span><span>00:07</span></button>
+              <button class="d-line"><span>在画面上按 ⌘K 画个框，就能加上放大和隐私打码。</span><span>00:13</span></button>
+              <button class="d-line"><span>最后一键导出横屏和竖屏两个版本。</span><span>00:19</span></button>
+            </div>
+            <p id="dCutInfo" style="font-size:14px;color:var(--dark-ink-2);">已跳过 1 句口误，25ms 音频交叉淡化无缝衔接，支持 ⌘Z 一步撤销。</p>
+          </div>
+
+          <div class="pro-card">
+            <h3>轨道「小眼睛」实时开关</h3>
+            <div class="d-eye-box">
+              <img src="../assets/frame-raw.jpg" alt="轨道预览">
+              <div class="d-callout" id="dCallout"></div>
+              <div class="d-sub" id="dSub">字幕自动避开底部操作区域</div>
+              <div class="d-cam" id="dCam"><img src="../assets/creator-portrait.jpg" alt="摄像头"></div>
+            </div>
+            <div class="d-eye-row">
+              <button class="d-eye-btn" data-t="dCallout">👁 聚焦标注</button>
+              <button class="d-eye-btn" data-t="dSub">👁 动态字幕</button>
+              <button class="d-eye-btn" data-t="dCam">👁 摄像头画面</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Daylight Interlude: Porcelain Bar + Beauty + Teleprompter -->
+    <section class="section section-daylight" id="daylight">
+      <div class="wrap">
+        <p class="kicker" style="color:var(--blue-light);">桌面录制与人性化细节</p>
+        <h2>录制时，工具退到最安静的地方。</h2>
+        <p class="sub sub-light">真正让你每天都愿意打开它的，是这些不抢戏却特别顺手的细节。</p>
+
+        <div class="porcelain-banner">
+          <div>
+            <img src="../assets/porcelain-bar.png" alt="SREC 0.20 白瓷极简录制条">
+          </div>
+          <div>
+            <h3>48px 白瓷录制条 + 6 套高定成片风格</h3>
+            <p style="margin-top:10px;font-size:15px;color:var(--light-ink-2);">去掉多余边框和杂乱绿点，桌面只剩干净图标与麦克风声浪环。内置 6 套成片风格、10 套弹性动效与 5 种 48kHz 轻提示音。</p>
+            <div class="style-strip" id="dStyleStrip">
+              <button class="style-chip active" data-desc="干净的无边框构图与轻柔阴影，适合日常教学演示。">极简无界</button>
+              <button class="style-chip" data-desc="明亮柔白画布，复杂软件界面和代码清晰好读。">现代柔白</button>
+              <button class="style-chip" data-desc="贴近 macOS 原生窗口的半透明毛玻璃折射质感。">光学毛玻璃</button>
+              <button class="style-chip" data-desc="深邃暗棚底色压住干扰，聚焦 3D 运镜与产品细节。">暗黑流光</button>
+              <button class="style-chip" data-desc="柔和暖纸底色，适合口播、播客与产品故事分享。">暖调杂志</button>
+              <button class="style-chip" data-desc="干脆的弹性节奏与醒目标注，适合短视频发布。">高能律动</button>
+            </div>
+            <p id="dStyleDesc" style="margin-top:12px;font-size:14px;color:var(--light-ink-2);">干净的无边框构图与轻柔阴影，适合日常教学演示。</p>
+          </div>
+        </div>
+
+        <div class="light-grid">
+          <div class="light-card">
+            <div>
+              <h3>开摄像头，状态随时在线</h3>
+              <p style="margin-top:8px;font-size:15px;color:var(--light-ink-2);">鼠标移到圆球上直接切画幅、翻镜像、开自然美颜，双击收起；开录后自动锁死不穿帮。478 点人脸追踪，柔和泪沟与暗沉但保留真实肤质。</p>
+            </div>
+            <div class="cam-stage">
+              <div class="cam-bubble bty" id="dBubble">
+                <img src="../assets/creator-portrait.jpg" alt="实时人像美颜">
+              </div>
+              <div class="cam-hud">
+                <button id="dShapeBtn">圆形</button>
+                <button id="dMirBtn">镜像</button>
+                <button id="dBtyBtn" class="on">自然美颜</button>
+              </div>
+            </div>
+            <div class="metrics-row">
+              <span><b>478 点</b>追踪</span>
+              <span><b>35+</b> 精雕项</span>
+              <span><b>10.86ms</b> 延迟</span>
+              <span><b>81.87 FPS</b></span>
+            </div>
+          </div>
+
+          <div class="light-card">
+            <div>
+              <h3>提词器，只有你看得到</h3>
+              <p style="margin-top:8px;font-size:15px;color:var(--light-ink-2);">系统底层隔离，录出来的视频里完全看不见。鼠标移开自动隐藏边框与按钮，左右拖动透明度胶囊可在 10%–96% 间随时调节。</p>
+            </div>
+            <div class="tp-stage">
+              <div class="tp-box" id="dTpBox">
+                <div class="tp-head">
+                  <span id="dTpTitle">逐字稿 · 语音自动跟读</span>
+                  <span class="tp-pill" id="dTpPill">◐ 74%</span>
+                </div>
+                <div id="dTpText" style="font-size:14px;line-height:1.65;">
+                  现在直接演示如何把录屏一键整理成片。<br>
+                  <span style="color:#7cc4ff;font-size:13px;">[👉 点击自动包装按钮，停顿一秒]</span><br>
+                  字幕和镜头聚焦都已经自动排好。
+                </div>
+              </div>
+              <div class="tp-ctrl">
+                <button class="on" data-m="s">逐字稿</button>
+                <button data-m="o">提纲</button>
+                <button data-m="m">导图</button>
+                <input id="dTpRange" type="range" min="15" max="96" value="74" aria-label="透明度">
+                <button id="dTpRec">看录屏结果</button>
+              </div>
+            </div>
+            <div class="metrics-row">
+              <span><b>0 像素</b>入画</span>
+              <span><b>10%–96%</b> 透明度</span>
+              <span>三视图无缝切换</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Dark Download & Collapsible Specs -->
+    <section class="section section-dark" id="download">
+      <div class="wrap finale">
+        <div>
+          <p class="kicker">免费下载，开源透明</p>
+          <h2>免费、开源，全在本地跑。</h2>
+          <p class="sub sub-dark">无订阅、无水印、无需账号。配置一次 AI 模型全站通用，没有 Key 也能完整离线录剪导出。</p>
+          <div class="cta-row" style="margin-top:24px;">
+            <a class="btn-blue" href="./downloads/SREC-0.20.0-arm64.dmg">下载 SREC v0.20.0 (.dmg)</a>
+          </div>
+          <p style="margin-top:14px;font-size:14px;color:var(--dark-ink-2);">适用于 macOS 14.0+ 与 Apple Silicon (M 系列)，MIT 开源协议</p>
+        </div>
+
+        <div>
+          <details open>
+            <summary>安全与防翻车细节</summary>
+            <div class="d-body">快捷键键帽自动过滤密码框与普通打字；连续 8 秒未收到人声时呼吸提醒防哑麦；录制全程实时写入恢复记录，意外断电或闪退也能找回素材。</div>
+          </details>
+          <details>
+            <summary>原生技术栈与性能实测</summary>
+            <div class="d-body">基于 SwiftUI、AppKit、Metal、CoreImage、AVFoundation、Apple Vision 与 ONNX Runtime 构建。连续 5 分钟美颜录制实测人脸命中率 97.65%、中位延迟 10.86ms、吞吐 81.87 FPS、无热降频。</div>
+          </details>
+          <details>
+            <summary>v0.20.0 版本更新内容</summary>
+            <div class="d-body">新增白瓷极简录制条、摄像头悬停微控与记忆开关、极简隐形提词器 2.0、全轨道「小眼睛」开关以及字幕/素材库 Shift 区间批量删除。</div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="foot">
+      <span>SREC v0.20.0，免费开源 macOS 录屏与自动剪辑工具</span>
+      <span>Sky / SOPC (srec.sopc.club)</span>
+    </div>
+  </footer>
+
+  <script>
+    // Compare slider
+    (function () {
+      const stage = document.getElementById('cStage');
+      const after = document.getElementById('cAfter');
+      const line = document.getElementById('cLine');
+      let down = false;
+      const set = (p) => {
+        const v = Math.max(8, Math.min(92, p));
+        after.style.clipPath = `inset(0 0 0 ${v}%)`;
+        line.style.left = v + '%';
+      };
+      const move = (x) => { const r = stage.getBoundingClientRect(); set(((x - r.left) / r.width) * 100); };
+      stage.addEventListener('pointerdown', (e) => { down = true; move(e.clientX); });
+      window.addEventListener('pointermove', (e) => { if (down) move(e.clientX); });
+      window.addEventListener('pointerup', () => down = false);
+    })();
+
+    // AI tabs
+    (function () {
+      const items = [
+        { img: '../assets/editor-full.jpg', h: '看懂你点了哪个按钮', p: '通过 macOS 原生 Vision 识别你点击的按钮文字与位置，自动推进 1.45× 聚焦画面并加上高亮框，不用一帧一帧手动打关键帧。', t: ['Vision OCR', '自动推进缩放', 'SVG 高亮标注'] },
+        { img: '../assets/library-subtitles.png', h: '自动剪掉口误和卡顿', p: '说错重录的句子、长时间空白自动裁掉，接缝处做 25ms 音频平滑过渡，听不出切口。', t: ['重说检测', '静音自动裁切', '25ms 防爆音'] },
+        { img: '../assets/frame-cinema.jpg', h: '横屏录一次，一键出 9:16 竖版', p: '自动跟住鼠标操作焦点和人物画面，直接输出适合小红书、抖音和视频号的竖屏成片。', t: ['焦点追踪', '9:16 / 3:4 竖版', '双语避让字幕'] },
+        { img: '../assets/inspector-zoom.png', h: '断网也能用，还支持 MCP 自动化', p: '在设置里填一次 AI 模型，剪辑、提词全通用；没有 Key 照样离线完整录剪，也内置 srec-mcp 给 Claude Code / Codex 调用。', t: ['100% 离线可用', '单一模型全站复用', 'srec-mcp'] }
+      ];
+      document.getElementById('aiTabs').addEventListener('click', (e) => {
+        const b = e.target.closest('.dtab'); if (!b) return;
+        document.querySelectorAll('.dtab').forEach(x => x.classList.remove('active'));
+        b.classList.add('active');
+        const it = items[Number(b.dataset.i)];
+        document.getElementById('aiImg').src = it.img;
+        document.getElementById('aiH').textContent = it.h;
+        document.getElementById('aiP').textContent = it.p;
+        document.getElementById('aiTags').innerHTML = it.t.map(s => `<span>${s}</span>`).join('');
+      });
+    })();
+
+    // Transcript & Eyes
+    document.getElementById('dTranscript').addEventListener('click', (e) => {
+      const b = e.target.closest('.d-line'); if (!b) return;
+      b.classList.toggle('cut');
+      const n = document.querySelectorAll('#dTranscript .d-line.cut').length;
+      document.getElementById('dCutInfo').textContent = `已跳过 ${n} 句口误，25ms 音频交叉淡化无缝衔接，支持 ⌘Z 一步撤销。`;
+    });
+    document.querySelectorAll('.d-eye-btn').forEach(b => b.addEventListener('click', () => {
+      b.classList.toggle('off');
+      document.getElementById(b.dataset.t).style.opacity = b.classList.contains('off') ? '0' : '1';
+    }));
+
+    // Style strip
+    document.getElementById('dStyleStrip').addEventListener('click', (e) => {
+      const b = e.target.closest('.style-chip'); if (!b) return;
+      document.querySelectorAll('.style-chip').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      document.getElementById('dStyleDesc').textContent = b.dataset.desc;
+    });
+
+    // Camera bubble
+    (function () {
+      const b = document.getElementById('dBubble');
+      const sh = ['', 'sq', 'rc'], lb = ['圆形', '圆角方', '原画幅']; let i = 0;
+      document.getElementById('dShapeBtn').onclick = (e) => { b.classList.remove('sq', 'rc'); i = (i + 1) % 3; if (sh[i]) b.classList.add(sh[i]); e.target.textContent = lb[i]; };
+      document.getElementById('dMirBtn').onclick = (e) => { b.classList.toggle('mir'); e.target.classList.toggle('on'); };
+      document.getElementById('dBtyBtn').onclick = (e) => { b.classList.toggle('bty'); e.target.classList.toggle('on'); };
+    })();
+
+    // Teleprompter
+    (function () {
+      const box = document.getElementById('dTpBox'), pill = document.getElementById('dTpPill'), r = document.getElementById('dTpRange');
+      const setOp = (v) => { const c = Math.max(15, Math.min(96, Math.round(v))); r.value = c; pill.textContent = `◐ ${c}%`; box.style.background = `rgba(18,18,22,${(c / 100).toFixed(2)})`; };
+      r.oninput = (e) => setOp(e.target.value);
+      let sx = null, sv = 74;
+      pill.onpointerdown = (e) => { sx = e.clientX; sv = Number(r.value); pill.setPointerCapture(e.pointerId); };
+      pill.onpointermove = (e) => { if (sx !== null) setOp(sv + (e.clientX - sx) * 0.45); };
+      pill.onpointerup = () => sx = null;
+      const ms = {
+        s: ['逐字稿 · 语音自动跟读', '现在直接演示如何把录屏一键整理成片。<br><span style="color:#7cc4ff;font-size:13px;">[👉 点击自动包装按钮，停顿一秒]</span><br>字幕和镜头聚焦都已经自动排好。'],
+        o: ['提纲卡片 · 3 个要点', '1. 展示白瓷录制条<br>2. 演示自动剪口误与点击缩放<br>3. 一键导出横屏与 9:16 竖版'],
+        m: ['思维导图 · 自由发挥', 'SREC → 轻便录制 → 自动粗剪 → 美颜与隐形提词 → 免费开源下载']
+      };
+      document.querySelectorAll('.tp-ctrl button[data-m]').forEach(b => b.onclick = () => {
+        document.querySelectorAll('.tp-ctrl button[data-m]').forEach(x => x.classList.remove('on'));
+        b.classList.add('on');
+        document.getElementById('dTpTitle').textContent = ms[b.dataset.m][0];
+        document.getElementById('dTpText').innerHTML = ms[b.dataset.m][1];
+      });
+      document.getElementById('dTpRec').onclick = (e) => {
+        const h = box.classList.toggle('rec-hide');
+        e.target.classList.toggle('on', h);
+        e.target.textContent = h ? '回到讲者视角' : '看录屏结果';
+      };
+    })();
+  </script>
+</body>
+</html>

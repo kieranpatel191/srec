@@ -691,8 +691,8 @@ final class NotchTeleprompterStore: ObservableObject {
     private func startVoiceRecognitionOrFallback() {
         let auth = SFSpeechRecognizer.authorizationStatus()
         if auth == .notDetermined {
-            SFSpeechRecognizer.requestAuthorization { [weak self] granted in
-                Task { @MainActor in
+            Self.requestSpeechAuthorization { [weak self] granted in
+                Task { @MainActor [weak self] in
                     guard let self, self.isPlaying else { return }
                     if granted == .authorized {
                         self.launchSpeechStream()
@@ -735,9 +735,7 @@ final class NotchTeleprompterStore: ObservableObject {
             return
         }
         inputNode.removeTap(onBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            request.append(buffer)
-        }
+        Self.installAudioTap(on: inputNode, format: format, request: request)
         do {
             engine.prepare()
             try engine.start()
@@ -746,29 +744,69 @@ final class NotchTeleprompterStore: ObservableObject {
             self.voiceTrackingActive = true
             self.statusNote = appLocalized("AI 语音实时跟读中 · 请自然看上方镜头，脱稿即兴发挥会自动等你")
 
-            recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
-                guard let self else { return }
-                if let result {
-                    let tail = String(result.bestTranscription.formattedString.suffix(20))
-                    Task { @MainActor in
-                        guard self.isPlaying else { return }
+            recognitionTask = Self.startRecognitionTask(
+                recognizer: recognizer,
+                request: request,
+                onTranscriptTail: { [weak self] tail in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.isPlaying else { return }
                         self.activeCharIndex = TeleprompterScriptMatcher.advanceCursor(
                             script: self.script,
                             currentIndex: self.activeCharIndex,
                             spokenTail: tail
                         )
                     }
-                }
-                if error != nil {
-                    Task { @MainActor in
-                        guard self.isPlaying else { return }
+                },
+                onError: { [weak self] in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.isPlaying else { return }
                         self.voiceTrackingActive = false
                         self.startCruiseTimer()
                     }
                 }
-            }
+            )
         } catch {
+            inputNode.removeTap(onBus: 0)
+            engine.stop()
             startCruiseTimer()
+        }
+    }
+
+    /// Objective-C callbacks below are invoked on background TCC / CoreAudio / Speech queues.
+    /// Declaring them `nonisolated static` ensures Swift 6 does not synthesize `@MainActor`
+    /// isolation assertions (`_swift_task_checkIsolatedSwift`) inside the Obj-C blocks.
+    nonisolated private static func requestSpeechAuthorization(
+        _ completion: @escaping @Sendable (SFSpeechRecognizerAuthorizationStatus) -> Void
+    ) {
+        SFSpeechRecognizer.requestAuthorization { status in
+            completion(status)
+        }
+    }
+
+    nonisolated private static func installAudioTap(
+        on inputNode: AVAudioInputNode,
+        format: AVAudioFormat,
+        request: SFSpeechAudioBufferRecognitionRequest
+    ) {
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            request.append(buffer)
+        }
+    }
+
+    nonisolated private static func startRecognitionTask(
+        recognizer: SFSpeechRecognizer,
+        request: SFSpeechAudioBufferRecognitionRequest,
+        onTranscriptTail: @escaping @Sendable (String) -> Void,
+        onError: @escaping @Sendable () -> Void
+    ) -> SFSpeechRecognitionTask {
+        recognizer.recognitionTask(with: request) { result, error in
+            if let result {
+                let tail = String(result.bestTranscription.formattedString.suffix(20))
+                onTranscriptTail(tail)
+            }
+            if error != nil {
+                onError()
+            }
         }
     }
 

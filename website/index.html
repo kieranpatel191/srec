@@ -1,0 +1,2323 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SREC — 免费开源的 macOS 录屏与自动剪辑工具</title>
+  <meta name="description" content="SREC 是为 Apple Silicon Mac 打造的免费开源录屏、478 点实时美颜、隐形提词与 AI 自动剪辑工具。把口误、点击缩放、字幕和人像美颜一次收拾干净。">
+  <link rel="icon" type="image/png" href="./assets/srec-icon-128.png">
+  <style>
+    :root {
+      --bg-white: #ffffff;
+      --bg-soft: #f5f5f7;
+      --bg-card: #ffffff;
+      --ink-1: #1d1d1f;
+      --ink-2: #424245;
+      --ink-3: #59595e;
+      --line: rgba(0, 0, 0, 0.08);
+      --line-strong: rgba(0, 0, 0, 0.14);
+      --blue: #0062cc;
+      --blue-hover: #0055b3;
+      --shutter: #ff4d3d;
+      --radius-xl: 28px;
+      --radius-lg: 20px;
+      --radius-md: 14px;
+      --font-display: "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+      --font-sans: "SF Pro Text", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+      --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+      --max-w: 1120px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg-white);
+      color: var(--ink-1);
+      font-size: 16px;
+      line-height: 1.65;
+      overflow-x: hidden;
+    }
+    img { max-width: 100%; display: block; }
+    button { font-family: inherit; cursor: pointer; border: none; background: none; }
+    a { color: inherit; text-decoration: none; }
+
+    /* Sticky Apple Frosted Nav */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 80;
+      height: 52px;
+      background: rgba(255, 255, 255, 0.84);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 1px solid var(--line);
+    }
+    .nav-inner {
+      max-width: var(--max-w);
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 17px;
+      letter-spacing: -0.02em;
+    }
+    .brand img { width: 26px; height: 26px; border-radius: 7px; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 26px;
+      font-size: 13px;
+      color: var(--ink-2);
+    }
+    .nav-links a:hover { color: var(--ink-1); }
+    .nav-cta {
+      padding: 6px 15px;
+      border-radius: 980px;
+      background: var(--blue);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 500;
+      transition: background 0.18s ease;
+    }
+    .nav-cta:hover { background: var(--blue-hover); }
+
+    /* Bands & Typography */
+    .band { padding: 88px 24px; }
+    .band-soft { background: var(--bg-soft); }
+    .band-white { background: var(--bg-white); }
+    .wrap { max-width: var(--max-w); margin: 0 auto; }
+
+    .eyebrow {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--blue);
+      letter-spacing: 0.01em;
+      margin-bottom: 10px;
+    }
+    .eyebrow-muted {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ink-3);
+      margin-bottom: 12px;
+    }
+    h1 {
+      font-family: var(--font-display);
+      font-size: clamp(42px, 5.8vw, 68px);
+      font-weight: 700;
+      line-height: 1.08;
+      letter-spacing: -0.035em;
+      color: var(--ink-1);
+      text-wrap: balance;
+    }
+    h2 {
+      font-family: var(--font-display);
+      font-size: clamp(30px, 3.9vw, 46px);
+      font-weight: 700;
+      line-height: 1.15;
+      letter-spacing: -0.03em;
+      color: var(--ink-1);
+      text-wrap: balance;
+    }
+    h3 {
+      font-family: var(--font-display);
+      font-size: clamp(20px, 2.2vw, 25px);
+      font-weight: 600;
+      line-height: 1.28;
+      letter-spacing: -0.02em;
+      text-wrap: balance;
+    }
+    .lead {
+      font-size: clamp(16px, 1.8vw, 20px);
+      line-height: 1.56;
+      color: var(--ink-2);
+      max-width: 640px;
+      text-wrap: balance;
+    }
+    .center { text-align: center; }
+    .center .lead { margin-left: auto; margin-right: auto; }
+
+    /* Hero */
+    .hero { padding: 48px 24px 68px; }
+    .hero-actions {
+      margin-top: 24px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 13px 28px;
+      border-radius: 980px;
+      background: var(--blue);
+      color: #fff;
+      font-size: 16px;
+      font-weight: 500;
+      transition: transform 0.16s ease, background 0.16s ease;
+    }
+    .btn-primary:hover { background: var(--blue-hover); transform: translateY(-1px); }
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 13px 22px;
+      border-radius: 980px;
+      color: var(--blue);
+      font-size: 16px;
+      font-weight: 500;
+      border: 1px solid rgba(0, 98, 204, 0.28);
+      transition: background 0.16s ease;
+    }
+    .btn-secondary:hover { background: rgba(0, 98, 204, 0.06); }
+    .hero-meta {
+      margin-top: 12px;
+      font-size: 14px;
+      color: var(--ink-3);
+    }
+
+    /* Draggable Compare Component (Reusable for Hero & Beauty) */
+    .compare-shell {
+      margin: 28px auto 0;
+      max-width: 860px;
+      border-radius: var(--radius-xl);
+      overflow: hidden;
+      background: #14161c;
+      border: 1px solid var(--line);
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.12), 0 4px 16px rgba(0, 0, 0, 0.05);
+      position: relative;
+      user-select: none;
+      touch-action: none;
+      aspect-ratio: 16 / 9.8;
+    }
+    .compare-pane {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    .compare-raw-pane {
+      background: #e9ebef;
+    }
+    .compare-raw-pane img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center top;
+      filter: saturate(0.88) brightness(0.96);
+      pointer-events: none;
+    }
+    .compare-after-wrap {
+      position: absolute;
+      inset: 0;
+      clip-path: inset(0 0 0 34%);
+      background: radial-gradient(110% 100% at 22% 18%, #273452 0%, #10131a 74%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 26px 34px 58px;
+    }
+    .hero-packed-win {
+      position: relative;
+      width: 92%;
+      height: 100%;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      box-shadow: 0 24px 54px rgba(0, 0, 0, 0.48);
+    }
+    .hero-packed-win img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center top;
+      transform: scale(1.06);
+      pointer-events: none;
+    }
+    .hero-packed-focus {
+      position: absolute;
+      top: 15%;
+      right: 9%;
+      width: 24%;
+      height: 22%;
+      border-radius: 10px;
+      border: 2px solid #38bdf8;
+      background: rgba(56, 189, 248, 0.14);
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+    }
+    .hero-packed-cam {
+      position: absolute;
+      right: 16px;
+      bottom: 16px;
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      overflow: hidden;
+      border: 2.5px solid rgba(255, 255, 255, 0.94);
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.38);
+    }
+    .hero-packed-cam img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: none;
+    }
+    .hero-packed-sub {
+      position: absolute;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      padding: 6px 16px;
+      border-radius: 980px;
+      background: rgba(16, 18, 24, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+    .hero-packed-sub span {
+      background: #38bdf8;
+      color: #071422;
+      padding: 1px 7px;
+      border-radius: 6px;
+      margin: 0 3px;
+    }
+    .compare-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 34%;
+      width: 2px;
+      background: rgba(255, 255, 255, 0.96);
+      box-shadow: 0 0 12px rgba(0, 0, 0, 0.35);
+      cursor: ew-resize;
+      z-index: 6;
+    }
+    .compare-knob {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: #ffffff;
+      color: var(--ink-1);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .compare-tag {
+      position: absolute;
+      top: 14px;
+      padding: 6px 12px;
+      border-radius: 980px;
+      background: #141418;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 500;
+      pointer-events: none;
+      z-index: 7;
+    }
+    .compare-tag.left { left: 14px; }
+    .compare-tag.right { right: 14px; }
+    .compare-hint {
+      margin-top: 14px;
+      font-size: 14px;
+      color: var(--ink-3);
+    }
+
+    /* Section 2: Porcelain Bar + 6 Real Live Packaging Styles */
+    .porcelain-stage {
+      margin: 40px auto 0;
+      max-width: 840px;
+      background: linear-gradient(180deg, #eceef2 0%, #e4e6eb 100%);
+      border-radius: var(--radius-xl);
+      padding: 46px 28px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 22px;
+      border: 1px solid var(--line);
+    }
+    .porcelain-img {
+      width: min(460px, 94%);
+      border-radius: 18px;
+      filter: drop-shadow(0 18px 34px rgba(0, 0, 0, 0.14));
+    }
+    .porcelain-points {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px 26px;
+      font-size: 14px;
+      color: var(--ink-2);
+    }
+
+    /* 6-Style REAL Visual Stage (matching MotionDesignSystem.swift tokens!) */
+    .style-lab {
+      margin-top: 56px;
+      background: var(--bg-white);
+      border-radius: var(--radius-xl);
+      padding: 36px;
+      border: 1px solid var(--line);
+    }
+    .style-top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 20px;
+      flex-wrap: wrap;
+      margin-bottom: 24px;
+    }
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .pill {
+      padding: 8px 15px;
+      border-radius: 980px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ink-2);
+      background: var(--bg-soft);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: all 0.16s ease;
+    }
+    .pill .sw {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .pill:hover { color: var(--ink-1); background: #e8e8ed; }
+    .pill.active { background: var(--ink-1); color: #fff; }
+
+    .style-cinema {
+      position: relative;
+      border-radius: 22px;
+      padding: 28px 34px 72px;
+      overflow: hidden;
+      transition: background 0.35s ease;
+      border: 1px solid var(--line);
+    }
+    .style-stage-inner {
+      position: relative;
+      max-width: 880px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.45fr 0.72fr;
+      gap: 20px;
+      align-items: center;
+    }
+    .style-screen-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      border-radius: 16px;
+      overflow: hidden;
+      transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), border-radius 0.3s ease, box-shadow 0.35s ease, border 0.3s ease;
+    }
+    .style-screen-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center top;
+    }
+    .style-side-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: flex-start;
+    }
+    /* Overlay 1: Chapter Pill */
+    .ms-chapter {
+      padding: 7px 14px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      transition: all 0.32s ease;
+    }
+    .ms-chapter-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    /* Overlay 2: Spotlight Target + Floating Callout Card (zero collision!) */
+    .ms-target {
+      position: absolute;
+      top: 14%;
+      right: 8%;
+      width: 26%;
+      height: 24%;
+      border-radius: 10px;
+      transition: all 0.32s ease;
+      pointer-events: none;
+    }
+    .ms-callout {
+      width: 100%;
+      padding: 16px 18px;
+      transition: all 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .ms-callout-tag {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 99px;
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .ms-callout h4 {
+      font-size: 17px;
+      font-weight: 700;
+      line-height: 1.32;
+      margin-bottom: 6px;
+    }
+    .ms-callout p {
+      font-size: 14px;
+      line-height: 1.5;
+      opacity: 0.9;
+    }
+    /* Overlay 3: Keycap */
+    .ms-keycap {
+      padding: 7px 13px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      transition: all 0.32s ease;
+    }
+    /* Overlay 4: Kinetic Subtitle (dedicated bottom safe zone!) */
+    .ms-sub {
+      position: absolute;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      padding: 8px 18px;
+      font-size: 15px;
+      font-weight: 600;
+      white-space: nowrap;
+      max-width: 92%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: all 0.32s ease;
+    }
+    .ms-sub .hl {
+      padding: 2px 7px;
+      border-radius: 6px;
+      margin: 0 3px;
+    }
+
+    /* Style Entrance Replay Animation */
+    .style-animating .ms-chapter,
+    .style-animating .ms-callout,
+    .style-animating .ms-keycap,
+    .style-animating .ms-sub {
+      animation: msPop var(--ms-dur, 0.45s) var(--ms-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
+    }
+    @keyframes msPop {
+      0% { opacity: 0; transform: translateY(10px) scale(0.95); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .style-animating .ms-sub {
+      animation-name: msSubPop;
+    }
+    @keyframes msSubPop {
+      0% { opacity: 0; transform: translateX(-50%) translateY(10px) scale(0.95); }
+      100% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+    }
+
+    /* 6 Real Art Styles from MotionDesignSystem.swift */
+    .art-pureAir {
+      background: radial-gradient(circle at 24% 22%, rgba(96, 165, 250, 0.24), #111318 72%);
+    }
+    .art-pureAir .style-screen-wrap {
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.36);
+    }
+    .art-pureAir .ms-chapter,
+    .art-pureAir .ms-callout,
+    .art-pureAir .ms-keycap {
+      background: rgba(18, 20, 24, 0.62);
+      backdrop-filter: blur(14px) saturate(140%);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 14px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
+    }
+    .art-pureAir .ms-chapter-dot { background: #60a5fa; }
+    .art-pureAir .ms-target { border: 2px solid #60a5fa; background: rgba(96, 165, 250, 0.14); }
+    .art-pureAir .ms-callout-tag { background: #60a5fa; color: #0b1220; }
+    .art-pureAir .ms-sub {
+      background: rgba(15, 17, 22, 0.56);
+      backdrop-filter: blur(10px);
+      color: #ffffff;
+      border-radius: 980px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .art-pureAir .ms-sub .hl { background: rgba(96, 165, 250, 0.28); color: #dbeafe; }
+
+    .art-daylightStudio {
+      background: linear-gradient(135deg, #fbfbfd 0%, #e7eef7 100%);
+    }
+    .art-daylightStudio .style-screen-wrap {
+      border-radius: 18px;
+      border: 1px solid rgba(15, 23, 42, 0.1);
+      box-shadow: 0 22px 50px rgba(15, 23, 42, 0.14), 0 4px 12px rgba(15, 23, 42, 0.06);
+    }
+    .art-daylightStudio .ms-chapter,
+    .art-daylightStudio .ms-callout,
+    .art-daylightStudio .ms-keycap {
+      background: rgba(251, 250, 248, 0.95);
+      color: #141619;
+      border: 1px solid rgba(15, 23, 42, 0.1);
+      border-radius: 18px;
+      box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14);
+    }
+    .art-daylightStudio .ms-chapter-dot { background: #2563eb; }
+    .art-daylightStudio .ms-target { border: 2px solid #2563eb; background: rgba(59, 130, 246, 0.14); }
+    .art-daylightStudio .ms-callout-tag { background: #2563eb; color: #ffffff; }
+    .art-daylightStudio .ms-sub {
+      background: rgba(255, 255, 255, 0.95);
+      color: #141619;
+      border-radius: 14px;
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18);
+    }
+    .art-daylightStudio .ms-sub .hl { background: #2563eb; color: #ffffff; }
+
+    .art-cupertinoGlass {
+      background: radial-gradient(120% 100% at 15% 15%, #23324d 0%, #0d1016 70%);
+    }
+    .art-cupertinoGlass .style-screen-wrap {
+      border-radius: 22px;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      box-shadow: 0 26px 60px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+      transform: perspective(1100px) rotateY(-1.5deg) rotateX(0.8deg);
+    }
+    .art-cupertinoGlass .ms-chapter,
+    .art-cupertinoGlass .ms-callout,
+    .art-cupertinoGlass .ms-keycap {
+      background: linear-gradient(160deg, rgba(42, 48, 60, 0.82), rgba(18, 22, 30, 0.88));
+      backdrop-filter: blur(22px) saturate(175%);
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.26);
+      border-radius: 20px;
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    }
+    .art-cupertinoGlass .ms-chapter-dot { background: #38bdf8; }
+    .art-cupertinoGlass .ms-target { border: 2px solid #38bdf8; background: rgba(56, 189, 248, 0.16); border-radius: 14px; }
+    .art-cupertinoGlass .ms-callout-tag { background: #38bdf8; color: #06131f; }
+    .art-cupertinoGlass .ms-sub {
+      background: rgba(24, 28, 38, 0.82);
+      backdrop-filter: blur(20px);
+      color: #f8fafc;
+      border-radius: 980px;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+    }
+    .art-cupertinoGlass .ms-sub .hl { background: #38bdf8; color: #06131f; }
+
+    .art-linearNoir {
+      background: radial-gradient(90% 85% at 50% 0%, #241f57 0%, #090a0f 74%);
+    }
+    .art-linearNoir .style-screen-wrap {
+      border-radius: 14px;
+      border: 1px solid rgba(129, 140, 248, 0.45);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), 0 0 32px rgba(129, 140, 248, 0.2);
+    }
+    .art-linearNoir .ms-chapter,
+    .art-linearNoir .ms-callout,
+    .art-linearNoir .ms-keycap {
+      background: linear-gradient(180deg, rgba(19, 20, 28, 0.96), rgba(11, 12, 16, 0.98));
+      color: #f4f4f6;
+      border: 1px solid rgba(129, 140, 248, 0.44);
+      border-radius: 12px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.52), 0 0 24px rgba(129, 140, 248, 0.18);
+    }
+    .art-linearNoir .ms-chapter-dot { background: #818cf8; }
+    .art-linearNoir .ms-target { border: 2px solid #818cf8; background: rgba(129, 140, 248, 0.18); }
+    .art-linearNoir .ms-callout-tag { background: #818cf8; color: #090a0f; font-family: var(--font-mono); }
+    .art-linearNoir .ms-sub {
+      background: rgba(11, 12, 16, 0.92);
+      color: #f4f4f6;
+      border-radius: 10px;
+      border: 1px solid rgba(129, 140, 248, 0.4);
+    }
+    .art-linearNoir .ms-sub .hl { background: #6366f1; color: #ffffff; }
+
+    .art-warmEditorial {
+      background: linear-gradient(145deg, #f7f2e8 0%, #e7dcc7 100%);
+    }
+    .art-warmEditorial .style-screen-wrap {
+      border-radius: 12px;
+      border: 1px solid rgba(35, 31, 28, 0.16);
+      box-shadow: 0 18px 42px rgba(35, 31, 28, 0.16);
+    }
+    .art-warmEditorial .ms-chapter,
+    .art-warmEditorial .ms-callout,
+    .art-warmEditorial .ms-keycap {
+      background: #f8f3e9;
+      color: #231f1c;
+      border: 1px solid rgba(35, 31, 28, 0.18);
+      border-radius: 10px;
+      box-shadow: 0 12px 32px rgba(35, 31, 28, 0.16);
+    }
+    .art-warmEditorial .ms-callout h4,
+    .art-warmEditorial .ms-sub {
+      font-family: "New York", "Songti SC", "STSong", Georgia, serif;
+    }
+    .art-warmEditorial .ms-chapter-dot { background: #c44a27; }
+    .art-warmEditorial .ms-target { border: 2px solid #c44a27; background: rgba(217, 93, 57, 0.15); border-radius: 6px; }
+    .art-warmEditorial .ms-callout-tag { background: #c44a27; color: #fffbf7; }
+    .art-warmEditorial .ms-sub {
+      background: #f8f3e9;
+      color: #231f1c;
+      border-radius: 8px;
+      border: 1px solid rgba(35, 31, 28, 0.2);
+    }
+    .art-warmEditorial .ms-sub .hl { background: transparent; color: #c44a27; border-bottom: 2px solid #c44a27; border-radius: 0; padding: 0 3px; }
+
+    .art-kineticPulse {
+      background: radial-gradient(100% 100% at 80% 20%, #38124c 0%, #0d0e12 72%);
+      --ms-dur: 0.42s;
+      --ms-ease: cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .art-kineticPulse .style-screen-wrap {
+      border-radius: 20px;
+      border: 2px solid rgba(163, 230, 53, 0.65);
+      box-shadow: 0 22px 52px rgba(0, 0, 0, 0.5);
+    }
+    .art-kineticPulse .ms-chapter,
+    .art-kineticPulse .ms-callout,
+    .art-kineticPulse .ms-keycap {
+      background: rgba(16, 17, 21, 0.96);
+      color: #ffffff;
+      border: 2px solid rgba(163, 230, 53, 0.65);
+      border-radius: 18px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
+    }
+    .art-kineticPulse .ms-chapter-dot { background: #a3e635; }
+    .art-kineticPulse .ms-target { border: 2px solid #a3e635; background: rgba(163, 230, 53, 0.18); border-radius: 14px; }
+    .art-kineticPulse .ms-callout-tag { background: #a3e635; color: #111805; }
+    .art-kineticPulse .ms-sub {
+      background: #101115;
+      color: #ffffff;
+      border-radius: 14px;
+      border: 2px solid #a3e635;
+      font-size: 16px;
+    }
+    .art-kineticPulse .ms-sub .hl { background: #a3e635; color: #111805; font-weight: 800; }
+
+    .style-footer {
+      margin-top: 22px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .style-caption strong { font-size: 17px; color: var(--ink-1); }
+    .style-caption p { font-size: 14px; color: var(--ink-2); margin-top: 4px; }
+    .replay-btn {
+      padding: 8px 16px;
+      border-radius: 980px;
+      border: 1px solid var(--line-strong);
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ink-1);
+      background: var(--bg-soft);
+      white-space: nowrap;
+    }
+    .replay-btn:hover { background: #e8e8ed; }
+
+    /* Section 3: Dedicated Lumina Beauty Studio Showcase (User Priority Upgrade!) */
+    .beauty-studio-window {
+      margin-top: 44px;
+      background: #f6f6f8;
+      border-radius: 24px;
+      border: 1px solid rgba(0, 0, 0, 0.12);
+      box-shadow: 0 28px 68px rgba(0, 0, 0, 0.09), 0 4px 14px rgba(0, 0, 0, 0.04);
+      overflow: hidden;
+    }
+    .mac-titlebar {
+      height: 44px;
+      padding: 0 18px;
+      background: rgba(255, 255, 255, 0.88);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .mac-lights { display: flex; gap: 8px; }
+    .mac-lights span { width: 12px; height: 12px; border-radius: 50%; }
+    .mac-lights .r { background: #ff5f57; }
+    .mac-lights .y { background: #febc2e; }
+    .mac-lights .g { background: #28c840; }
+    .mac-title { font-size: 14px; font-weight: 600; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mac-status {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 980px;
+      background: rgba(40, 200, 64, 0.14);
+      color: #166534;
+      font-weight: 500;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .studio-body {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      background: #ffffff;
+    }
+    .studio-left {
+      padding: 24px;
+      background: #f5f5f7;
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .face-compare {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      max-height: 450px;
+      border-radius: 18px;
+      overflow: hidden;
+      background: #d8dce3;
+      border: 1px solid rgba(0, 0, 0, 0.08);
+      user-select: none;
+      touch-action: none;
+    }
+    .face-compare img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      pointer-events: none;
+      transition: transform 0.25s ease, filter 0.18s ease;
+    }
+    .face-compare.mirrored img { transform: scaleX(-1); }
+    .face-after-wrap {
+      position: absolute;
+      inset: 0;
+      clip-path: inset(0 0 0 48%);
+    }
+    .face-compare.holding-raw .face-after-wrap { opacity: 0; }
+    .face-compare.holding-raw .face-divider { opacity: 0; }
+    .face-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 48%;
+      width: 2px;
+      background: #ffffff;
+      box-shadow: 0 0 12px rgba(0, 0, 0, 0.35);
+      cursor: ew-resize;
+      transition: opacity 0.15s ease;
+    }
+    .face-knob {
+      position: absolute;
+      top: 78%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: #ffffff;
+      color: var(--ink-1);
+      display: grid;
+      place-items: center;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.26);
+    }
+    .face-badge {
+      position: absolute;
+      top: 14px;
+      padding: 5px 11px;
+      border-radius: 980px;
+      background: #141418;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 500;
+      pointer-events: none;
+    }
+    .face-badge.l { left: 14px; }
+    .face-badge.r { right: 14px; }
+
+    .studio-left-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .studio-pill-btn {
+      padding: 7px 14px;
+      border-radius: 980px;
+      background: #ffffff;
+      border: 1px solid var(--line-strong);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-1);
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: all 0.15s ease;
+    }
+    .studio-pill-btn:hover { background: #ececf0; }
+    .studio-pill-btn.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+
+    /* Right Native macOS Beauty Controls Column */
+    .studio-right {
+      padding: 24px 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .studio-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .studio-head h3 { font-size: 18px; }
+    .studio-head p { font-size: 14px; color: var(--ink-3); }
+    .slot-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .slot-btn {
+      text-align: left;
+      padding: 11px 14px;
+      border-radius: 12px;
+      background: var(--bg-soft);
+      border: 1px solid var(--line);
+      color: var(--ink-1);
+      transition: all 0.16s ease;
+    }
+    .slot-btn strong { display: block; font-size: 14px; font-weight: 600; }
+    .slot-btn span { display: block; font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+    .slot-btn.active { background: var(--blue); border-color: var(--blue); color: #ffffff; }
+    .slot-btn.active span { color: rgba(255, 255, 255, 0.88); }
+
+    .beauty-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--line);
+    }
+    .btab {
+      padding: 7px 6px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-2);
+      text-align: center;
+    }
+    .btab.active { background: rgba(0, 98, 204, 0.1); color: var(--blue); font-weight: 600; }
+
+    .slider-group {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .slider-row {
+      display: grid;
+      grid-template-columns: 92px 1fr 38px;
+      align-items: center;
+      gap: 12px;
+      font-size: 14px;
+    }
+    .slider-row label { color: var(--ink-1); font-weight: 500; }
+    .slider-row input[type="range"] { width: 100%; accent-color: var(--blue); }
+    .slider-val { text-align: right; font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+    .studio-note {
+      margin-top: auto;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--bg-soft);
+      font-size: 14px;
+      color: var(--ink-2);
+    }
+
+    /* Compact Hover Bubble + Metrics Row underneath Beauty Studio */
+    .beauty-subrow {
+      margin-top: 24px;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 24px;
+    }
+    .mini-card {
+      background: var(--bg-soft);
+      border-radius: var(--radius-xl);
+      padding: 28px 30px;
+      border: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+      gap: 20px;
+    }
+    .bubble-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .bubble-tags span {
+      padding: 5px 12px;
+      border-radius: 980px;
+      background: var(--bg-white);
+      border: 1px solid var(--line);
+      font-size: 13px;
+      color: var(--ink-2);
+    }
+    .hover-demo-inline {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+    .cam-bubble {
+      width: 124px;
+      height: 124px;
+      border-radius: 50%;
+      overflow: hidden;
+      flex-shrink: 0;
+      border: 3px solid #ffffff;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.15);
+      transition: all 0.28s ease;
+    }
+    .cam-bubble.squircle { border-radius: 26px; }
+    .cam-bubble.rect { border-radius: 14px; width: 158px; height: 118px; }
+    .cam-bubble img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.25s ease; }
+    .cam-bubble.mirrored img { transform: scaleX(-1); }
+    .cam-hud {
+      display: inline-flex;
+      gap: 6px;
+      padding: 5px 8px;
+      border-radius: 980px;
+      background: #18181c;
+      white-space: nowrap;
+    }
+    .cam-hud button {
+      padding: 5px 12px;
+      border-radius: 980px;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .cam-hud button.on { background: var(--blue); }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .metric-box {
+      background: var(--bg-white);
+      border-radius: 16px;
+      padding: 16px 18px;
+      border: 1px solid var(--line);
+    }
+    .metric-box strong {
+      display: block;
+      font-family: var(--font-display);
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--ink-1);
+      letter-spacing: -0.02em;
+    }
+    .metric-box span {
+      display: block;
+      font-size: 14px;
+      color: var(--ink-3);
+      margin-top: 2px;
+    }
+
+    /* Section 4: AI Automation Stepper */
+    .ai-layout {
+      margin-top: 44px;
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      gap: 28px;
+      align-items: start;
+    }
+    .ai-steps { display: flex; flex-direction: column; gap: 10px; }
+    .ai-step {
+      text-align: left;
+      padding: 20px 22px;
+      border-radius: var(--radius-lg);
+      border: 1px solid transparent;
+      background: var(--bg-white);
+      transition: all 0.2s ease;
+    }
+    .ai-step:hover { border-color: var(--line-strong); }
+    .ai-step.active {
+      border-color: var(--blue);
+      box-shadow: 0 10px 28px rgba(0, 98, 204, 0.08);
+    }
+    .ai-step strong { display: block; font-size: 17px; font-weight: 600; color: var(--ink-1); margin-bottom: 6px; }
+    .ai-step span { display: block; font-size: 14px; color: var(--ink-2); line-height: 1.55; }
+    .ai-stage {
+      background: var(--bg-white);
+      border-radius: var(--radius-xl);
+      padding: 24px;
+      border: 1px solid var(--line);
+    }
+    .ai-stage-visual {
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      background: #141416;
+      aspect-ratio: 16 / 10;
+    }
+    .ai-stage-visual img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.4s ease; }
+    .ai-caption-bar {
+      margin-top: 16px;
+      padding: 14px 18px;
+      border-radius: 14px;
+      background: var(--bg-soft);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 14px;
+      color: var(--ink-1);
+    }
+    .ai-tag {
+      padding: 4px 10px;
+      border-radius: 980px;
+      background: rgba(0, 98, 204, 0.1);
+      color: var(--blue);
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    /* Section 5: Direct Manipulation + Invisible Teleprompter */
+    .edit-grid {
+      margin-top: 44px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+    }
+    .panel {
+      background: var(--bg-soft);
+      border-radius: var(--radius-xl);
+      padding: 32px;
+      border: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .transcript-box {
+      background: var(--bg-white);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      border: 1px solid var(--line);
+    }
+    .t-line {
+      text-align: left;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--bg-soft);
+      border: 1px solid transparent;
+      font-size: 14px;
+      color: var(--ink-1);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      transition: all 0.16s ease;
+    }
+    .t-line:hover { border-color: var(--blue); }
+    .t-line.cut { background: #f2f2f5; color: #59595e; text-decoration: line-through; }
+    .t-time { font-size: 12px; color: var(--ink-3); flex-shrink: 0; font-variant-numeric: tabular-nums; }
+    .mini-timeline { display: flex; gap: 5px; height: 10px; }
+    .mini-seg { flex: 1; border-radius: 99px; background: var(--blue); transition: all 0.22s ease; }
+    .mini-seg.cut { flex: 0.22; background: #c8c8ce; }
+
+    .eye-preview {
+      position: relative;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      background: #1d1d1f;
+      aspect-ratio: 16 / 9;
+    }
+    .eye-preview img { width: 100%; height: 100%; object-fit: cover; }
+    .eye-layer-callout {
+      position: absolute;
+      top: 18%;
+      left: 14%;
+      width: 34%;
+      height: 30%;
+      border: 2px solid #2997ff;
+      border-radius: 10px;
+      background: rgba(41, 151, 255, 0.16);
+      transition: opacity 0.2s ease;
+    }
+    .eye-layer-sub {
+      position: absolute;
+      left: 50%;
+      bottom: 12px;
+      transform: translateX(-50%);
+      padding: 5px 12px;
+      border-radius: 980px;
+      background: #141418;
+      color: #fff;
+      font-size: 12px;
+      white-space: nowrap;
+      transition: opacity 0.2s ease;
+    }
+    .eye-layer-cam {
+      position: absolute;
+      right: 14px;
+      bottom: 14px;
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      overflow: hidden;
+      border: 2px solid #fff;
+      transition: opacity 0.2s ease;
+    }
+    .eye-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+    .eye-btn {
+      padding: 8px 14px;
+      border-radius: 980px;
+      font-size: 14px;
+      font-weight: 500;
+      border: 1px solid var(--line-strong);
+      color: var(--ink-1);
+      background: var(--bg-white);
+    }
+    .eye-btn.off { color: var(--ink-3); background: transparent; border-color: var(--line); text-decoration: line-through; }
+
+    /* Teleprompter Wide Feature Card */
+    .tp-wide {
+      margin-top: 24px;
+      background: var(--bg-soft);
+      border-radius: var(--radius-xl);
+      padding: 34px;
+      border: 1px solid var(--line);
+      display: grid;
+      grid-template-columns: 0.88fr 1.12fr;
+      gap: 32px;
+      align-items: center;
+    }
+    .tp-demo-col {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .tp-stage {
+      height: 252px;
+      border-radius: var(--radius-lg);
+      background: linear-gradient(180deg, rgba(16, 18, 24, 0.25), rgba(16, 18, 24, 0.45)), url("./assets/editor-full.jpg") center top / cover no-repeat;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+    }
+    .tp-window {
+      width: min(390px, 96%);
+      border-radius: 18px;
+      padding: 16px 18px;
+      color: #fff;
+      background: rgba(18, 18, 22, 0.78);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.32);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    .tp-window.hidden-rec { opacity: 0; transform: scale(0.96); pointer-events: none; }
+    .tp-eye-dot { width: 6px; height: 6px; border-radius: 50%; background: #4cd964; margin: 0 auto 8px; }
+    .tp-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.85);
+    }
+    .tp-scrub {
+      padding: 3px 10px;
+      border-radius: 980px;
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      font-size: 12px;
+      cursor: ew-resize;
+      user-select: none;
+      font-variant-numeric: tabular-nums;
+    }
+    .tp-body { font-size: 15px; line-height: 1.65; color: #ffffff; }
+    .tp-body .cue { color: #8fd0ff; font-size: 13px; }
+    .tp-controls {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      align-items: center;
+      background: var(--bg-white);
+      border: 1px solid var(--line);
+      padding: 8px 12px;
+      border-radius: 980px;
+    }
+    .tp-controls button { padding: 5px 11px; border-radius: 980px; font-size: 13px; font-weight: 500; color: var(--ink-1); }
+    .tp-controls button.active { background: var(--ink-1); color: #fff; }
+    .tp-controls input[type="range"] { width: 88px; accent-color: var(--blue); }
+
+    /* Collapsible details */
+    .accordion-wrap {
+      margin-top: 32px;
+      border-top: 1px solid var(--line);
+    }
+    details {
+      border-bottom: 1px solid var(--line);
+      padding: 20px 0;
+    }
+    summary {
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 17px;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--ink-1);
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: "+"; font-size: 22px; font-weight: 400; color: var(--ink-3); }
+    details[open] summary::after { content: "−"; }
+    .details-body {
+      margin-top: 14px;
+      font-size: 15px;
+      color: var(--ink-2);
+      max-width: 820px;
+      line-height: 1.72;
+    }
+
+    /* Download & Footer */
+    .download-box { max-width: 760px; margin: 0 auto; text-align: center; }
+    .spec-pills {
+      margin-top: 22px;
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .spec-pills span {
+      padding: 6px 14px;
+      border-radius: 980px;
+      background: var(--bg-white);
+      border: 1px solid var(--line);
+      font-size: 14px;
+      color: var(--ink-2);
+    }
+    .sha-note {
+      margin-top: 16px;
+      font-size: 14px;
+      color: var(--ink-3);
+      word-break: break-all;
+    }
+    .first-run {
+      margin-top: 36px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      text-align: left;
+    }
+    .first-run-card {
+      background: var(--bg-card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      padding: 22px 22px 20px;
+      font-size: 15px;
+      line-height: 1.7;
+      color: var(--ink-2);
+    }
+    .first-run-card h3 {
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--ink-1);
+      margin-bottom: 8px;
+    }
+    .first-run-card p + p, .first-run-card ul + p { margin-top: 10px; }
+    .first-run-card ul { list-style: none; margin-top: 10px; }
+    .first-run-card li { padding: 8px 0; border-top: 1px solid var(--line); }
+    .first-run-card li strong, .first-run-card p strong { color: var(--ink-1); font-weight: 600; }
+    .first-run-path { color: var(--ink-1); font-weight: 600; white-space: nowrap; }
+    .first-run-tag {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 1px 8px;
+      border-radius: 980px;
+      font-size: 12px;
+      background: var(--bg-soft);
+      color: var(--ink-3);
+      vertical-align: 1px;
+    }
+    .first-run-tag.req { background: #fdecea; color: #b42318; }
+    .first-run-note { font-size: 14px; color: var(--ink-3); }
+    @media (max-width: 720px) {
+      .first-run { grid-template-columns: 1fr; }
+      .first-run-path { white-space: normal; }
+    }
+    footer {
+      background: var(--bg-soft);
+      border-top: 1px solid var(--line);
+      padding: 24px 24px;
+      font-size: 14px;
+      color: var(--ink-3);
+    }
+    .foot-inner {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    @media (max-width: 920px) {
+      .nav-links { display: none; }
+      .band { padding: 52px 18px; }
+      .hero { padding: 36px 18px 48px; }
+      .compare-shell { aspect-ratio: 4 / 3; }
+      .compare-after-wrap { padding: 14px 14px 44px; }
+      .hero-packed-win { width: 96%; }
+      .hero-packed-cam { width: 46px; height: 46px; right: 10px; bottom: 10px; }
+      .hero-packed-sub { font-size: 12px; padding: 4px 12px; bottom: 10px; }
+      .mac-titlebar { padding: 0 14px; }
+      .mac-lights { display: none; }
+      .mac-title { font-size: 13px; }
+      .mac-status { font-size: 11px; padding: 3px 8px; }
+      .style-stage-inner, .studio-body, .beauty-subrow, .ai-layout, .edit-grid, .tp-wide { grid-template-columns: 1fr; }
+      .studio-left { border-right: none; border-bottom: 1px solid var(--line); padding: 18px; }
+      .studio-right { padding: 20px 18px; }
+      .studio-left-bar { justify-content: center; }
+      .studio-left-bar .drag-hint-txt { width: 100%; text-align: center; order: 3; }
+      .style-lab, .panel, .mini-card, .tp-wide { padding: 20px; }
+      .style-cinema { padding: 18px 16px 64px; }
+      .metric-box { padding: 14px; }
+      .metric-box strong { font-size: 21px; }
+      .metric-box span { font-size: 13px; }
+      .ms-sub { font-size: 12px; padding: 6px 12px; bottom: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="brand" href="#top">
+        <img src="./assets/srec-icon-128.png" alt="SREC 图标">
+        <span>SREC</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#aesthetic">界面与风格</a>
+        <a href="#beauty">实时美颜</a>
+        <a href="#ai">自动剪辑</a>
+        <a href="#interaction">顺手交互</a>
+        <a href="#download">免费下载</a>
+      </nav>
+      <a class="nav-cta" href="#download" id="navDownloadBtn">下载 v0.20.1</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- 1. Hero -->
+    <section class="hero band-white center">
+      <div class="wrap">
+        <p class="eyebrow-muted">免费开源 macOS 原生应用，当前版本 <span id="heroVer">v0.20.1</span></p>
+        <h1>录完，就能发。</h1>
+        <p class="lead" style="margin-top:16px;">
+          为 Mac 打造的免费开源录屏与自动剪辑工具。把口误、点击放大、字幕和摄像头美颜，一次收拾干净。
+        </p>
+        <div class="hero-actions">
+          <a class="btn-primary" href="#download">下载 macOS 版 (.dmg)</a>
+          <a class="btn-secondary" href="#aesthetic">看看怎么用</a>
+        </div>
+        <p class="hero-meta">支持 Apple Silicon (M 系列) 与 macOS 14+，MIT 开源，断网也能正常使用</p>
+
+        <div class="compare-shell" id="heroCompare" aria-label="原始录屏与 SREC 成片对比">
+          <div class="compare-pane compare-raw-pane">
+            <img src="./assets/editor-full.jpg" alt="原始平面录屏画面">
+          </div>
+          <div class="compare-after-wrap" id="heroAfter">
+            <div class="hero-packed-win">
+              <img src="./assets/editor-full.jpg" alt="SREC 自动包装后的成片画面">
+              <div class="hero-packed-focus"></div>
+              <div class="hero-packed-cam">
+                <img src="./assets/beauty-after.jpg" alt="实时美颜人像画中画">
+              </div>
+            </div>
+            <div class="hero-packed-sub">自动加上 <span>点击聚焦</span>、柔影背景与双语字幕</div>
+          </div>
+          <span class="compare-tag left">原始录屏</span>
+          <span class="compare-tag right">SREC 自动成片</span>
+          <div class="compare-divider" id="heroDivider" role="slider" tabindex="0" aria-valuemin="8" aria-valuemax="92" aria-valuenow="44" aria-label="左右拖动对比原始录屏与成片">
+            <div class="compare-knob">↔</div>
+          </div>
+        </div>
+        <p class="compare-hint">左右拖动中间滑块，直接看同一段录屏在包装前后的真实区别。</p>
+      </div>
+    </section>
+
+    <!-- 2. Aesthetic: Porcelain Bar + 6 Real Live Packaging Styles -->
+    <section class="band band-soft" id="aesthetic">
+      <div class="wrap">
+        <div class="center">
+          <p class="eyebrow">干净界面与成片审美</p>
+          <h2>录制条小到不挡事，成片自带六套风格。</h2>
+          <p class="lead" style="margin-top:14px;">
+            桌面只留一条 48px 高的白瓷工具栏；停录后点一下，就能把整条视频切换成 6 套截然不同的包装风格。
+          </p>
+        </div>
+
+        <div class="porcelain-stage">
+          <img class="porcelain-img" src="./assets/porcelain-bar.png" alt="SREC 0.20 白瓷极简录制条实机图">
+          <div class="porcelain-points">
+            <span>纯文字选录屏区域，不占桌面空间</span>
+            <span>麦克风跟着人声起伏，一眼确认收音</span>
+            <span>开着的设备亮一圈淡光，用完点最右侧直接收起</span>
+          </div>
+        </div>
+
+        <div class="style-lab">
+          <div class="style-top-bar">
+            <div>
+              <h3>点下面 6 套包装风格，直接看整帧成片怎么变</h3>
+              <p style="font-size:15px;color:var(--ink-2);margin-top:6px;">背景光影、窗口边框、悬浮标注卡、快捷键键帽、动态字幕和弹性动效一起切换。</p>
+            </div>
+            <div class="pill-row" id="stylePills">
+              <button class="pill active" data-style="pureAir"><span class="sw" style="background:#60a5fa;"></span>极简无界</button>
+              <button class="pill" data-style="daylightStudio"><span class="sw" style="background:#2563eb;"></span>现代柔白</button>
+              <button class="pill" data-style="cupertinoGlass"><span class="sw" style="background:#38bdf8;"></span>光学毛玻璃</button>
+              <button class="pill" data-style="linearNoir"><span class="sw" style="background:#818cf8;"></span>暗黑流光</button>
+              <button class="pill" data-style="warmEditorial"><span class="sw" style="background:#c44a27;"></span>暖调杂志</button>
+              <button class="pill" data-style="kineticPulse"><span class="sw" style="background:#a3e635;"></span>高能律动</button>
+            </div>
+          </div>
+
+          <div class="style-cinema art-pureAir" id="styleCinema">
+            <div class="style-stage-inner">
+              <div class="style-screen-wrap">
+                <img src="./assets/editor-full.jpg" alt="真实录屏画面在 6 套成片风格中的包装效果">
+                <div class="ms-target"></div>
+              </div>
+              <div class="style-side-stack">
+                <div class="ms-chapter" id="msChapter">
+                  <span class="ms-chapter-dot"></span>
+                  <span id="msChapterText">02 自动点击聚焦</span>
+                </div>
+                <div class="ms-callout" id="msCallout">
+                  <span class="ms-callout-tag" id="msCalloutTag">百搭首选</span>
+                  <h4 id="msCalloutTitle">自动识别点击并推近放大</h4>
+                  <p id="msCalloutDesc">停录后自动加上聚焦框与 48kHz 轻提示音，不用手动打关键帧。</p>
+                </div>
+                <div class="ms-keycap">⌘K 框选标注</div>
+              </div>
+            </div>
+            <div class="ms-sub" id="msSub">
+              点一下就能把整条视频切换成 <span class="hl" id="msSubHl">极简无界</span> 包装风格
+            </div>
+          </div>
+
+          <div class="style-footer">
+            <div class="style-caption">
+              <strong id="styleCapTitle">极简无界（百搭首选）</strong>
+              <p id="styleCapDesc">无厚重底框，光学微投影与极细描边，不管录深色代码还是浅色网页都自然融合，不抢画面本身。</p>
+            </div>
+            <button class="replay-btn" id="replayMotion">↻ 重播这套风格的进场动效</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Dedicated Lumina 478-Point Real-Time Beauty Studio Showcase -->
+    <section class="band band-white" id="beauty">
+      <div class="wrap">
+        <div class="center">
+          <p class="eyebrow">478 点实时人像美颜</p>
+          <h2>开摄像头，状态随时在线。</h2>
+          <p class="lead" style="margin-top:14px;">
+            重点柔和黑眼圈、泪沟与法令纹暗沉，同时保留真实毛孔和皮肤纹理，不会糊成塑料脸。在下面的实机工作台里，直接拖动人脸对比、点按钮试调参数。
+          </p>
+        </div>
+
+        <!-- Faithful macOS CameraBeautyStudioWindow Interactive Showcase -->
+        <div class="beauty-studio-window">
+          <div class="mac-titlebar">
+            <div class="mac-lights"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+            <div class="mac-title">SREC 实时美颜工作台</div>
+            <div class="mac-status">478 点追踪就绪</div>
+          </div>
+
+          <div class="studio-body">
+            <!-- Left: Pixel-Aligned Face Before/After Comparison -->
+            <div class="studio-left">
+              <div class="face-compare" id="faceCompare" aria-label="原相机与 Lumina 自然美颜人脸对比">
+                <img src="./assets/beauty-before.jpg" alt="原相机实拍未开美颜">
+                <div class="face-after-wrap" id="faceAfterWrap">
+                  <img id="faceAfterImg" src="./assets/beauty-after.jpg" alt="开启 SREC 实时自然美颜后的效果">
+                </div>
+                <span class="face-badge l">原相机实拍</span>
+                <span class="face-badge r" id="faceAfterTag">Lumina 自然美颜</span>
+                <div class="face-divider" id="faceDivider" role="slider" tabindex="0" aria-valuemin="10" aria-valuemax="90" aria-valuenow="48" aria-label="左右拖动对比美颜前后人脸效果">
+                  <div class="face-knob">↔</div>
+                </div>
+              </div>
+
+              <div class="studio-left-bar">
+                <button class="studio-pill-btn" id="studioMirrorBtn">↔ 镜像翻转</button>
+                <span class="drag-hint-txt" style="font-size:13px;color:var(--ink-3);">拖动人脸中线对比肤质与泪沟</span>
+                <button class="studio-pill-btn" id="holdRawBtn">按住对比原片</button>
+              </div>
+            </div>
+
+            <!-- Right: Exact SREC macOS Controls Panel -->
+            <div class="studio-right">
+              <div class="studio-head">
+                <div>
+                  <h3>录前美颜滤镜预设</h3>
+                  <p>一次调好，下次打开录像直接生效</p>
+                </div>
+                <button class="studio-pill-btn" id="resetBeautyBtn">恢复默认</button>
+              </div>
+
+              <div class="slot-row" id="beautySlots">
+                <button class="slot-btn active" data-slot="natural">
+                  <strong>自然模式</strong>
+                  <span>轻度提亮与去泪沟，日常口播推荐</span>
+                </button>
+                <button class="slot-btn" data-slot="studio">
+                  <strong>镜头表现</strong>
+                  <span>更明亮通透，适合强光或发布会出镜</span>
+                </button>
+              </div>
+
+              <div class="beauty-tabs" id="beautyTabs">
+                <button class="btab active" data-tab="skin">美肤去纹</button>
+                <button class="btab" data-tab="contour">脸型轮廓</button>
+                <button class="btab" data-tab="features">五官精雕</button>
+                <button class="btab" data-tab="filter">滤镜画质</button>
+              </div>
+
+              <div class="slider-group" id="beautySliders">
+                <!-- Populated & live-wired by JS -->
+              </div>
+
+              <div class="studio-note" id="beautyTabNote">
+                <strong>肤质精修：</strong>针对鼻泪沟与黑眼圈凹陷暗沟做定向平展，刻意避开眼眉和唇部，保留自然皮纹与清晰眼神。
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Secondary Row: Floating Bubble Hover Control + Verified Hardware Benchmarks -->
+        <div class="beauty-subrow">
+          <div class="mini-card">
+            <div>
+              <h3>桌面圆球悬停即控，开录自动锁死</h3>
+              <p style="font-size:15px;color:var(--ink-2);margin-top:6px;">平时零边框悬浮在桌面，鼠标移过去才能看到微控按钮；双击圆球直接关闭摄像头；开始录制后按钮立刻锁死，绝不穿帮。</p>
+            </div>
+            <div class="hover-demo-inline">
+              <div class="cam-bubble" id="camBubble">
+                <img src="./assets/beauty-after.jpg" alt="桌面悬浮摄像头圆球">
+              </div>
+              <div style="display:flex;flex-direction:column;gap:12px;">
+                <div class="cam-hud">
+                  <button id="btnShape">圆形</button>
+                  <button id="btnMirror">镜像</button>
+                  <button id="btnBubbleBeauty" class="on">自然美颜</button>
+                </div>
+                <p style="font-size:14px;color:var(--ink-3);">记住上次是否开启摄像头，新安装默认关闭不突然弹脸。</p>
+              </div>
+            </div>
+            <div class="bubble-tags">
+              <span>双击画面立刻关闭</span>
+              <span>开录后微控自动锁死</span>
+              <span>3 种画幅随时切换</span>
+            </div>
+          </div>
+
+          <div class="mini-card">
+            <div>
+              <h3>独立渲染管线，久录不卡不发烫</h3>
+              <p style="font-size:15px;color:var(--ink-2);margin-top:6px;">在 Apple Silicon 上连续 5 分钟（9,000 帧）美颜录制实测：</p>
+            </div>
+            <div class="metrics-grid">
+              <div class="metric-box"><strong>97.65%</strong><span>478 点命中率</span></div>
+              <div class="metric-box"><strong>10.86ms</strong><span>中位单帧延迟</span></div>
+              <div class="metric-box"><strong>81.87 FPS</strong><span>实时吞吐帧率</span></div>
+              <div class="metric-box"><strong>35+ 项</strong><span>独立微调项</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. AI Automation -->
+    <section class="band band-soft" id="ai">
+      <div class="wrap">
+        <p class="eyebrow">AI 自动剪辑</p>
+        <h2>录完不用再去剪映耗两小时。</h2>
+        <p class="lead" style="margin-top:14px;">
+          按教程、产品介绍、口播或项目汇报选好模式，SREC 按录到的真实操作自动完成粗剪、点击缩放、标注和竖屏构图，绝不瞎编画面里没有的内容。
+        </p>
+
+        <div class="ai-layout">
+          <div class="ai-steps" id="aiSteps">
+            <button class="ai-step active" data-step="0">
+              <strong>看懂你点了哪个按钮</strong>
+              <span>系统视觉识别点击位置的按钮文字和区域，自动推近放大并加上高亮框，不用手动打关键帧。</span>
+            </button>
+            <button class="ai-step" data-step="1">
+              <strong>自动剪掉口误和停顿</strong>
+              <span>说错重录的句子、长时间空白自动裁掉，接缝处做 25ms 音频平滑过渡，听不出切口。</span>
+            </button>
+            <button class="ai-step" data-step="2">
+              <strong>横屏录一次，一键出 9:16 竖版</strong>
+              <span>自动跟住鼠标操作焦点和人物画面，直接输出适合小红书、抖音和视频号的竖屏成片。</span>
+            </button>
+            <button class="ai-step" data-step="3">
+              <strong>断网也能用，还支持 MCP 自动化</strong>
+              <span>填一次 AI 模型全站通用；没有 API Key 照样离线完整录剪，还内置 srec-mcp 给 Claude Code / Codex 调用。</span>
+            </button>
+          </div>
+
+          <div class="ai-stage">
+            <div class="ai-stage-visual">
+              <img id="aiPreviewImg" src="./assets/editor-full.jpg" alt="SREC 自动剪辑工作台真实截图">
+            </div>
+            <div class="ai-caption-bar">
+              <span id="aiOverlayText">自动识别鼠标点击区域与按钮文字，生成 1.45× 聚焦推进与圆角标注</span>
+              <span class="ai-tag" id="aiOverlayTag">Vision 视觉识别</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Direct Manipulation + Invisible Teleprompter + Collapsible Safety Details -->
+    <section class="band band-white" id="interaction">
+      <div class="wrap">
+        <div class="center">
+          <p class="eyebrow">顺手交互与隐形提词</p>
+          <h2>改视频，跟改文档一样顺手。</h2>
+          <p class="lead" style="margin-top:14px;">
+            划掉字就剪视频，按 ⌘K 直接在画面上框选，每条轨道都能一键开关预览；录屏时提词器彻底隐身。
+          </p>
+        </div>
+
+        <div class="edit-grid">
+          <div class="panel">
+            <div>
+              <h3>划掉字，视频跟着剪</h3>
+              <p style="font-size:15px;color:var(--ink-2);margin-top:8px;">点一下任意一句话试试。删掉的片段自动从时间轴跳过，按 ⌘Z 一步撤销。</p>
+            </div>
+            <div class="transcript-box" id="transcriptDemo">
+              <button class="t-line" data-seg="0"><span>大家好，今天用两分钟演示怎么把录屏直接变成成片。</span><span class="t-time">00:02</span></button>
+              <button class="t-line cut" data-seg="1"><span>呃……等一下，这里刚才点错了，重新说一遍。</span><span class="t-time">00:08</span></button>
+              <button class="t-line" data-seg="2"><span>按一下 ⌘K 就能在画面上直接画框，加上放大和隐私打码。</span><span class="t-time">00:14</span></button>
+              <button class="t-line" data-seg="3"><span>最后点导出，横屏和竖屏版本一次出完。</span><span class="t-time">00:21</span></button>
+            </div>
+            <div>
+              <div class="mini-timeline" id="miniTimeline">
+                <div class="mini-seg"></div>
+                <div class="mini-seg cut"></div>
+                <div class="mini-seg"></div>
+                <div class="mini-seg"></div>
+              </div>
+              <p id="cutStatus" style="margin-top:10px;font-size:14px;color:var(--ink-3);">当前已剪除 1 句口误，剩余 3 段连续播放。</p>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div>
+              <h3>每条轨道，都有一颗「小眼睛」</h3>
+              <p style="font-size:15px;color:var(--ink-2);margin-top:8px;">字幕、标注、运镜和画中画都能单独开关对比预览；字幕和素材库支持按住 Shift 批量删除。</p>
+            </div>
+            <div class="eye-preview">
+              <img src="./assets/frame-raw.jpg" alt="轨道开关实时预览">
+              <div class="eye-layer-callout" id="layerCallout"></div>
+              <div class="eye-layer-sub" id="layerSub">这一步只需几秒即可完成自动包装</div>
+              <div class="eye-layer-cam" id="layerCam">
+                <img src="./assets/beauty-after.jpg" alt="人像画中画">
+              </div>
+            </div>
+            <div class="eye-controls">
+              <button class="eye-btn" data-layer="layerCallout">👁 高亮标注</button>
+              <button class="eye-btn" data-layer="layerSub">👁 双语字幕</button>
+              <button class="eye-btn" data-layer="layerCam">👁 摄像头画中画</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Teleprompter Wide Feature -->
+        <div class="tp-wide">
+          <div>
+            <h3>提词器，只有你看得到。</h3>
+            <p style="font-size:15px;color:var(--ink-2);margin-top:10px;">
+              通过系统底层窗口隔离，录屏成片里 0 像素入画。鼠标移开自动隐藏所有边框和按钮，只留台词和一颗贴近镜头的视线参考点。
+            </p>
+            <p style="font-size:15px;color:var(--ink-2);margin-top:10px;">
+              按住右上角 <strong>◐ 74%</strong> 左右拖动就能把透明度从 10% 调到 96%；支持逐字稿、提纲卡片、思维导图三种视图，语音自动跟读并跳过动作提示。
+            </p>
+          </div>
+          <div class="tp-demo-col">
+            <div class="tp-stage">
+              <div class="tp-window" id="tpWindow">
+                <div class="tp-eye-dot" title="贴近摄像头参考点"></div>
+                <div class="tp-top">
+                  <span id="tpModeLabel">逐字稿（语音自动跟读）</span>
+                  <span class="tp-scrub" id="tpScrub" title="按住左右拖动调节透明度">◐ 74%</span>
+                </div>
+                <div class="tp-body" id="tpBody">
+                  大家好，现在切到剪辑台演示一下自动包装。<br>
+                  <span class="cue">[👉 点击右上角自动包装按钮，停顿 1 秒]</span><br>
+                  字幕和镜头聚焦都已经自动对齐好了。
+                </div>
+              </div>
+            </div>
+            <div class="tp-controls">
+              <button class="active" data-tp="script">逐字稿</button>
+              <button data-tp="outline">提纲</button>
+              <button data-tp="mind">导图</button>
+              <input id="tpRange" type="range" min="15" max="96" value="74" aria-label="提词器透明度">
+              <button id="tpRecView">看录屏结果</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Collapsible Safety & Tech Specs -->
+        <div class="accordion-wrap">
+          <details>
+            <summary>更多录屏安全细节：密码隐私保护、防哑麦提醒、断电无损恢复</summary>
+            <div class="details-body">
+              <p><strong>只显示快捷键，不记录输入内容：</strong>快捷键立体键帽会自动跳过密码输入框与普通打字，只在你按下 <code>⌘K</code>、<code>⇧⌘P</code> 这类组合键时显示。</p>
+              <p style="margin-top:10px;"><strong>防哑麦呼吸提醒：</strong>开始录制后如果连续超过 8 秒没收到人声，界面会轻柔提醒，防止录完半小时才发现忘开麦。</p>
+              <p style="margin-top:10px;"><strong>实时落盘恢复记录：</strong>录制过程持续写入恢复账本，即使意外断电或闪退，重新打开软件也能找回原片素材。</p>
+            </div>
+          </details>
+          <details>
+            <summary>系统要求、技术栈与 v0.20.1 更新内容</summary>
+            <div class="details-body">
+              <p>原生基于 SwiftUI、AppKit、Metal、CoreImage、AVFoundation、Apple Vision、Apple Speech 与 ONNX Runtime 打造，专为 Apple Silicon Mac 优化，无 Electron 内存开销。</p>
+              <p style="margin-top:10px;" id="releaseNotesText"><strong>v0.20.1 更新：</strong>新增自建 VPS 应用内一键自动更新（Sparkle 2 + Ed25519 非对称签名 + SHA-256 校验，支持静默检查、重启前安全保存状态与更新后首次启动更新说明）、改用 Developer ID 正式签名并通过 Apple 公证、修复提词器语音跟读后台回调闪退。</p>
+              <p style="margin-top:10px;"><strong>v0.20.0 更新：</strong>全新 48px 白瓷极简录制条、摄像头悬停微控与开关记忆、极简隐形提词器 2.0、全轨道「小眼睛」预览开关及字幕/素材库 Shift 区间批量删除。</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Download -->
+    <section class="band band-soft" id="download">
+      <div class="wrap download-box">
+        <p class="eyebrow">免费下载</p>
+        <h2>免费、开源，就在本地跑。</h2>
+        <p class="lead" style="margin:14px auto 0;">
+          没有订阅费，没有导出水印，不用登录账号，装好马上就能开录。
+        </p>
+        <div class="hero-actions" style="margin-top:28px;">
+          <a class="btn-primary" id="mainDownloadBtn" href="./downloads/SREC-0.20.1-arm64.dmg" download>下载 SREC v0.20.1 (.dmg)</a>
+        </div>
+        <div class="spec-pills">
+          <span id="specOs">macOS 14.0+</span>
+          <span>Apple Silicon (M1 / M2 / M3 / M4)</span>
+          <span>MIT 开源协议</span>
+          <span>支持完全离线使用</span>
+          <span id="specSize" style="display:none;"></span>
+        </div>
+        <p class="sha-note" id="shaNote" style="display:none;"></p>
+
+        <div class="first-run" id="first-run">
+          <div class="first-run-card">
+            <h3>打不开？第一次放行一下</h3>
+            <p>从 v0.20.1 起，安装包已通过 Apple 公证。下载后把 SREC 拖进「应用程序」，双击就能打开。</p>
+            <p>如果仍然提示<strong>「Apple 无法验证 SREC 是否包含可能危害 Mac 的恶意软件」</strong>（比如装的是旧版安装包，或电脑的安全限制较严）：</p>
+            <ul>
+              <li>1. 先点「完成」关掉提示，不要点「移到废纸篓」。</li>
+              <li>2. 打开 <span class="first-run-path">系统设置 → 隐私与安全性</span>，滚到最下面的「安全性」。</li>
+              <li>3. 看到「已阻止 SREC 以保护 Mac」，点<strong>「仍要打开」</strong>，输入电脑密码确认。</li>
+            </ul>
+            <p class="first-run-note">放行一次就行，以后双击直接打开。</p>
+          </div>
+          <div class="first-run-card">
+            <h3>第一次运行要给三项权限</h3>
+            <p>SREC 首次启动会引导你去 <span class="first-run-path">系统设置 → 隐私与安全性</span> 打开下面的开关：</p>
+            <ul>
+              <li><strong>屏幕录制</strong><span class="first-run-tag req">必须</span><br>macOS 15 起叫「录屏与系统录音」。不给，预览和录出来的画面都是黑屏。打开后按系统提示「退出并重新打开」SREC。</li>
+              <li><strong>麦克风</strong><span class="first-run-tag">录人声时</span><br>不给，能录画面，但成片里没有你的声音。</li>
+              <li><strong>辅助功能</strong><span class="first-run-tag">推荐</span><br>用来记录鼠标点击。不给也能录，只是没有点击高亮和自动放大镜头。列表里找不到 SREC 时，点「+」从「应用程序」里添加。</li>
+            </ul>
+            <p class="first-run-note">从 v0.20.0 升级的用户：新版换了正式签名，系统会把它当成新应用，这三项需要重新打开一次。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="foot-inner">
+      <span>SREC <span id="footVer">v0.20.1</span>，免费开源 macOS 录屏与自动剪辑工具</span>
+      <span>Sky / SOPC (srec.sopc.club)</span>
+    </div>
+  </footer>
+
+  <script>
+    // Reusable horizontal drag comparison helper
+    function bindCompareSlider(stageId, afterId, dividerId, initialPct) {
+      const stage = document.getElementById(stageId);
+      const after = document.getElementById(afterId);
+      const divider = document.getElementById(dividerId);
+      let dragging = false;
+      let pct = initialPct;
+
+      function setPos(next) {
+        pct = Math.max(8, Math.min(92, next));
+        after.style.clipPath = `inset(0 0 0 ${pct}%)`;
+        divider.style.left = `${pct}%`;
+        divider.setAttribute('aria-valuenow', String(Math.round(pct)));
+      }
+      function fromClientX(x) {
+        const rect = stage.getBoundingClientRect();
+        setPos(((x - rect.left) / rect.width) * 100);
+      }
+      stage.addEventListener('pointerdown', (e) => { dragging = true; fromClientX(e.clientX); });
+      window.addEventListener('pointermove', (e) => { if (dragging) fromClientX(e.clientX); });
+      window.addEventListener('pointerup', () => { dragging = false; });
+      divider.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowLeft') setPos(pct - 4);
+        if (e.key === 'ArrowRight') setPos(pct + 4);
+      });
+      setPos(initialPct);
+    }
+
+    bindCompareSlider('heroCompare', 'heroAfter', 'heroDivider', 34);
+    bindCompareSlider('faceCompare', 'faceAfterWrap', 'faceDivider', 48);
+
+    // 2. Real 6-Style Live Packaging Stage (exact MotionDesignSystem.swift styles)
+    (function () {
+      const styles = {
+        pureAir: {
+          tag: '百搭首选',
+          chapter: '02 自动点击聚焦',
+          calloutTitle: '自动识别点击并推近放大',
+          calloutDesc: '停录后直接加上聚焦框与 48kHz 轻提示音，不用手动打关键帧。',
+          subHl: '极简无界',
+          capTitle: '极简无界（百搭首选）',
+          capDesc: '无厚重底框，光学微投影与极细描边，不管录深色代码还是浅色网页都自然融合，不抢画面本身。'
+        },
+        daylightStudio: {
+          tag: '清爽日常',
+          chapter: '02 步骤说明卡片',
+          calloutTitle: '温润云母白背板 + 柔影',
+          calloutDesc: '明亮干净的浅色背板配系统蓝高亮字幕，教程步骤与工作汇报一眼清晰。',
+          subHl: '现代柔白',
+          capTitle: '现代柔白（清爽日常）',
+          capDesc: '温润云母白微透背板与弥散柔影，清爽百搭，适合教学演示与团队日常汇报。'
+        },
+        cupertinoGlass: {
+          tag: '果味质感',
+          chapter: '02 光学毛玻璃聚焦',
+          calloutTitle: '多层磨砂折射 + 镜面高光',
+          calloutDesc: '微倾 3D 视窗配合镜面内描边与天蓝光晕，直接做出发布会质感。',
+          subHl: '光学毛玻璃',
+          capTitle: '光学毛玻璃（果味质感）',
+          capDesc: '多层磨砂折射、镜面内高光描边与丝滑弹簧阻尼，适合产品发布与功能宣讲。'
+        },
+        linearNoir: {
+          tag: '极客科技',
+          chapter: '02 VISION.OCR',
+          calloutTitle: '曜石深底 + 靛紫微光细边',
+          calloutDesc: '深邃暗棚压住背景干扰，配合等宽徽标，演示代码和 AI 产品最耐看。',
+          subHl: '暗黑流光',
+          capTitle: '暗黑流光（极客科技）',
+          capDesc: '深邃曜石底色、靛紫微光细边框与等宽徽标，代码录屏与 AI 产品演示绝配。'
+        },
+        warmEditorial: {
+          tag: '深度人文',
+          chapter: '第二章 · 核心讲解',
+          calloutTitle: '暖米纸感与衬线排印',
+          calloutDesc: '温润纸面底色配陶红墨迹重点线，节奏沉稳，适合深度口播与专栏课程。',
+          subHl: '暖调杂志',
+          capTitle: '暖调杂志（深度人文）',
+          capDesc: '暖米纸感配色、衬线与无衬线混排及陶红墨迹重点线，适合口播分享与知识专栏。'
+        },
+        kineticPulse: {
+          tag: '爆款节奏',
+          chapter: 'STEP 02 重点来了',
+          calloutTitle: '弹性过冲跳字 + 活力胶囊',
+          calloutDesc: '明快青柠描边配逐词卡拉 OK 高亮字幕，适合 60 秒短视频与社媒传播。',
+          subHl: '高能律动',
+          capTitle: '高能律动（爆款节奏）',
+          capDesc: '弹性过冲跳字、高对比青柠活力胶囊与明快节奏感，适合抖音、小红书与视频号传播。'
+        }
+      };
+
+      const cinema = document.getElementById('styleCinema');
+      const allClasses = Object.keys(styles).map(k => 'art-' + k);
+
+      function replayAnim() {
+        cinema.classList.remove('style-animating');
+        void cinema.offsetWidth;
+        cinema.classList.add('style-animating');
+      }
+
+      document.getElementById('stylePills').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-style]');
+        if (!btn) return;
+        const key = btn.dataset.style;
+        const s = styles[key];
+        document.querySelectorAll('#stylePills .pill').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        cinema.classList.remove(...allClasses);
+        cinema.classList.add('art-' + key);
+        document.getElementById('msChapterText').textContent = s.chapter;
+        document.getElementById('msCalloutTag').textContent = s.tag;
+        document.getElementById('msCalloutTitle').textContent = s.calloutTitle;
+        document.getElementById('msCalloutDesc').textContent = s.calloutDesc;
+        document.getElementById('msSubHl').textContent = s.subHl;
+        document.getElementById('styleCapTitle').textContent = s.capTitle;
+        document.getElementById('styleCapDesc').textContent = s.capDesc;
+        replayAnim();
+      });
+
+      document.getElementById('replayMotion').addEventListener('click', replayAnim);
+    })();
+
+    // 3. Lumina Beauty Studio Interactive Workbench
+    (function () {
+      const presets = {
+        natural: {
+          tag: 'Lumina 自然美颜',
+          skin: [
+            { id: 'smooth', label: '磨皮柔肤', val: 38 },
+            { id: 'bright', label: '冷白提亮', val: 24 },
+            { id: 'rosy', label: '红润气色', val: 18 },
+            { id: 'tear', label: '祛鼻泪沟纹', val: 62 },
+            { id: 'pouch', label: '祛黑眼圈', val: 54 },
+            { id: 'naso', label: '祛法令纹', val: 42 }
+          ],
+          contour: [
+            { id: 'slim', label: '自然瘦脸', val: 18 },
+            { id: 'jaw', label: '清晰下颌', val: 22 },
+            { id: 'cheek', label: '柔和颧骨', val: 16 },
+            { id: 'temple', label: '丰太阳穴', val: 12 }
+          ],
+          features: [
+            { id: 'eye', label: '眼神亮眼', val: 34 },
+            { id: 'nose', label: '精致瘦鼻', val: 15 },
+            { id: 'smile', label: '微笑嘴角', val: 14 },
+            { id: 'teeth', label: '亮白美牙', val: 25 }
+          ],
+          filter: [
+            { id: 'clarity', label: '通透清晰', val: 28 },
+            { id: 'warmth', label: '棚拍暖光', val: 20 },
+            { id: 'sharpen', label: '发丝锐化', val: 22 }
+          ]
+        },
+        studio: {
+          tag: 'Lumina 镜头表现',
+          skin: [
+            { id: 'smooth', label: '磨皮柔肤', val: 58 },
+            { id: 'bright', label: '冷白提亮', val: 42 },
+            { id: 'rosy', label: '红润气色', val: 30 },
+            { id: 'tear', label: '祛鼻泪沟纹', val: 78 },
+            { id: 'pouch', label: '祛黑眼圈', val: 72 },
+            { id: 'naso', label: '祛法令纹', val: 60 }
+          ],
+          contour: [
+            { id: 'slim', label: '自然瘦脸', val: 34 },
+            { id: 'jaw', label: '清晰下颌', val: 36 },
+            { id: 'cheek', label: '柔和颧骨', val: 28 },
+            { id: 'temple', label: '丰太阳穴', val: 22 }
+          ],
+          features: [
+            { id: 'eye', label: '眼神亮眼', val: 48 },
+            { id: 'nose', label: '精致瘦鼻', val: 26 },
+            { id: 'smile', label: '微笑嘴角', val: 24 },
+            { id: 'teeth', label: '亮白美牙', val: 40 }
+          ],
+          filter: [
+            { id: 'clarity', label: '通透清晰', val: 44 },
+            { id: 'warmth', label: '棚拍暖光', val: 32 },
+            { id: 'sharpen', label: '发丝锐化', val: 30 }
+          ]
+        }
+      };
+
+      const notes = {
+        skin: '<strong>肤质精修：</strong>针对鼻泪沟与黑眼圈凹陷暗沟做定向平展，刻意避开眼眉和唇部，保留自然皮纹与清晰眼神。',
+        contour: '<strong>骨相轮廓：</strong>基于 478 点三维网格实时微调，转头说话稳稳贴脸不穿帮、不拉歪身后背景。',
+        features: '<strong>五官精雕：</strong>细分鼻翼、鼻梁、眼角、嘴角与美牙，每一项都是克制的物理形变曲线。',
+        filter: '<strong>滤镜画质：</strong>内置 15 款质感色彩滤镜，同步把普通会议室灯光修正成干净柔和的演播室肤色。'
+      };
+
+      let currentSlot = 'natural';
+      let currentTab = 'skin';
+      let state = JSON.parse(JSON.stringify(presets[currentSlot]));
+
+      const slidersEl = document.getElementById('beautySliders');
+      const afterImg = document.getElementById('faceAfterImg');
+      const afterTag = document.getElementById('faceAfterTag');
+      const noteEl = document.getElementById('beautyTabNote');
+
+      function updateLiveFaceFilter() {
+        const brightItem = state.skin.find(i => i.id === 'bright');
+        const rosyItem = state.skin.find(i => i.id === 'rosy');
+        const smoothItem = state.skin.find(i => i.id === 'smooth');
+        const b = 1 + ((brightItem ? brightItem.val : 24) - 24) * 0.0022;
+        const s = 1 + ((rosyItem ? rosyItem.val : 18) - 18) * 0.0025;
+        const c = 1 - ((smoothItem ? smoothItem.val : 38) - 38) * 0.0012;
+        afterImg.style.filter = `brightness(${b.toFixed(3)}) saturate(${s.toFixed(3)}) contrast(${c.toFixed(3)})`;
+      }
+
+      function renderSliders() {
+        const list = state[currentTab];
+        slidersEl.innerHTML = list.map((item, idx) => `
+          <div class="slider-row">
+            <label for="bs-${item.id}">${item.label}</label>
+            <input id="bs-${item.id}" type="range" min="0" max="100" value="${item.val}" data-idx="${idx}">
+            <span class="slider-val" id="bv-${item.id}">${item.val}%</span>
+          </div>
+        `).join('');
+        noteEl.innerHTML = notes[currentTab];
+        updateLiveFaceFilter();
+      }
+
+      slidersEl.addEventListener('input', (e) => {
+        if (e.target.tagName !== 'INPUT') return;
+        const idx = Number(e.target.dataset.idx);
+        const val = Number(e.target.value);
+        state[currentTab][idx].val = val;
+        document.getElementById('bv-' + state[currentTab][idx].id).textContent = val + '%';
+        updateLiveFaceFilter();
+      });
+
+      document.getElementById('beautySlots').addEventListener('click', (e) => {
+        const btn = e.target.closest('.slot-btn');
+        if (!btn) return;
+        currentSlot = btn.dataset.slot;
+        state = JSON.parse(JSON.stringify(presets[currentSlot]));
+        document.querySelectorAll('#beautySlots .slot-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        afterTag.textContent = presets[currentSlot].tag;
+        renderSliders();
+      });
+
+      document.getElementById('beautyTabs').addEventListener('click', (e) => {
+        const btn = e.target.closest('.btab');
+        if (!btn) return;
+        currentTab = btn.dataset.tab;
+        document.querySelectorAll('#beautyTabs .btab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        renderSliders();
+      });
+
+      document.getElementById('resetBeautyBtn').addEventListener('click', () => {
+        state = JSON.parse(JSON.stringify(presets[currentSlot]));
+        renderSliders();
+      });
+
+      const faceCompare = document.getElementById('faceCompare');
+      const mirrorBtn = document.getElementById('studioMirrorBtn');
+      mirrorBtn.addEventListener('click', () => {
+        const on = faceCompare.classList.toggle('mirrored');
+        mirrorBtn.classList.toggle('active', on);
+      });
+
+      const holdBtn = document.getElementById('holdRawBtn');
+      const holdStart = () => { faceCompare.classList.add('holding-raw'); holdBtn.classList.add('active'); holdBtn.textContent = '松开恢复美颜'; };
+      const holdEnd = () => { faceCompare.classList.remove('holding-raw'); holdBtn.classList.remove('active'); holdBtn.textContent = '按住对比原片'; };
+      holdBtn.addEventListener('pointerdown', holdStart);
+      window.addEventListener('pointerup', holdEnd);
+      holdBtn.addEventListener('pointerleave', holdEnd);
+
+      renderSliders();
+
+      // Secondary Hover Bubble Demo
+      const bubble = document.getElementById('camBubble');
+      const bubbleImg = bubble.querySelector('img');
+      const btnShape = document.getElementById('btnShape');
+      const btnMirror = document.getElementById('btnMirror');
+      const btnBeauty = document.getElementById('btnBubbleBeauty');
+      const shapes = ['', 'squircle', 'rect'];
+      const labels = ['圆形', '圆角方', '原画幅'];
+      let shapeIdx = 0;
+      let btyOn = true;
+
+      btnShape.addEventListener('click', () => {
+        bubble.classList.remove('squircle', 'rect');
+        shapeIdx = (shapeIdx + 1) % shapes.length;
+        if (shapes[shapeIdx]) bubble.classList.add(shapes[shapeIdx]);
+        btnShape.textContent = labels[shapeIdx];
+      });
+      btnMirror.addEventListener('click', () => {
+        bubble.classList.toggle('mirrored');
+        btnMirror.classList.toggle('on');
+      });
+      btnBeauty.addEventListener('click', () => {
+        btyOn = !btyOn;
+        btnBeauty.classList.toggle('on', btyOn);
+        bubbleImg.src = btyOn ? './assets/beauty-after.jpg' : './assets/beauty-before.jpg';
+        btnBeauty.textContent = btyOn ? '自然美颜' : '已关美颜';
+      });
+    })();
+
+    // 4. AI Automation Stepper
+    (function () {
+      const data = [
+        { img: './assets/editor-full.jpg', text: '自动识别鼠标点击区域与按钮文字，生成 1.45× 聚焦推进与圆角标注', tag: 'Vision 视觉识别', scale: 'scale(1.0)' },
+        { img: './assets/library-subtitles.png', text: '自动标记重说段落与多余停顿，25ms 音频交叉淡化无缝衔接', tag: '自动净剪', scale: 'scale(1.0)' },
+        { img: './assets/frame-cinema.jpg', text: '按操作焦点与人像中心自动追踪裁剪，一键导出 9:16 竖屏成片', tag: '9:16 竖屏重构', scale: 'scale(1.04)' },
+        { img: './assets/inspector-zoom.png', text: '无 API Key 也能完整离线使用；内置 srec-mcp 给 Claude Code / Codex 调用', tag: '离线原生 + MCP', scale: 'scale(1.0)' }
+      ];
+      const img = document.getElementById('aiPreviewImg');
+      const txt = document.getElementById('aiOverlayText');
+      const tag = document.getElementById('aiOverlayTag');
+      document.getElementById('aiSteps').addEventListener('click', (e) => {
+        const step = e.target.closest('.ai-step');
+        if (!step) return;
+        document.querySelectorAll('.ai-step').forEach(s => s.classList.remove('active'));
+        step.classList.add('active');
+        const d = data[Number(step.dataset.step)];
+        img.src = d.img;
+        img.style.transform = d.scale;
+        txt.textContent = d.text;
+        tag.textContent = d.tag;
+      });
+    })();
+
+    // 5. Transcript strike-to-cut + Eye toggles + Teleprompter
+    (function () {
+      const segs = document.querySelectorAll('#miniTimeline .mini-seg');
+      const status = document.getElementById('cutStatus');
+      document.getElementById('transcriptDemo').addEventListener('click', (e) => {
+        const line = e.target.closest('.t-line');
+        if (!line) return;
+        const idx = Number(line.dataset.seg);
+        line.classList.toggle('cut');
+        segs[idx].classList.toggle('cut');
+        const cutCount = document.querySelectorAll('#transcriptDemo .t-line.cut').length;
+        status.textContent = `当前已剪除 ${cutCount} 句，剩余 ${4 - cutCount} 段连续播放。`;
+      });
+
+      document.querySelectorAll('.eye-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          btn.classList.toggle('off');
+          document.getElementById(btn.dataset.layer).style.opacity = btn.classList.contains('off') ? '0' : '1';
+        });
+      });
+
+      const win = document.getElementById('tpWindow');
+      const scrub = document.getElementById('tpScrub');
+      const range = document.getElementById('tpRange');
+      const body = document.getElementById('tpBody');
+      const label = document.getElementById('tpModeLabel');
+      const recBtn = document.getElementById('tpRecView');
+
+      const modes = {
+        script: { l: '逐字稿（语音自动跟读）', h: '大家好，现在切到剪辑台演示一下自动包装。<br><span class="cue">[👉 点击右上角自动包装按钮，停顿 1 秒]</span><br>字幕和镜头聚焦都已经自动对齐好了。' },
+        outline: { l: '提纲卡片（3 个要点）', h: '<strong>1. 演示 48px 白瓷录制条</strong><br>2. 展示自动剪口误与点击缩放<br>3. 一键导出横屏与 9:16 竖版' },
+        mind: { l: '思维导图（自由发挥）', h: 'SREC 演示 → ① 轻便开录 → ② 自动粗剪 → ③ 美颜与隐形提词 → ④ 免费下载' }
+      };
+
+      function applyOpacity(v) {
+        const clamped = Math.max(15, Math.min(96, Math.round(v)));
+        range.value = clamped;
+        scrub.textContent = `◐ ${clamped}%`;
+        win.style.background = `rgba(18, 18, 22, ${(clamped / 100).toFixed(2)})`;
+      }
+      range.addEventListener('input', (e) => applyOpacity(e.target.value));
+
+      let scrubStart = null;
+      let startVal = 74;
+      scrub.addEventListener('pointerdown', (e) => { scrubStart = e.clientX; startVal = Number(range.value); scrub.setPointerCapture(e.pointerId); });
+      scrub.addEventListener('pointermove', (e) => { if (scrubStart !== null) applyOpacity(startVal + (e.clientX - scrubStart) * 0.45); });
+      scrub.addEventListener('pointerup', () => { scrubStart = null; });
+
+      document.querySelectorAll('.tp-controls button[data-tp]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.tp-controls button[data-tp]').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          const m = modes[btn.dataset.tp];
+          label.textContent = m.l;
+          body.innerHTML = m.h;
+        });
+      });
+
+      recBtn.addEventListener('click', () => {
+        const hidden = win.classList.toggle('hidden-rec');
+        recBtn.classList.toggle('active', hidden);
+        recBtn.textContent = hidden ? '回到讲者视角' : '看录屏结果';
+      });
+    })();
+
+    // 6. Data-driven release.json hydration (only on HTTP/HTTPS to avoid file:// console errors)
+    if (location.protocol !== 'file:') {
+      fetch('./release.json', { cache: 'no-store' })
+        .then(r => r.ok ? r.json() : null)
+        .then(rel => {
+          if (!rel) return;
+          const ver = 'v' + rel.version;
+          document.getElementById('heroVer').textContent = ver;
+          document.getElementById('footVer').textContent = ver;
+          document.getElementById('navDownloadBtn').textContent = '下载 ' + ver;
+          const dl = document.getElementById('mainDownloadBtn');
+          dl.href = rel.downloadUrl || dl.href;
+          dl.textContent = `下载 SREC ${ver} (.dmg)`;
+          if (rel.fileSize) {
+            const sp = document.getElementById('specSize');
+            sp.textContent = `安装包 ${rel.fileSize}`;
+            sp.style.display = 'inline-block';
+          }
+          if (rel.sha256) {
+            const sn = document.getElementById('shaNote');
+            sn.textContent = `SHA-256 校验：${rel.sha256}`;
+            sn.style.display = 'block';
+          }
+        })
+        .catch(() => {});
+    }
+  </script>
+</body>
+</html>

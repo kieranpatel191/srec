@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SREC 官网 · 三套 Apple 风格方向初稿对比</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; font-family: "SF Pro Text", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; background: #f5f5f7; color: #1d1d1f; }
+    .bar {
+      height: 58px;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(18px);
+      border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .title { font-size: 14px; font-weight: 600; white-space: nowrap; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .tab {
+      padding: 7px 15px;
+      border-radius: 980px;
+      border: 1px solid rgba(0, 0, 0, 0.12);
+      background: #fff;
+      color: #1d1d1f;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .tab.active { background: #1d1d1f; color: #fff; border-color: #1d1d1f; }
+    .open-link { font-size: 13px; color: #0062cc; text-decoration: none; white-space: nowrap; }
+    iframe { width: 100%; height: calc(100vh - 58px); border: none; display: block; background: #fff; }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <div class="title">SREC 官网 · 三方向初稿预览</div>
+    <div class="tabs" id="tabs">
+      <button class="tab active" data-src="./dir-1.html">方向 1：纯净白瓷 Keynote 长卷</button>
+      <button class="tab" data-src="./dir-2.html">方向 2：Apple Pro 暗棚监视台 × 明暗双幕</button>
+      <button class="tab" data-src="./dir-3.html">方向 3：Apple Bento 非对称首屏 + 折叠抽屉</button>
+    </div>
+    <a class="open-link" id="openDirect" href="./dir-1.html" target="_blank">单独打开当前方向 ↗</a>
+  </div>
+  <iframe id="frame" src="./dir-1.html" title="SREC 官网方向预览"></iframe>
+  <script>
+    const frame = document.getElementById('frame');
+    const openDirect = document.getElementById('openDirect');
+    document.getElementById('tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.tab');
+      if (!btn) return;
+      document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      frame.src = btn.dataset.src;
+      openDirect.href = btn.dataset.src;
+    });
+  </script>
+</body>
+</html>

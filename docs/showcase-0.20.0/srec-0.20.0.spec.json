@@ -1,0 +1,238 @@
+{
+  "theme": "dark-studio",
+  "displayStyle": "sans",
+  "lang": "zh",
+  "brand": {
+    "name": "SREC",
+    "tag": "macOS 原生录屏与导演工作台",
+    "icon": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/app-icon.png"
+  },
+  "cards": [
+    {
+      "id": "01-hero-milestone",
+      "layout": "changelog-card",
+      "theme": "wallpaper-stage",
+      "stagePalette": "twilight",
+      "ratio": "16:9",
+      "accent": "#eb6b4f",
+      "version": "v0.20",
+      "title": "白瓷般克制，\n导演级成片。",
+      "highlights": [
+        {
+          "index": "01",
+          "title": "白瓷极简录制岛",
+          "desc": "纯文字范围选择、原版声波弹簧环与慢速柔光呼吸"
+        },
+        {
+          "index": "02",
+          "title": "极简灵动岛隐形提词",
+          "desc": "录屏零像素入画，逐字稿、提纲与思维导图三态直改"
+        },
+        {
+          "index": "03",
+          "title": "镜头悬停微控与美颜",
+          "desc": "圆球悬停秒切画幅开美颜，内置 478 点五官精雕"
+        },
+        {
+          "index": "04",
+          "title": "空间直改与全轨旁路",
+          "desc": "画布 ⌘K 圈选精修，全轨道小眼睛实时对比与导出"
+        }
+      ],
+      "shot": {
+        "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/editor-0.20-full.png",
+        "fit": "cover",
+        "position": "top center"
+      },
+      "tag": "旗舰发布",
+      "metaLeft": "macOS 14+ · Apple Silicon 原生加速",
+      "metaRight": "SREC 0.20.0 · BUILD 200"
+    },
+    {
+      "id": "02-raw-to-cinema-split",
+      "layout": "split-compare",
+      "theme": "dark-studio",
+      "ratio": "16:9",
+      "accent": "#f97316",
+      "title": "平铺直出录屏，\n蜕变发布会成片",
+      "subtitle": "同一时刻画面，自动注入壁纸舞台、3D 透视运镜与双语字幕。",
+      "splitPercent": 46,
+      "before": {
+        "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/frame-raw-source.png",
+        "label": "原始录屏",
+        "fit": "cover",
+        "position": "center"
+      },
+      "after": {
+        "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/frame-packaged-cinema.png",
+        "label": "SREC 成片",
+        "fit": "cover",
+        "position": "center"
+      }
+    },
+    {
+      "id": "03-porcelain-bar-refinement",
+      "layout": "before-after",
+      "theme": "cool-gallery",
+      "ratio": "16:9",
+      "accent": "#10b981",
+      "title": "砍掉工程冗余，\n只留白瓷与红点",
+      "subtitle": "去除臃肿灰底胶囊与误导叉号，将收起横条精巧叠入右侧拖拽脊。",
+      "before": {
+        "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/bar-before-light-16x10.png",
+        "label": "改版前",
+        "caption": "灰色大胶囊撑宽界面，左侧关闭叉号易误解",
+        "fit": "cover",
+        "position": "center"
+      },
+      "after": {
+        "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/bar-after-16x10.png",
+        "label": "0.20 白瓷版",
+        "caption": "纯文字自适应下拉，声波微颤与右侧微缩窗口脊",
+        "fit": "cover",
+        "position": "center"
+      }
+    },
+    {
+      "id": "04-editor-anatomy-callout",
+      "layout": "window-callout",
+      "theme": "dark-studio",
+      "ratio": "16:9",
+      "accent": "#38bdf8",
+      "title": "多轨精剪与运镜，\n尽在一扇原生视窗",
+      "window": {
+        "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/editor-0.20-full.png",
+        "fit": "contain",
+        "position": "center"
+      },
+      "callouts": [
+        {
+          "index": "01",
+          "title": "一键新录制闭环",
+          "caption": "左上角随时秒回悬浮录制栏开启下一条拍摄",
+          "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/callout-01-newrec.png",
+          "fit": "cover",
+          "position": "left top",
+          "targetX": 10,
+          "targetY": 5
+        },
+        {
+          "index": "02",
+          "title": "全轨道「小眼睛」旁路",
+          "caption": "字幕、叠加与运镜支持逐轨实时开关对比效果",
+          "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/callout-02-eyes.png",
+          "fit": "cover",
+          "position": "left center",
+          "targetX": 6.6,
+          "targetY": 83.5
+        },
+        {
+          "index": "03",
+          "title": "光学画布精细检查器",
+          "caption": "背景留白、圆角投影与弹簧缩放实时双向调节",
+          "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/callout-03-inspector.png",
+          "fit": "cover",
+          "position": "center",
+          "targetX": 87,
+          "targetY": 14
+        }
+      ]
+    },
+    {
+      "id": "05-end-to-end-workflow",
+      "layout": "workflow-steps",
+      "style": "staged",
+      "theme": "dark-studio",
+      "ratio": "16:9",
+      "accent": "#eb6b4f",
+      "title": "从备稿到交付，\n四步一气呵成",
+      "steps": [
+        {
+          "index": "01",
+          "title": "白瓷准备与悬停美颜",
+          "caption": "隐形提词备稿，镜头圆球就地切画幅开美颜",
+          "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/bar-after-dark-16x10.png",
+          "fit": "cover",
+          "position": "center"
+        },
+        {
+          "index": "02",
+          "title": "弹簧光标与自动运镜",
+          "caption": "二阶阻尼平滑跟随点击，自动生成焦点缩放",
+          "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/motion-inspector.png",
+          "fit": "cover",
+          "position": "top center"
+        },
+        {
+          "index": "03",
+          "title": "多轨包装与批量精剪",
+          "caption": "6 套风格动效叠加，小眼睛对比与批量清理",
+          "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/editor-0.20-full.png",
+          "fit": "cover",
+          "position": "top center"
+        },
+        {
+          "index": "04",
+          "title": "4K 60帧硬件直出",
+          "caption": "横竖多画幅智能重构图，原生管线极速成片",
+          "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/frame-packaged-cinema.png",
+          "fit": "cover",
+          "position": "center"
+        }
+      ]
+    },
+    {
+      "id": "06-six-pillars-bento",
+      "layout": "module-bento",
+      "columns": 3,
+      "theme": "dark-studio",
+      "ratio": "16:9",
+      "accent": "#38bdf8",
+      "title": "六大核心模块，\n零门槛专业交付",
+      "items": [
+        {
+          "index": "01",
+          "label": "极简白瓷悬浮录制岛",
+          "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/bar-after-dark-16x10.png",
+          "fit": "cover",
+          "position": "center"
+        },
+        {
+          "index": "02",
+          "label": "3D 透视舞台与双语律动字幕",
+          "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/bento-cinema-canvas.png",
+          "fit": "cover",
+          "position": "center"
+        },
+        {
+          "index": "03",
+          "label": "二阶弹簧焦点与平滑运镜曲线",
+          "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/bento-motion-curve.png",
+          "fit": "cover",
+          "position": "top center"
+        },
+        {
+          "index": "04",
+          "label": "全轨道「小眼睛」预览旁路",
+          "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/bento-timeline-16x10.png",
+          "fit": "cover",
+          "position": "left center"
+        },
+        {
+          "index": "05",
+          "label": "字幕与素材库批量多选清理",
+          "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/bento-library-subtitles.png",
+          "fit": "cover",
+          "position": "left top"
+        },
+        {
+          "index": "06",
+          "label": "光学圆角、投影与画幅精控",
+          "image": "/Users/fengyang-macbook-m2max/.gemini/antigravity/brain/2dedefe8-a31b-4687-ba18-377454c1e60c/scratch/showcase_shots/bento-inspector-zoom.png",
+          "fit": "cover",
+          "position": "top center"
+        }
+      ]
+    }
+  ]
+}
